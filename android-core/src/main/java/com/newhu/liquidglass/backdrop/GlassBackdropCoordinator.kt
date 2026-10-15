@@ -485,7 +485,11 @@ public class GlassBackdropCoordinator(
         LiquidGlassTrace.counter("$prefix.sourceRecordCauseCount", sourceRecordCauses.size.toLong())
         LiquidGlassTrace.counter("$prefix.sourceRecordRequestIssued", if (sourceRecordRequestIssued) 1L else 0L)
         LiquidGlassTrace.counter("$prefix.scrollTargetCount", scrollTargets.size.toLong())
-        scrollTargets.keys.forEachIndexed { index, view ->
+        // View scrollability queries can re-enter invalidation/layout callbacks,
+        // which may refresh this IdentityHashMap while tracing is enabled.
+        // Iterate a stable snapshot so diagnostics cannot crash the draw pass.
+        val targets = scrollTargets.keys.toList()
+        targets.forEachIndexed { index, view ->
             val target = "$prefix.scrollTarget$index.${LiquidGlassTrace.safe(view.javaClass.simpleName)}"
             LiquidGlassTrace.counter("$target.scrollX", view.scrollX.toLong())
             LiquidGlassTrace.counter("$target.scrollY", view.scrollY.toLong())
