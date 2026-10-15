@@ -445,6 +445,10 @@ internal class GlassViewRenderer {
         // The pinned reference applies color controls before its separable blur.
         // Saturation is applied in the optical pass after all seven samples; it
         // commutes with the linear blur and avoids filtering the already tinted result.
+        // The pinned WebGL path uses convertRadiusToSigma only to choose its
+        // tap count. Its separable shader still places taps at ±3 * radius,
+        // so the effective Gaussian sigma is the supplied blur radius. Android
+        // RenderEffect accepts sigma directly; keep the physical-pixel value.
         val prep = buildBackdropPrepEffect(frame.blurRadiusPx, 1f) ?: return runtimeEffect
         if (cachedChainEffect == null || cachedChainRuntimeEffect !== runtimeEffect || cachedChainPrep !== prep) {
             cachedChainRuntimeEffect = runtimeEffect
