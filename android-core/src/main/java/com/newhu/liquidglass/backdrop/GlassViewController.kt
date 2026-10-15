@@ -1,14 +1,10 @@
 package com.newhu.liquidglass.backdrop
 
-import android.animation.ValueAnimator
 import android.graphics.Canvas
 import android.graphics.Color
 import android.os.Build
 import android.view.MotionEvent
 import android.view.View
-import android.view.animation.DecelerateInterpolator
-import android.view.animation.Interpolator
-import android.view.animation.OvershootInterpolator
 import androidx.annotation.ColorInt
 import com.newhu.liquidglass.core.GlassRenderTier
 import com.newhu.liquidglass.core.GlassOpticsModel
@@ -17,7 +13,11 @@ import com.newhu.liquidglass.backdrop.internal.GlassFrame
 import com.newhu.liquidglass.backdrop.internal.GlassViewRenderer
 import com.newhu.liquidglass.telemetry.LiquidGlassPerfTelemetry
 import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.exp
 import kotlin.math.min
+import kotlin.math.sin
+import kotlin.math.sqrt
 
 internal enum class GlassDirtyKind {
     SOURCE_CONTENT_DIRTY,
@@ -61,7 +61,22 @@ public class GlassViewController(private val host: View) {
     private var pressAmount = 0f
     private var pressX = 0f
     private var pressY = 0f
-    private var pressAnimator: ValueAnimator? = null
+    private var pressVelocity = 0f
+    private var pressTarget = 0f
+    private var pressStartedAtNanos = 0L
+    private var pressStartValue = 0f
+    private var pressStartVelocity = 0f
+    private val pressAnimationFrame = object : Runnable {
+        override fun run() {
+            if (!advancePressAnimation(System.nanoTime())) return
+            reportConsumerDirty(GlassBackdropDirtyReason.OPTICS)
+            val scale = 1f + 0.025f * pressAmount
+            host.scaleX = scale
+            host.scaleY = scale
+            host.invalidate()
+            host.postOnAnimation(this)
+        }
+    }
     private var previousRelativeX: Float? = null
     private var previousRelativeY: Float? = null
     private var previousMotionAtNanos = 0L
@@ -113,10 +128,36 @@ public class GlassViewController(private val host: View) {
     public var saturation: Float = 1.5f
         set(value) = invalidating(field, value) { field = it }
 
+    public var brightness: Float = 0f
+        set(value) = invalidating(field, value, GlassDirtyKind.OPTICS_DIRTY) { field = it }
+
+    public var contrast: Float = 1f
+        set(value) = invalidating(field, value, GlassDirtyKind.OPTICS_DIRTY) { field = it }
+
     /** Surface tint; the alpha channel is the blend strength. */
     @setparam:ColorInt
     public var glassTintColor: Int = Color.TRANSPARENT
         set(value) = invalidating(field, value) { field = it }
+
+    /** Surface-color overlay used by the pinned reference path, after Hue tint. */
+    @setparam:ColorInt
+    public var glassSurfaceColor: Int = Color.TRANSPARENT
+        set(value) = invalidating(field, value) { field = it }
+
+    /** 0=Default/Plus, 1=Ambient/SrcOver, 2=Plain/SrcOver. */
+    public var referenceHighlightStyle: Int = 0
+        set(value) = invalidating(field, value.coerceIn(0, 2), GlassDirtyKind.MATERIAL_DIRTY) { field = it }
+
+    public var referenceHighlightFalloff: Float = 1f
+        set(value) = invalidating(field, value.coerceAtLeast(0f), GlassDirtyKind.MATERIAL_DIRTY) { field = it }
+
+    @setparam:ColorInt
+    public var referenceHighlightColor: Int = Color.WHITE
+        set(value) = invalidating(field, value, GlassDirtyKind.MATERIAL_DIRTY) { field = it }
+
+    /** 0=button, 1=toggle, 2=slider, 3=tab reference interaction spring. */
+    public var referenceInteractionProfile: Int = 0
+        set(value) = invalidating(field, value.coerceIn(0, 3), GlassDirtyKind.MATERIAL_DIRTY) { field = it }
 
     /** Material-specific multiplier applied to the RGBA tint alpha. */
     public var tintAlpha: Float = 1f
@@ -145,6 +186,13 @@ public class GlassViewController(private val host: View) {
     /** Gain for the thin inner compression shadow near the rounded edge. */
     public var innerShadowStrength: Float = 0.18f
         set(value) = invalidating(field, value) { field = it }
+
+    public var referenceOuterShadowAlpha: Float = 0f
+        set(value) = invalidating(field, value.coerceIn(0f, 1f), GlassDirtyKind.MATERIAL_DIRTY) { field = it }
+    public var referenceOuterShadowRadiusDp: Float = 0f
+        set(value) = invalidating(field, value.coerceAtLeast(0f), GlassDirtyKind.OPTICS_DIRTY) { field = it }
+    public var referenceOuterShadowOffsetYDp: Float = 0f
+        set(value) = invalidating(field, value, GlassDirtyKind.OPTICS_DIRTY) { field = it }
 
     /** Thickness of the specular rim in dp. */
     public var highlightWidthDp: Float = 2f
@@ -194,7 +242,8 @@ public class GlassViewController(private val host: View) {
 
     public fun onHostDetached() {
         provider?.unregisterConsumer(host)
-        pressAnimator?.cancel()
+        host.removeCallbacks(pressAnimationFrame)
+        pressStartedAtNanos = 0L
         renderer.release()
     }
 
@@ -205,10 +254,10 @@ public class GlassViewController(private val host: View) {
             MotionEvent.ACTION_DOWN -> {
                 pressX = event.x
                 pressY = event.y
-                animatePress(target = 1f, durationMs = 140L, interpolator = DecelerateInterpolator())
+                animatePress(target = 1f)
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL ->
-                animatePress(target = 0f, durationMs = 420L, interpolator = OvershootInterpolator(2.2f))
+                animatePress(target = 0f)
         }
     }
 
@@ -259,22 +308,42 @@ public class GlassViewController(private val host: View) {
         frame.cornerRadiusPx = cornerRadiusPx
         frame.densityScale = density
         frame.opticsModel = opticsModel
+        frame.dispersion = chromaticAberration
         frame.sdfScaleLens = sdfScaleLens
         frame.blurRadiusPx = blurRadiusDp * density
         frame.refractionHeightPx = refractionHeightDp * density
         frame.refractionAmountPx = refractionAmountDp * density
         frame.bodyRefractionAmountPx = bodyRefractionAmountDp * density
-        frame.interactionProgress = interactionProgress
+        frame.interactionProgress = maxOf(interactionProgress, pressAmount)
         frame.saturation = saturation
+        frame.brightness = brightness
+        frame.contrast = contrast
         frame.tintColor = glassTintColor
         frame.tintAlpha = tintAlpha
+        frame.surfaceColor = glassSurfaceColor
+        frame.referenceHighlightStyle = referenceHighlightStyle
+        frame.referenceHighlightFalloff = referenceHighlightFalloff
+        frame.referenceHighlightColor = referenceHighlightColor
         frame.chromaticAberration = chromaticAberration
         frame.noiseAlpha = noiseAlpha
         frame.highlightAlpha = highlightAlpha * (1f + pressAmount * 0.4f)
         frame.specularStrength = specularStrength
         frame.fresnelStrength = fresnelStrength
         frame.innerShadowStrength = innerShadowStrength
+        frame.outerShadowAlpha = referenceOuterShadowAlpha
+        frame.outerShadowRadiusPx = referenceOuterShadowRadiusDp * density
+        frame.outerShadowOffsetYPx = referenceOuterShadowOffsetYDp * density
         frame.highlightWidthPx = highlightWidthDp * density
+        if (opticsModel == GlassOpticsModel.REFERENCE_PARITY && (referenceInteractionProfile == 1 || referenceInteractionProfile == 2)) {
+            val progress = maxOf(pressAmount, interactionProgress).coerceIn(0f, 1f)
+            frame.blurRadiusPx = blurRadiusDp * density * (1f - progress)
+            frame.refractionHeightPx = refractionHeightDp * density * progress
+            frame.refractionAmountPx = refractionAmountDp * density * progress
+            frame.highlightAlpha = highlightAlpha * progress
+            frame.innerShadowStrength = innerShadowStrength * progress
+            val alpha = (Color.alpha(glassSurfaceColor) * (1f - progress)).toInt().coerceIn(0, 255)
+            frame.surfaceColor = Color.argb(alpha, Color.red(glassSurfaceColor), Color.green(glassSurfaceColor), Color.blue(glassSurfaceColor))
+        }
         frame.displacementOnlyDebug = displacementOnlyDebug
         frame.sdfDisplacementMapDebug = sdfDisplacementMapDebug
         frame.lightAngleDegrees = lightAngleDegrees
@@ -343,21 +412,65 @@ public class GlassViewController(private val host: View) {
     private fun resolveScrimColor(): Int =
         if (Color.alpha(glassTintColor) > 0) glassTintColor else fallbackScrimColor
 
-    private fun animatePress(target: Float, durationMs: Long, interpolator: Interpolator) {
-        pressAnimator?.cancel()
-        pressAnimator = ValueAnimator.ofFloat(pressAmount, target).apply {
-            duration = durationMs
-            this.interpolator = interpolator
-            addUpdateListener {
-                pressAmount = it.animatedValue as Float
-                reportConsumerDirty(GlassBackdropDirtyReason.OPTICS)
-                val scale = 1f + 0.025f * pressAmount
-                host.scaleX = scale
-                host.scaleY = scale
-                host.invalidate()
-            }
-            start()
+    private fun animatePress(target: Float) {
+        val now = System.nanoTime()
+        advancePressAnimation(now)
+        host.removeCallbacks(pressAnimationFrame)
+        pressTarget = target
+        pressStartValue = pressAmount
+        pressStartVelocity = pressVelocity
+        pressStartedAtNanos = now
+        if (abs(pressStartValue - target) < SPRING_SETTLE_THRESHOLD && abs(pressVelocity) < SPRING_SETTLE_THRESHOLD) {
+            pressAmount = target
+            pressVelocity = 0f
+            pressStartedAtNanos = 0L
+            return
         }
+        host.postOnAnimation(pressAnimationFrame)
+    }
+
+    /** Closed-form spring; a second touch takes over the current velocity. */
+    private fun advancePressAnimation(nowNanos: Long): Boolean {
+        if (pressStartedAtNanos == 0L) return false
+        val elapsed = ((nowNanos - pressStartedAtNanos).coerceAtLeast(0L) / 1_000_000_000.0).toFloat()
+        val (stiffness, damping) = when (referenceInteractionProfile) {
+            1, 2, 3 -> Pair(CONTROL_SPRING_STIFFNESS, 1f)
+            else -> Pair(BUTTON_SPRING_STIFFNESS, BUTTON_SPRING_DAMPING)
+        }
+        val omega = sqrt(stiffness)
+        val x0 = pressStartValue - pressTarget
+        val v0 = pressStartVelocity
+        val offset: Float
+        val velocity: Float
+        if (damping >= 1f) {
+            val decay = exp(-omega * elapsed)
+            offset = x0 * decay + (v0 + omega * x0) * elapsed * decay
+            velocity = -omega * x0 * decay + (v0 + omega * x0) * (decay - omega * elapsed * decay)
+        } else {
+            val omegaD = omega * sqrt(1f - damping * damping)
+            val decay = exp(-damping * omega * elapsed)
+            val cosWd = cos(omegaD * elapsed)
+            val sinWd = sin(omegaD * elapsed)
+            val b0 = (v0 + damping * omega * x0) / omegaD
+            offset = x0 * decay * cosWd + b0 * decay * sinWd
+            velocity = -damping * omega * offset + decay * (-x0 * omegaD * sinWd + b0 * omegaD * cosWd)
+        }
+        pressAmount = pressTarget + offset
+        pressVelocity = velocity
+        if (abs(offset) < SPRING_SETTLE_THRESHOLD && abs(velocity) < SPRING_SETTLE_THRESHOLD) {
+            pressAmount = pressTarget
+            pressVelocity = 0f
+            pressStartedAtNanos = 0L
+            return false
+        }
+        return true
+    }
+
+    private companion object {
+        const val BUTTON_SPRING_STIFFNESS = 300f
+        const val BUTTON_SPRING_DAMPING = 0.5f
+        const val CONTROL_SPRING_STIFFNESS = 1000f
+        const val SPRING_SETTLE_THRESHOLD = 0.003f
     }
 
     private inline fun <T> invalidating(

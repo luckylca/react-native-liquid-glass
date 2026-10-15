@@ -27,3 +27,22 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+## Kyant — Shapes (continuous-curvature rounded rectangle)
+
+`android-core/.../core/geometry/G2RoundedRectangle.kt` uses the Apache-2.0
+continuous-curvature corner control-point construction from Kyant0/Shapes
+1.2.1, commit `ad83e4ad9ca6219cb0091fdc75d9b349865bf12b`. The Android `Path`
+wrapper and the SDF coordinate packing are NewHu adaptations. The complete
+Apache-2.0 license and upstream copyright line are in
+`licenses/Apache-2.0-Kyant0-Shapes.txt`.
+
+## Liquid glass WebGL visual reference
+
+The visual and optical reference is martin65536/liquid-glass-webgl commit
+`0b90f9fc1cea8c7e59825f9aff1cbb96674b5b80`. That exact checkout declares
+AGPL-3.0 in its `LICENSE` and package metadata; its README and GitHub repository
+metadata say Apache-2.0. NewHu does not include its source files. The new AGSL
+path is an independent Android implementation of the published optical
+operations and is tested against the pinned project as a black-box reference.
+Do not replace this notice based only on the upstream README badge.

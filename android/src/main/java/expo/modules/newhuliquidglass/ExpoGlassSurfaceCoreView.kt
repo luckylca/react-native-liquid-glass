@@ -72,6 +72,8 @@ internal class ExpoGlassSurfaceCoreView(
     fun setInteractionProgress(value: Float?) { glass.interactionProgress = value ?: 0f }
     fun setSaturation(value: Float?) { glass.saturation = value ?: 1.5f }
     fun setTint(value: Int?) { glass.glassTintColor = value ?: 0 }
+    fun setSurfaceColor(value: Int?) { glass.glassSurfaceColor = value ?: 0 }
+    fun setHighlightColor(value: Int?) { glass.referenceHighlightColor = value ?: android.graphics.Color.WHITE }
     fun setTintAlpha(value: Float?) { glass.tintAlpha = value ?: 1f }
     fun setChromaticAberration(value: Float?) { glass.chromaticAberration = (value ?: 0f).coerceIn(0f, 1f) }
     fun setNoiseAlpha(value: Float?) { glass.noiseAlpha = (value ?: 0.015f).coerceIn(0f, 1f) }
@@ -79,6 +81,9 @@ internal class ExpoGlassSurfaceCoreView(
     fun setSpecularStrength(value: Float?) { glass.specularStrength = (value ?: 1f).coerceIn(0f, 2f) }
     fun setFresnelStrength(value: Float?) { glass.fresnelStrength = (value ?: 0.85f).coerceIn(0f, 2f) }
     fun setInnerShadowStrength(value: Float?) { glass.innerShadowStrength = (value ?: 0.18f).coerceIn(0f, 1f) }
+    fun setShadowOpacity(value: Float?) { glass.referenceOuterShadowAlpha = (value ?: 0f).coerceIn(0f, 1f) }
+    fun setShadowRadius(value: Float?) { glass.referenceOuterShadowRadiusDp = (value ?: 0f).coerceAtLeast(0f) }
+    fun setShadowOffsetY(value: Float?) { glass.referenceOuterShadowOffsetYDp = value ?: 0f }
     fun setHighlightWidth(value: Float?) { glass.highlightWidthDp = value ?: 2f }
     fun setLightAngle(value: Float?) { glass.lightAngleDegrees = value ?: 245f }
     fun setInteractive(value: Boolean?) { glass.isGlassInteractive = value ?: false }
@@ -89,9 +94,28 @@ internal class ExpoGlassSurfaceCoreView(
     fun setOpticsModel(value: String?) {
         glass.opticsModel = when (value?.lowercase()) {
             "sdfscalelens" -> GlassOpticsModel.SDF_SCALE_LENS
+            "referenceparity" -> GlassOpticsModel.REFERENCE_PARITY
             else -> GlassOpticsModel.HEIGHT_FIELD
         }
     }
+    fun setHighlightStyle(value: String?) {
+        glass.referenceHighlightStyle = when (value?.lowercase()) {
+            "ambient" -> 1
+            "plain" -> 2
+            else -> 0
+        }
+    }
+    fun setInteractionProfile(value: String?) {
+        glass.referenceInteractionProfile = when (value?.lowercase()) {
+            "toggle" -> 1
+            "slider" -> 2
+            "tab" -> 3
+            else -> 0
+        }
+    }
+    fun setBrightness(value: Float?) { glass.brightness = value ?: 0f }
+    fun setContrast(value: Float?) { glass.contrast = value ?: 1f }
+    fun setHighlightFalloff(value: Float?) { glass.referenceHighlightFalloff = (value ?: 1f).coerceAtLeast(0f) }
     fun setSdfContrast(value: Float?) { glass.sdfScaleLens = glass.sdfScaleLens.copy(contrast = value ?: 1.2f) }
     fun setSdfBrightness(value: Float?) { glass.sdfScaleLens = glass.sdfScaleLens.copy(brightness = value ?: 1.05f) }
     fun setSdfSaturation(value: Float?) { glass.sdfScaleLens = glass.sdfScaleLens.copy(saturation = value ?: 1.1f) }

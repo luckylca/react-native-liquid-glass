@@ -60,5 +60,6 @@ export interface LiquidGlassPerformanceStats {
     scrollSettleRerecord: number;
 }
 export declare function setLiquidGlassPerformanceTelemetryEnabled(enabled: boolean): void;
+/** Start a clean Debug-only content-offset cadence window for one benchmark route. */
 export declare function beginEffectiveScrollFpsSession(page: string): void;
 export declare function getLiquidGlassPerformanceStats(): Promise<LiquidGlassPerformanceStats | null>;

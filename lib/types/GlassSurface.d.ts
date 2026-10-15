@@ -1,6 +1,7 @@
 import React from 'react';
 import type { StyleProp, ViewProps, ViewStyle } from 'react-native';
 import type { AnimatedStyle, SharedValue } from 'react-native-reanimated';
+import type { GlassSurfaceRole } from './surfaceRendererPolicy';
 import type { GlassMaterialTokens, GlassTokens, GlassVariant } from './types';
 export interface GlassRuntime {
     tokens: GlassTokens;
@@ -47,7 +48,7 @@ export declare function GlassMaterialProvider({ children, backdrop, themeBackdro
 export interface GlassSurfaceProps {
     variant?: GlassVariant;
     /** Surface purpose used by the shared local renderer policy. */
-    surfaceRole?: import('./surfaceRendererPolicy').GlassSurfaceRole;
+    surfaceRole?: GlassSurfaceRole;
     /** Semantic placement role. The parent owns actual layout and coordinates. */
     positioning?: 'inFlow' | 'floating';
     /** Optical sampling source. Backdrop sampling is explicitly opt-in. */

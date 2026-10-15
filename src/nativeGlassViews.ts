@@ -17,6 +17,11 @@ export interface GlassCaptureSourceProps extends ViewProps {
 export interface NativeGlassSurfaceProps extends ViewProps {
     providerId: string;
     opticsModel?: GlassOpticsModel;
+    highlightStyle?: 'default' | 'ambient' | 'plain';
+    interactionProfile?: 'button' | 'toggle' | 'slider' | 'tab';
+    brightness?: number;
+    contrast?: number;
+    highlightFalloff?: number;
     sdfContrast?: number;
     sdfBrightness?: number;
     sdfSaturation?: number;
@@ -33,6 +38,8 @@ export interface NativeGlassSurfaceProps extends ViewProps {
     interactionProgress?: number;
     saturation?: number;
     tint?: ColorValue;
+    surfaceColor?: ColorValue;
+    highlightColor?: ColorValue;
     tintAlpha?: number;
     chromaticAberration?: number;
     noiseAlpha?: number;
@@ -40,6 +47,9 @@ export interface NativeGlassSurfaceProps extends ViewProps {
     specularStrength?: number;
     fresnelStrength?: number;
     innerShadowStrength?: number;
+    shadowOpacity?: number;
+    shadowRadius?: number;
+    shadowOffsetY?: number;
     highlightWidth?: number;
     lightAngle?: number;
     interactive?: boolean;
@@ -50,8 +60,10 @@ export interface NativeGlassSurfaceProps extends ViewProps {
     continuous?: boolean;
 }
 
-type NativeGlassManagerProps = Omit<NativeGlassSurfaceProps, 'tint'> & {
+type NativeGlassManagerProps = Omit<NativeGlassSurfaceProps, 'tint' | 'surfaceColor' | 'highlightColor'> & {
     tint?: ReturnType<typeof processColor>;
+    surfaceColor?: ReturnType<typeof processColor>;
+    highlightColor?: ReturnType<typeof processColor>;
 };
 
 export const LegacyGlassSurfaceView = LiquidGlassView as React.ComponentType<NativeGlassSurfaceProps>;
@@ -63,11 +75,13 @@ const CoreGlassSurfaceManager: React.ComponentType<NativeGlassManagerProps & Rea
     ? requireNativeViewManager<NativeGlassManagerProps & React.RefAttributes<View>>('NewHuLiquidGlassCore', 'GlassSurface')
     : null;
 export const CoreGlassSurfaceView = CoreGlassSurfaceManager
-    ? React.forwardRef<View, NativeGlassSurfaceProps>(function CoreGlassSurfaceView({ tint, ...props }, ref) {
-        return React.createElement(CoreGlassSurfaceManager, {
-            ref,
-            ...props,
-            tint: tint != null ? processColor(tint) ?? undefined : undefined,
-        });
+    ? React.forwardRef<View, NativeGlassSurfaceProps>(function CoreGlassSurfaceView({ tint, highlightColor, ...props }, ref) {
+    return React.createElement(CoreGlassSurfaceManager, {
+        ref,
+        ...props,
+        tint: tint != null ? processColor(tint) ?? undefined : undefined,
+        surfaceColor: props.surfaceColor != null ? processColor(props.surfaceColor) ?? undefined : undefined,
+        highlightColor: highlightColor != null ? processColor(highlightColor) ?? undefined : undefined,
+    });
     })
     : null;

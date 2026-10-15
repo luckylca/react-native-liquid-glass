@@ -28,6 +28,13 @@ internal class ExpoGlassCoreModule : Module() {
             Prop("providerId") { view: ExpoGlassSurfaceCoreView, id: String -> view.providerId = id }
             Prop("cornerRadius") { view: ExpoGlassSurfaceCoreView, value: Float? -> view.setCornerRadius(value) }
             Prop("opticsModel") { view: ExpoGlassSurfaceCoreView, value: String? -> view.setOpticsModel(value) }
+            Prop("highlightStyle") { view: ExpoGlassSurfaceCoreView, value: String? -> view.setHighlightStyle(value) }
+            Prop("interactionProfile") { view: ExpoGlassSurfaceCoreView, value: String? -> view.setInteractionProfile(value) }
+            Prop("brightness") { view: ExpoGlassSurfaceCoreView, value: Float? -> view.setBrightness(value) }
+            Prop("contrast") { view: ExpoGlassSurfaceCoreView, value: Float? -> view.setContrast(value) }
+            Prop("highlightFalloff") { view: ExpoGlassSurfaceCoreView, value: Float? -> view.setHighlightFalloff(value) }
+            Prop("highlightColor") { view: ExpoGlassSurfaceCoreView, value: Int? -> view.setHighlightColor(value) }
+            Prop("surfaceColor") { view: ExpoGlassSurfaceCoreView, value: Int? -> view.setSurfaceColor(value) }
             Prop("sdfContrast") { view: ExpoGlassSurfaceCoreView, value: Float? -> view.setSdfContrast(value) }
             Prop("sdfBrightness") { view: ExpoGlassSurfaceCoreView, value: Float? -> view.setSdfBrightness(value) }
             Prop("sdfSaturation") { view: ExpoGlassSurfaceCoreView, value: Float? -> view.setSdfSaturation(value) }
@@ -50,6 +57,9 @@ internal class ExpoGlassCoreModule : Module() {
             Prop("specularStrength") { view: ExpoGlassSurfaceCoreView, value: Float? -> view.setSpecularStrength(value) }
             Prop("fresnelStrength") { view: ExpoGlassSurfaceCoreView, value: Float? -> view.setFresnelStrength(value) }
             Prop("innerShadowStrength") { view: ExpoGlassSurfaceCoreView, value: Float? -> view.setInnerShadowStrength(value) }
+            Prop("shadowOpacity") { view: ExpoGlassSurfaceCoreView, value: Float? -> view.setShadowOpacity(value) }
+            Prop("shadowRadius") { view: ExpoGlassSurfaceCoreView, value: Float? -> view.setShadowRadius(value) }
+            Prop("shadowOffsetY") { view: ExpoGlassSurfaceCoreView, value: Float? -> view.setShadowOffsetY(value) }
             Prop("highlightWidth") { view: ExpoGlassSurfaceCoreView, value: Float? -> view.setHighlightWidth(value) }
             Prop("lightAngle") { view: ExpoGlassSurfaceCoreView, value: Float? -> view.setLightAngle(value) }
             Prop("interactive") { view: ExpoGlassSurfaceCoreView, value: Boolean? -> view.setInteractive(value) }

@@ -901,8 +901,12 @@ export function GlassTabBar({
                     <NativeGlassSurface
                         pointerEvents="none"
                         providerId={providerId}
+                        opticsModel={appearance?.tokens.materials.tabSelectionLens.opticsModel}
+                        highlightStyle={appearance?.tokens.materials.tabSelectionLens.referenceHighlightStyle}
+                        interactionProfile="tab"
+                        surfaceColor={appearance?.tokens.materials.tabSelectionLens.surfaceColor?.[dark ? 'dark' : 'light']}
                         cornerRadius={appearance?.tokens.materials.tabSelectionLens.radius ?? lensBaseHeight / 2}
-                        blurRadius={(appearance?.tokens.materials.tabSelectionLens.blurRadius ?? 0.35) * (appearance?.tokens.quality === 'high' ? 1.2 : 1)}
+                        blurRadius={(appearance?.tokens.materials.tabSelectionLens.blurRadius ?? 0.35) * (appearance?.tokens.materials.tabSelectionLens.opticsModel === 'referenceParity' ? 1 : appearance?.tokens.quality === 'high' ? 1.2 : 1)}
                         refractionHeight={lensRefractionHeight ?? appearance?.tokens.materials.tabSelectionLens.refractionHeight ?? 12}
                         refractionAmount={appearance?.tokens.materials.tabSelectionLens.refractionAmount ?? 5.5}
                         bodyRefractionAmount={appearance?.tokens.materials.tabSelectionLens.refractionBodyAmount ?? 1.5}
@@ -914,6 +918,9 @@ export function GlassTabBar({
                         specularStrength={appearance?.tokens.materials.tabSelectionLens.specularStrength ?? 0.95}
                         fresnelStrength={appearance?.tokens.materials.tabSelectionLens.fresnelStrength ?? 0.72}
                         innerShadowStrength={appearance?.tokens.materials.tabSelectionLens.innerShadowStrength ?? 0.2}
+                        shadowOpacity={appearance?.tokens.materials.tabSelectionLens.shadowOpacity ?? 0.05}
+                        shadowRadius={appearance?.tokens.materials.tabSelectionLens.shadowRadius ?? 4}
+                        shadowOffsetY={appearance?.tokens.materials.tabSelectionLens.shadowOffsetY ?? 4 / 6}
                         tint={appearance?.tokens.tint[dark ? 'dark' : 'light']}
                         continuous={liveBackdropEnabled}
                         animatedProps={liveLensAnimatedProps}

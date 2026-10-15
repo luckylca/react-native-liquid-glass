@@ -1,6 +1,8 @@
 export type GlassVariant = 'surface' | 'card' | 'bar' | 'tabBar' | 'tabBarShell' | 'tabSelectionIdle' | 'tabSelectionInteractive' | 'tabSelectionLens' | 'tabPreview' | 'search' | 'menu' | 'notification' | 'floating' | 'sheet' | 'dialog' | 'control' | 'preferencePanel' | 'lens';
 export type GlassQuality = 'high' | 'balanced' | 'fallback';
-export type GlassOpticsModel = 'heightField' | 'sdfScaleLens';
+export type GlassOpticsModel = 'heightField' | 'sdfScaleLens' | 'referenceParity';
+export type GlassReferenceHighlightStyle = 'default' | 'ambient' | 'plain';
+export type GlassReferenceInteractionProfile = 'button' | 'toggle' | 'slider' | 'tab';
 export interface SdfScaleLensMaterial {
     contrast: number;
     brightness: number;
@@ -14,6 +16,22 @@ export interface SdfScaleLensMaterial {
 export interface GlassMaterialTokens {
     /** Renderer selected by the optional Android Core engine. */
     opticsModel?: GlassOpticsModel;
+    referenceHighlightStyle?: GlassReferenceHighlightStyle;
+    referenceInteractionProfile?: GlassReferenceInteractionProfile;
+    surfaceColor?: {
+        light: string;
+        dark: string;
+    };
+    /** Exact color-control inputs used by the reference fragment shader. */
+    brightness?: number;
+    contrast?: number;
+    /** Reference highlight parameters. Angle is expressed in degrees. */
+    highlightAngle?: number;
+    highlightFalloff?: number;
+    highlightColor?: {
+        light: string;
+        dark: string;
+    };
     sdfScaleLens?: SdfScaleLensMaterial;
     radius: number;
     /** Multiplies the local procedural material alpha; higher values make a lens denser than its shell. */

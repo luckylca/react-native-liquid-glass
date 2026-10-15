@@ -1,5 +1,6 @@
 import React from 'react';
 import type { GlassMaterialTokens, GlassTokens } from './types';
+import type { GlassSurfaceRole } from './surfaceRendererPolicy';
 export type ResolvedLocalGlassMaterial = {
     baseTint: number[];
     accentTint: number[];
@@ -16,4 +17,5 @@ export declare const LocalGlassMaterial: React.NamedExoticComponent<{
     tokens: GlassTokens;
     material: GlassMaterialTokens;
     dark: boolean;
+    surfaceRole?: GlassSurfaceRole;
 }>;

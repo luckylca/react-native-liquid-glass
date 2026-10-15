@@ -4,7 +4,7 @@ import type { GlassOpticsModel } from './types';
 export interface GlassCaptureSourceProps extends ViewProps {
     providerId: string;
     underlayProviderId?: string;
-    captureMode?: 'live' | 'static' | 'oneShot' | 'frozen';
+    captureMode?: 'live' | 'static' | 'oneShot' | 'oneShotPassThrough' | 'frozen';
     snapshotBlurRadiusDp?: number;
     sourceRevision?: string;
     children?: React.ReactNode;
@@ -12,6 +12,11 @@ export interface GlassCaptureSourceProps extends ViewProps {
 export interface NativeGlassSurfaceProps extends ViewProps {
     providerId: string;
     opticsModel?: GlassOpticsModel;
+    highlightStyle?: 'default' | 'ambient' | 'plain';
+    interactionProfile?: 'button' | 'toggle' | 'slider' | 'tab';
+    brightness?: number;
+    contrast?: number;
+    highlightFalloff?: number;
     sdfContrast?: number;
     sdfBrightness?: number;
     sdfSaturation?: number;
@@ -28,6 +33,8 @@ export interface NativeGlassSurfaceProps extends ViewProps {
     interactionProgress?: number;
     saturation?: number;
     tint?: ColorValue;
+    surfaceColor?: ColorValue;
+    highlightColor?: ColorValue;
     tintAlpha?: number;
     chromaticAberration?: number;
     noiseAlpha?: number;
@@ -35,6 +42,9 @@ export interface NativeGlassSurfaceProps extends ViewProps {
     specularStrength?: number;
     fresnelStrength?: number;
     innerShadowStrength?: number;
+    shadowOpacity?: number;
+    shadowRadius?: number;
+    shadowOffsetY?: number;
     highlightWidth?: number;
     lightAngle?: number;
     interactive?: boolean;

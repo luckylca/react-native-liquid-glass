@@ -13,6 +13,6 @@ export { beginEffectiveScrollFpsSession, getLiquidGlassPerformanceStats, setLiqu
 export type { LiquidGlassPerformanceStats } from './performanceTelemetry';
 export { getLocalGlassNativeEngine, getLocalGlassTelemetry, setLocalGlassHardwareLayerExperimentEnabled, setLocalGlassNativeEngine, setLocalGlassTelemetryEnabled, setLocalGlassVisibleItemCount } from './localGlassTelemetry';
 export type { LocalGlassNativeEngine, LocalGlassRendererKind, LocalGlassTelemetrySnapshot } from './localGlassTelemetry';
-export type { GlassMaterialTokens, GlassQuality, GlassTokens, GlassVariant } from './types';
+export type { GlassMaterialTokens, GlassOpticsModel, GlassQuality, GlassReferenceHighlightStyle, GlassReferenceInteractionProfile, GlassTokens, GlassVariant } from './types';
 export { getSurfaceRendererPolicy, getSurfaceRendererPolicyOverride, setSurfaceRendererPolicyOverride } from './surfaceRendererPolicy';
 export type { GlassSurfaceRole, LocalGlassRenderer } from './surfaceRendererPolicy';

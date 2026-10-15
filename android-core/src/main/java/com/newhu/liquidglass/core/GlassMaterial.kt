@@ -19,6 +19,8 @@ public data class GlassColor(
 public enum class GlassOpticsModel {
     HEIGHT_FIELD,
     SDF_SCALE_LENS,
+    /** Independent port of the pinned liquid-glass-webgl optical pipeline. */
+    REFERENCE_PARITY,
 }
 
 public data class SdfScaleLensConfig(

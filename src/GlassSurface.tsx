@@ -369,7 +369,9 @@ const PortalGlassSurface = React.memo(function PortalGlassSurface({ providerId, 
     const material = entry.materialOverrides
         ? { ...tokens.materials[entry.variant], ...entry.materialOverrides }
         : tokens.materials[entry.variant];
-    const qualityScale = tokens.quality === 'high' ? 1.2 : tokens.quality === 'fallback' ? 0.45 : 1;
+    const qualityScale = material.opticsModel === 'referenceParity'
+        ? 1
+        : tokens.quality === 'high' ? 1.2 : tokens.quality === 'fallback' ? 0.45 : 1;
 
     if (!shaderEnabled) return <PortalFallbackSurface entry={entry} />;
 
@@ -377,6 +379,11 @@ const PortalGlassSurface = React.memo(function PortalGlassSurface({ providerId, 
         <NativeBackdropSurface
             providerId={providerId}
             opticsModel={material.opticsModel}
+            highlightStyle={material.referenceHighlightStyle}
+            interactionProfile={material.referenceInteractionProfile}
+            brightness={material.brightness ?? 0}
+            contrast={material.contrast ?? 1}
+            highlightFalloff={material.highlightFalloff ?? 1}
             sdfContrast={material.sdfScaleLens?.contrast}
             sdfBrightness={material.sdfScaleLens?.brightness}
             sdfSaturation={material.sdfScaleLens?.saturation}
@@ -392,16 +399,22 @@ const PortalGlassSurface = React.memo(function PortalGlassSurface({ providerId, 
             bodyRefractionAmount={(material.refractionBodyAmount ?? 2.5) * qualityScale}
             interactionProgress={0}
             saturation={material.saturation}
-            chromaticAberration={tokens.quality === 'high' || entry.variant === 'tabSelectionLens'
+            chromaticAberration={material.opticsModel === 'referenceParity' || tokens.quality === 'high' || entry.variant === 'tabSelectionLens'
                 ? material.chromaticAberration
                 : 0}
             highlightAlpha={material.highlightAlpha}
             highlightWidth={material.highlightWidth}
+            lightAngle={material.highlightAngle ?? 45}
+            highlightColor={material.highlightColor ? (dark ? material.highlightColor.dark : material.highlightColor.light) : undefined}
             tintAlpha={material.tintAlpha ?? 1}
             specularStrength={material.specularStrength ?? 1}
             fresnelStrength={material.fresnelStrength ?? 0.85}
-            innerShadowStrength={material.innerShadowStrength ?? 0.18}
+            innerShadowStrength={material.innerShadowStrength ?? (material.opticsModel === 'referenceParity' ? 0 : 0.18)}
+            shadowOpacity={material.shadowOpacity ?? (material.opticsModel === 'referenceParity' ? 0 : 0.1)}
+            shadowRadius={material.shadowRadius ?? (material.opticsModel === 'referenceParity' ? 0 : 24)}
+            shadowOffsetY={material.shadowOffsetY ?? (material.opticsModel === 'referenceParity' ? 0 : 4)}
             tint={dark ? tokens.tint.dark : tokens.tint.light}
+            surfaceColor={material.surfaceColor ? (dark ? material.surfaceColor.dark : material.surfaceColor.light) : undefined}
             interactive={entry.interactive && tokens.interaction.enabled && !reducedMotion}
             continuous={entry.continuous}
             motionX={undefined}
@@ -574,7 +587,15 @@ export const GlassSurface = React.memo(function GlassSurface({
     const host = useContext(GlassHostContext);
     const captureSourceProviderId = useContext(GlassCaptureSourceContext);
     const resolvedPositioning = positioning ?? (renderMode === 'backdrop' ? 'floating' : 'inFlow');
-    const resolvedSampling = sampling ?? renderMode ?? (resolvedPositioning === 'floating' ? 'backdrop' : 'local');
+    const themeMaterial = runtime?.tokens.materials[variant];
+    const referenceParity = themeMaterial?.opticsModel === 'referenceParity';
+    const resolvedSampling = referenceParity ? 'backdrop' : sampling ?? renderMode ?? (resolvedPositioning === 'floating' ? 'backdrop' : 'local');
+    // A routeScene provider records route content. Keep its consumers outside
+    // that source tree or the RenderNode can sample itself recursively.
+    // Inline rendering remains valid when it samples the separate theme
+    // backdrop provider (including the routeScene fallback without a scope).
+    const resolvedInlineBackdrop = inlineBackdrop &&
+        !(samplingSource === 'routeScene' && captureSourceProviderId !== null);
     const resolvedRenderMode = runtime?.tokens.enabled && resolvedSampling === 'backdrop' && Platform.OS === 'android' && host && runtime.tokens.quality !== 'fallback'
         ? 'backdrop'
         : 'local';
@@ -609,7 +630,7 @@ export const GlassSurface = React.memo(function GlassSurface({
 
     useEffect(() => {
         if (!host) return;
-        if (!runtime?.tokens.enabled || resolvedRenderMode !== 'backdrop' || inlineBackdrop || !frame || frame.width <= 0 || frame.height <= 0) {
+        if (!runtime?.tokens.enabled || resolvedRenderMode !== 'backdrop' || resolvedInlineBackdrop || !frame || frame.width <= 0 || frame.height <= 0) {
             host.remove(id);
             return;
         }
@@ -630,7 +651,7 @@ export const GlassSurface = React.memo(function GlassSurface({
             bottomInset,
             zIndex,
         });
-    }, [runtime?.tokens.enabled, resolvedRenderMode, inlineBackdrop, host, id, frame, resolvedPositioning, samplingSource, variant, interactive, continuous, opticalProgress, opticalMotionX, opticalMotionY, materialOverrides, displacementOnlyDebug, animatedStyle, placement, bottomInset, zIndex]);
+    }, [runtime?.tokens.enabled, resolvedRenderMode, resolvedInlineBackdrop, host, id, frame, resolvedPositioning, samplingSource, variant, interactive, continuous, opticalProgress, opticalMotionX, opticalMotionY, materialOverrides, displacementOnlyDebug, animatedStyle, placement, bottomInset, zIndex]);
 
     if (!runtime?.tokens.enabled) {
         return <Animated.View style={[style, animatedStyle]}><View style={contentStyle}>{children}</View></Animated.View>;
@@ -651,7 +672,7 @@ export const GlassSurface = React.memo(function GlassSurface({
         );
     }
 
-    if (inlineBackdrop) {
+    if (resolvedInlineBackdrop) {
         return (
             <Animated.View pointerEvents={pointerEvents} style={[style, animatedStyle]}>
                 <InlineBackdropSurface
@@ -729,12 +750,19 @@ const InlineBackdropSurface = React.memo(function InlineBackdropSurface({
     const material = materialOverrides
         ? { ...tokens.materials[variant], ...materialOverrides }
         : tokens.materials[variant];
-    const qualityScale = tokens.quality === 'high' ? 1.2 : tokens.quality === 'fallback' ? 0.45 : 1;
+    const qualityScale = material.opticsModel === 'referenceParity'
+        ? 1
+        : tokens.quality === 'high' ? 1.2 : tokens.quality === 'fallback' ? 0.45 : 1;
     return (
         <View style={intrinsicLayout ? styles.inlineBackdropIntrinsicSurface : styles.inlineBackdropSurface}>
             <NativeBackdropSurface
                 providerId={providerId}
                 opticsModel={material.opticsModel}
+                highlightStyle={material.referenceHighlightStyle}
+                interactionProfile={material.referenceInteractionProfile}
+                brightness={material.brightness ?? 0}
+                contrast={material.contrast ?? 1}
+                highlightFalloff={material.highlightFalloff ?? 1}
                 sdfContrast={material.sdfScaleLens?.contrast}
                 sdfBrightness={material.sdfScaleLens?.brightness}
                 sdfSaturation={material.sdfScaleLens?.saturation}
@@ -750,14 +778,20 @@ const InlineBackdropSurface = React.memo(function InlineBackdropSurface({
                 bodyRefractionAmount={(material.refractionBodyAmount ?? 2.5) * qualityScale}
                 interactionProgress={0}
                 saturation={material.saturation}
-                chromaticAberration={tokens.quality === 'high' || variant === 'tabSelectionLens' ? material.chromaticAberration : 0}
+                chromaticAberration={material.opticsModel === 'referenceParity' || tokens.quality === 'high' || variant === 'tabSelectionLens' ? material.chromaticAberration : 0}
                 highlightAlpha={material.highlightAlpha}
                 highlightWidth={material.highlightWidth}
+                lightAngle={material.highlightAngle ?? 45}
+                highlightColor={material.highlightColor ? (dark ? material.highlightColor.dark : material.highlightColor.light) : undefined}
                 tintAlpha={material.tintAlpha ?? 1}
                 specularStrength={material.specularStrength ?? 1}
                 fresnelStrength={material.fresnelStrength ?? 0.85}
-                innerShadowStrength={material.innerShadowStrength ?? 0.18}
+                innerShadowStrength={material.innerShadowStrength ?? (material.opticsModel === 'referenceParity' ? 0 : 0.18)}
+                shadowOpacity={material.shadowOpacity ?? (material.opticsModel === 'referenceParity' ? 0 : 0.1)}
+                shadowRadius={material.shadowRadius ?? (material.opticsModel === 'referenceParity' ? 0 : 24)}
+                shadowOffsetY={material.shadowOffsetY ?? (material.opticsModel === 'referenceParity' ? 0 : 4)}
                 tint={dark ? tokens.tint.dark : tokens.tint.light}
+                surfaceColor={material.surfaceColor ? (dark ? material.surfaceColor.dark : material.surfaceColor.light) : undefined}
                 interactive={interactive && tokens.interaction.enabled && !reducedMotion}
                 continuous={continuous}
                 displacementOnlyDebug={displacementOnlyDebug}
