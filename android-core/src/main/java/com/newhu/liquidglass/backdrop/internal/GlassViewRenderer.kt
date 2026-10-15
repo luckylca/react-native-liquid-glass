@@ -23,6 +23,7 @@ import com.newhu.liquidglass.core.shader.HeightFieldGlassShader
 import com.newhu.liquidglass.core.shader.SdfScaleLensShader
 import com.newhu.liquidglass.core.geometry.G2RoundedRectangle
 import com.newhu.liquidglass.core.shader.ReferenceParityGlassShader
+import com.newhu.liquidglass.core.shader.ReferenceBackdropBlurShader
 import com.newhu.liquidglass.telemetry.LiquidGlassPerfTelemetry
 import java.util.IdentityHashMap
 import kotlin.math.abs
@@ -45,6 +46,7 @@ internal class GlassFrame(
     var referenceHighlightAmbient: Boolean = false,
     var densityScale: Float = 1f,
     var blurRadiusPx: Float = 0f,
+    var backdropAlreadyBlurred: Boolean = false,
     var refractionHeightPx: Float = 0f,
     var refractionAmountPx: Float = 0f,
     var bodyRefractionAmountPx: Float = 0f,
@@ -91,6 +93,8 @@ internal class GlassViewRenderer {
     private var runtimeShader: RuntimeShader? = null
     private var sdfScaleLensShader: RuntimeShader? = null
     private var referenceParityShader: RuntimeShader? = null
+    private var referenceBackdropBlurShader: RuntimeShader? = null
+    private var referenceBackdropBlurEffect: RenderEffect? = null
     private var referenceHighlightShader: RuntimeShader? = null
     private var referenceHighlightNode: RenderNode? = null
     private var referenceOuterShadowNode: RenderNode? = null
@@ -167,6 +171,8 @@ internal class GlassViewRenderer {
         runtimeShader = null
         sdfScaleLensShader = null
         referenceParityShader = null
+        referenceBackdropBlurShader = null
+        referenceBackdropBlurEffect = null
         referenceHighlightShader = null
         referenceHighlightNode?.discardDisplayList()
         referenceHighlightNode = null
@@ -449,7 +455,8 @@ internal class GlassViewRenderer {
         // tap count. Its separable shader still places taps at ±3 * radius,
         // so the effective Gaussian sigma is the supplied blur radius. Android
         // RenderEffect accepts sigma directly; keep the physical-pixel value.
-        val prep = buildBackdropPrepEffect(frame.blurRadiusPx, 1f) ?: return runtimeEffect
+        val prep = if (frame.backdropAlreadyBlurred) null else buildReferenceBackdropBlurEffect(frame, insets)
+        if (prep == null) return runtimeEffect
         if (cachedChainEffect == null || cachedChainRuntimeEffect !== runtimeEffect || cachedChainPrep !== prep) {
             cachedChainRuntimeEffect = runtimeEffect
             cachedChainPrep = prep
@@ -458,6 +465,26 @@ internal class GlassViewRenderer {
             }
         }
         return cachedChainEffect!!
+    }
+
+    @RequiresApi(33)
+    private fun buildReferenceBackdropBlurEffect(frame: GlassFrame, insets: GlassOpticalInsets): RenderEffect? {
+        // The pinned WebGL sampler bypasses its Gaussian-disc taps below 0.5px.
+        if (frame.blurRadiusPx < 0.5f) return null
+        val shader = referenceBackdropBlurShader
+            ?: RuntimeShader(ReferenceBackdropBlurShader.SOURCE).also {
+                referenceBackdropBlurShader = it
+                LiquidGlassPerfTelemetry.effectBuild()
+            }
+        val width = kotlin.math.ceil(frame.widthPx + insets.left + insets.right).toFloat()
+        val height = kotlin.math.ceil(frame.heightPx + insets.top + insets.bottom).toFloat()
+        shader.setFloatUniform(ReferenceBackdropBlurShader.RADIUS, frame.blurRadiusPx)
+        shader.setFloatUniform(ReferenceBackdropBlurShader.SIZE, width, height)
+        return referenceBackdropBlurEffect
+            ?: RenderEffect.createRuntimeShaderEffect(shader, ReferenceBackdropBlurShader.CONTENT).also {
+                referenceBackdropBlurEffect = it
+                LiquidGlassPerfTelemetry.effectBuild()
+            }
     }
 
     @RequiresApi(33)

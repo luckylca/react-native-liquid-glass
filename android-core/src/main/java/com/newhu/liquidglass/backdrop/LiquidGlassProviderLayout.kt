@@ -9,6 +9,7 @@ import android.util.AttributeSet
 import android.view.View
 import android.view.MotionEvent
 import android.widget.FrameLayout
+import androidx.annotation.RequiresApi
 import com.newhu.liquidglass.telemetry.LiquidGlassPerfTelemetry
 import java.util.IdentityHashMap
 
@@ -84,6 +85,20 @@ public open class LiquidGlassProviderLayout @JvmOverloads constructor(
     override fun recordedOriginYFor(consumer: View): Int {
         val source = scrollSource ?: return recorder.recordedOriginYFor(consumer)
         return recorder.originY - (source.scrollOffsetY - recordedScrollOffsetY)
+    }
+
+    @RequiresApi(33)
+    override fun referenceBlurredSourceFor(consumer: View, radiusPx: Float): LiquidGlassBackdropRenderSource? {
+        val node = recorder.referenceBlurredNode(
+            contentRenderNode,
+            radiusPx,
+            resources.displayMetrics.density,
+        ) ?: return null
+        val source = scrollSource
+        val currentOriginY = if (source == null) recorder.originY else {
+            recorder.originY - (source.scrollOffsetY - recordedScrollOffsetY)
+        }
+        return LiquidGlassBackdropRenderSource(node, recorder.originX, currentOriginY)
     }
 
     override fun requestBackdropSourceRecord() {

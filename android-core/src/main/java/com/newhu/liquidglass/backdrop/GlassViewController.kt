@@ -12,6 +12,7 @@ import com.newhu.liquidglass.core.SdfScaleLensConfig
 import com.newhu.liquidglass.backdrop.internal.GlassFrame
 import com.newhu.liquidglass.backdrop.internal.GlassViewRenderer
 import com.newhu.liquidglass.telemetry.LiquidGlassPerfTelemetry
+import com.newhu.liquidglass.telemetry.LiquidGlassTrace
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.exp
@@ -268,8 +269,31 @@ public class GlassViewController(private val host: View) {
         if (continuousBackdrop) provider?.requestCaptureFrame()
         val frame = buildFrame()
         val backdrop = provider
+        val referenceBlurRequest =
+            Build.VERSION.SDK_INT >= 33 && frame.opticsModel == GlassOpticsModel.REFERENCE_PARITY
+        if (LiquidGlassTrace.isEnabled()) {
+            LiquidGlassTrace.counter("referenceBlurOpticsModel", if (frame.opticsModel == GlassOpticsModel.REFERENCE_PARITY) 1L else 0L)
+            LiquidGlassTrace.counter("referenceBlurRequestEnabled", if (referenceBlurRequest) 1L else 0L)
+            LiquidGlassTrace.counter("referenceBlurProviderPresent", if (backdrop != null) 1L else 0L)
+            LiquidGlassTrace.counter("referenceBlurRadiusMilliDp", (frame.blurRadiusPx / frame.densityScale * 1000f).toLong())
+        }
+        val sharedBlurredSource = if (referenceBlurRequest) {
+            backdrop?.referenceBlurredSourceFor(host, frame.blurRadiusPx)
+        } else {
+            null
+        }
+        if (LiquidGlassTrace.isEnabled()) {
+            LiquidGlassTrace.counter("referenceBlurSourceAvailable", if (sharedBlurredSource != null) 1L else 0L)
+        }
+        if (sharedBlurredSource != null) {
+            val relative = relativeToProvider()
+            frame.relativeX = relative[0] - sharedBlurredSource.originX
+            frame.relativeY = relative[1] - sharedBlurredSource.originY
+            frame.backdropAlreadyBlurred = true
+        }
         val providerNode =
-            if (Build.VERSION.SDK_INT >= 29) backdrop?.renderNodeFor(host) else null
+            if (sharedBlurredSource != null) sharedBlurredSource.node
+            else if (Build.VERSION.SDK_INT >= 29) backdrop?.renderNodeFor(host) else null
 
         val tier = GlassRenderTier.select(Build.VERSION.SDK_INT, tierOverride)
         val canSample = canvas.isHardwareAccelerated &&
@@ -311,6 +335,7 @@ public class GlassViewController(private val host: View) {
         frame.dispersion = chromaticAberration
         frame.sdfScaleLens = sdfScaleLens
         frame.blurRadiusPx = blurRadiusDp * density
+        frame.backdropAlreadyBlurred = false
         frame.refractionHeightPx = refractionHeightDp * density
         frame.refractionAmountPx = refractionAmountDp * density
         frame.bodyRefractionAmountPx = bodyRefractionAmountDp * density

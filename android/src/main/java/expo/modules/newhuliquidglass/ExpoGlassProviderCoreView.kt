@@ -16,6 +16,7 @@ import com.newhu.liquidglass.backdrop.GlassBackdropCoordinatorHost
 import com.newhu.liquidglass.backdrop.GlassBackdropDirtyReason
 import com.newhu.liquidglass.backdrop.FrozenBackdrop
 import com.newhu.liquidglass.backdrop.LiquidGlassBackdropSource
+import com.newhu.liquidglass.backdrop.LiquidGlassBackdropRenderSource
 import com.newhu.liquidglass.telemetry.LiquidGlassPerfTelemetry
 import com.newhu.liquidglass.telemetry.LiquidGlassTrace
 import expo.modules.kotlin.AppContext
@@ -229,6 +230,30 @@ internal class ExpoGlassProviderCoreView(
     override fun recordedOriginYFor(consumer: View): Int {
         if (!scrollWindowCaptureActive) return recorder.recordedOriginYFor(consumer)
         return recorder.originY - (currentVerticalScrollOffsetY() - recordedScrollOffsetY)
+    }
+
+    override fun referenceBlurredSourceFor(consumer: View, radiusPx: Float): LiquidGlassBackdropRenderSource? {
+        val tracing = LiquidGlassTrace.isEnabled()
+        if (tracing) {
+            LiquidGlassTrace.counter("referenceBlurProviderCall", 1L)
+            LiquidGlassTrace.counter("referenceBlurCaptureModeOneShotPassThrough", if (captureMode == "oneShotPassThrough") 1L else 0L)
+            LiquidGlassTrace.counter("referenceBlurCaptureModeHash", captureMode.hashCode().toLong())
+            LiquidGlassTrace.counter("referenceBlurScrollWindowActive", if (scrollWindowCaptureActive) 1L else 0L)
+        }
+        if (Build.VERSION.SDK_INT < 33) return null
+        val contentNode = contentRenderNode
+        if (tracing) {
+            LiquidGlassTrace.counter("referenceBlurContentRecordingReady", if (contentNode?.hasDisplayList() == true) 1L else 0L)
+            LiquidGlassTrace.counter("referenceBlurContentWidth", contentNode?.width?.toLong() ?: 0L)
+            LiquidGlassTrace.counter("referenceBlurContentHeight", contentNode?.height?.toLong() ?: 0L)
+        }
+        val node = recorder.referenceBlurredNode(contentNode, radiusPx, resources.displayMetrics.density) ?: return null
+        val sourceOriginY = if (scrollWindowCaptureActive) {
+            recorder.originY - (currentVerticalScrollOffsetY() - recordedScrollOffsetY)
+        } else {
+            recorder.originY
+        }
+        return LiquidGlassBackdropRenderSource(node, recorder.originX, sourceOriginY)
     }
 
     override fun registerConsumer(consumer: View) {

@@ -50,6 +50,10 @@ object LiquidGlassPerfTelemetry {
     private val frozenSnapshotBlurRecords = AtomicLong()
     private val frozenSnapshotRequests = AtomicLong()
     private val frozenSnapshotFailures = AtomicLong()
+    private val referenceBlurCacheRecords = AtomicLong()
+    private val referenceBlurCacheHits = AtomicLong()
+    private val referenceBlurCacheBypasses = AtomicLong()
+    private val referenceBlurCachePixels = AtomicLong()
     private val backdropSamples = AtomicLong()
     private val providerGeometry = ConcurrentHashMap<String, ProviderGeometry>()
     private val providerCaptures = ConcurrentHashMap<String, ProviderCapture>()
@@ -455,6 +459,13 @@ object LiquidGlassPerfTelemetry {
     fun frozenSnapshotBlurRecorded() { if (enabled) frozenSnapshotBlurRecords.incrementAndGet() }
     fun frozenSnapshotRequested() { if (enabled) frozenSnapshotRequests.incrementAndGet() }
     fun frozenSnapshotFailed() { if (enabled) frozenSnapshotFailures.incrementAndGet() }
+    fun referenceBlurCacheHit() { if (enabled) referenceBlurCacheHits.incrementAndGet() }
+    fun referenceBlurCacheBypass() { if (enabled) referenceBlurCacheBypasses.incrementAndGet() }
+    fun referenceBlurCacheRecord(width: Int, height: Int) {
+        if (!enabled) return
+        referenceBlurCacheRecords.incrementAndGet()
+        referenceBlurCachePixels.addAndGet(width.coerceAtLeast(0).toLong() * height.coerceAtLeast(0))
+    }
     fun backdropSample() { if (enabled) backdropSamples.incrementAndGet() }
     fun effectBuild() { if (enabled) effectBuilds.incrementAndGet() }
     fun geometryLookup() { if (enabled) geometryLookups.incrementAndGet() }
@@ -529,6 +540,10 @@ object LiquidGlassPerfTelemetry {
         "frozenSnapshotBlurRecordCount" to frozenSnapshotBlurRecords.get(),
         "frozenSnapshotRequestCount" to frozenSnapshotRequests.get(),
         "frozenSnapshotFailureCount" to frozenSnapshotFailures.get(),
+        "referenceBlurCacheRecordCount" to referenceBlurCacheRecords.get(),
+        "referenceBlurCacheHitCount" to referenceBlurCacheHits.get(),
+        "referenceBlurCacheBypassCount" to referenceBlurCacheBypasses.get(),
+        "referenceBlurCacheRecordedPixelCount" to referenceBlurCachePixels.get(),
         "backdropSampleCount" to backdropSamples.get(),
         "activeConsumerCount" to activeConsumerCount,
         "totalConsumerPixelArea" to totalConsumerPixelArea,
