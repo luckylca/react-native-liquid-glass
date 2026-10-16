@@ -1,4 +1,6 @@
 export { GlassAppearanceProvider, GlassMaterialProvider, GlassOverlay, GlassSurface, RouteGlassCaptureScope, RouteGlassCaptureSource, useGlassAppearance, useGlassProviderId, useGlassReducedMotion } from './GlassSurface';
+export { useGlassPressMotion } from './useGlassPressMotion';
+export type { GlassPressMotion } from './useGlassPressMotion';
 export type { GlassAppearanceProviderProps, GlassMaterialProviderProps, GlassSamplingSource, GlassSurfaceProps } from './GlassSurface';
 export { glassController } from './glassController';
 export { getGlassNativeEngine, setGlassNativeEngine } from './glassNativeEngine';

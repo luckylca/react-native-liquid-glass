@@ -50,6 +50,12 @@ export interface NativeGlassSurfaceProps extends ViewProps {
     interactive?: boolean;
     motionX?: number;
     motionY?: number;
+    /** Pointer position in dp within the control for reference press optics. */
+    interactionPointX?: number;
+    interactionPointY?: number;
+    /** Gesture velocity in local dp/s for the reference drag spring. */
+    interactionVelocityX?: number;
+    interactionVelocityY?: number;
     displacementOnlyDebug?: boolean;
     sdfDisplacementMapDebug?: boolean;
     continuous?: boolean;

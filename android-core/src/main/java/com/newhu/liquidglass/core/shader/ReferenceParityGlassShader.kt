@@ -21,6 +21,7 @@ internal object ReferenceParityGlassShader {
     const val TINT_ALPHA = "tintAlpha"
     const val SURFACE_COLOR = "surfaceColor"
     const val HIGHLIGHT = "parityHighlight"
+    const val PRESS_GLOW = "pressGlow"
     const val HIGHLIGHT_STYLE = "highlightStyle"
     const val HIGHLIGHT_FALLOFF = "highlightFalloff"
     const val HIGHLIGHT_COLOR = "highlightColor"
@@ -313,6 +314,24 @@ half4 main(float2 fragCoord) {
     }
     float highlight = $HIGHLIGHT_STYLE > 1.5 ? alpha : clamp(directionIntensity * alpha, 0.0, 1.0);
     return half4($HIGHLIGHT_COLOR.rgb * highlight, highlight);
+}
+""".trimIndent()
+
+    /** InteractiveHighlight's additive flat wash and pointer-following glow. */
+    val PRESS_GLOW_SOURCE = SOURCE.substringBefore("half4 main(float2 fragCoord)") + """
+uniform float4 $PRESS_GLOW;
+half4 main(float2 fragCoord) {
+    float2 halfSize = $SIZE * 0.5;
+    float2 local = fragCoord - $ORIGIN - halfSize;
+    float2 normal;
+    float sd = g2Sdf(local, halfSize, $RADIUS, normal);
+    float coverage = 1.0 - smoothstep(-0.5, 0.5, sd);
+    if (coverage <= 0.001 || $PRESS_GLOW.x <= 0.001) return half4(0.0);
+    float radius = max($PRESS_GLOW.y, 0.5);
+    float distanceToPointer = distance(local, $PRESS_GLOW.zw);
+    float glow = 1.0 - smoothstep(radius * 0.5, radius, distanceToPointer);
+    float alpha = (0.08 + 0.15 * glow) * $PRESS_GLOW.x * coverage;
+    return half4(alpha, alpha, alpha, alpha);
 }
 """.trimIndent()
 

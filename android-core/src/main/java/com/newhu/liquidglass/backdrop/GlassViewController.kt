@@ -62,20 +62,36 @@ public class GlassViewController(private val host: View) {
     private var pressAmount = 0f
     private var pressX = 0f
     private var pressY = 0f
+    private var interactionPointXDp = 0f
+    private var interactionPointYDp = 0f
+    private var pointerVelocityXDpPerSecond = 0f
+    private var pointerVelocityYDpPerSecond = 0f
+    private var externalButtonProgress = 0f
     private var pressVelocity = 0f
     private var pressTarget = 0f
     private var pressStartedAtNanos = 0L
     private var pressStartValue = 0f
     private var pressStartVelocity = 0f
+    private var pointerDown = false
+    private var dragStartX = 0f
+    private var dragStartY = 0f
+    private var dragX = 0f
+    private var dragY = 0f
+    private var dragTargetX = 0f
+    private var dragTargetY = 0f
+    private var dragStartValueX = 0f
+    private var dragStartValueY = 0f
+    private var dragStartVelocityX = 0f
+    private var dragStartVelocityY = 0f
+    private var dragVelocityX = 0f
+    private var dragVelocityY = 0f
     private val pressAnimationFrame = object : Runnable {
         override fun run() {
-            if (!advancePressAnimation(System.nanoTime())) return
+            val stillAnimating = advancePressAnimation(System.nanoTime())
+            applyInteractionTransform()
             reportConsumerDirty(GlassBackdropDirtyReason.OPTICS)
-            val scale = 1f + 0.025f * pressAmount
-            host.scaleX = scale
-            host.scaleY = scale
             host.invalidate()
-            host.postOnAnimation(this)
+            if (stillAnimating) host.postOnAnimation(this)
         }
     }
     private var previousRelativeX: Float? = null
@@ -123,7 +139,52 @@ public class GlassViewController(private val host: View) {
 
     /** 0..1 animated material morph from idle to pressed/dragged optics. */
     public var interactionProgress: Float = 0f
-        set(value) = invalidating(field, value.coerceIn(0f, 1f), GlassDirtyKind.OPTICS_DIRTY) { field = it }
+        set(value) {
+            val next = value.coerceIn(0f, 1f)
+            if (referenceInteractionProfile != 0) {
+                invalidating(field, next, GlassDirtyKind.OPTICS_DIRTY) { field = it }
+                return
+            }
+            val previous = externalButtonProgress
+            if (previous == next) return
+            externalButtonProgress = next
+            when {
+                previous <= 0.5f && next > 0.5f -> beginExternalButtonPress()
+                previous > 0.5f && next <= 0.5f -> endExternalButtonPress()
+            }
+        }
+
+    /** UI-thread point in local dp, supplied by the actual RN gesture target. */
+    public var interactionPointX: Float = 0f
+        set(value) {
+            if (field == value) return
+            field = value
+            interactionPointXDp = value
+            updateExternalButtonPointer()
+        }
+
+    /** UI-thread point in local dp, supplied by the actual RN gesture target. */
+    public var interactionPointY: Float = 0f
+        set(value) {
+            if (field == value) return
+            field = value
+            interactionPointYDp = value
+            updateExternalButtonPointer()
+        }
+
+    /** UI-thread pointer velocity in local dp/s, supplied by the RN velocity tracker. */
+    public var interactionVelocityXDpPerSecond: Float = 0f
+        set(value) {
+            field = value.coerceIn(-12_000f, 12_000f)
+            pointerVelocityXDpPerSecond = field
+        }
+
+    /** UI-thread pointer velocity in local dp/s, supplied by the RN velocity tracker. */
+    public var interactionVelocityYDpPerSecond: Float = 0f
+        set(value) {
+            field = value.coerceIn(-12_000f, 12_000f)
+            pointerVelocityYDpPerSecond = field
+        }
 
     /** Backdrop saturation boost; 1 leaves color untouched. */
     public var saturation: Float = 1.5f
@@ -158,7 +219,14 @@ public class GlassViewController(private val host: View) {
 
     /** 0=button, 1=toggle, 2=slider, 3=tab reference interaction spring. */
     public var referenceInteractionProfile: Int = 0
-        set(value) = invalidating(field, value.coerceIn(0, 3), GlassDirtyKind.MATERIAL_DIRTY) { field = it }
+        set(value) {
+            val next = value.coerceIn(0, 3)
+            if (field == next) return
+            field = next
+            resetNativePress()
+            reportConsumerDirty(GlassBackdropDirtyReason.MATERIAL)
+            host.invalidate()
+        }
 
     /** Material-specific multiplier applied to the RGBA tint alpha. */
     public var tintAlpha: Float = 1f
@@ -210,6 +278,11 @@ public class GlassViewController(private val host: View) {
 
     /** When true the glass answers touch with the gel press response. */
     public var isGlassInteractive: Boolean = false
+        set(value) {
+            if (field == value) return
+            field = value
+            if (!value) resetNativePress()
+        }
 
     /** Keep a cropped backdrop region current while an interactive lens is mounted. */
     public var continuousBackdrop: Boolean = false
@@ -243,9 +316,34 @@ public class GlassViewController(private val host: View) {
 
     public fun onHostDetached() {
         provider?.unregisterConsumer(host)
+        resetNativePress()
+        renderer.release()
+    }
+
+    private fun resetNativePress() {
         host.removeCallbacks(pressAnimationFrame)
         pressStartedAtNanos = 0L
-        renderer.release()
+        pointerDown = false
+        externalButtonProgress = 0f
+        pressAmount = 0f
+        pressVelocity = 0f
+        pressTarget = 0f
+        pressStartValue = 0f
+        pressStartVelocity = 0f
+        dragX = 0f
+        dragY = 0f
+        dragTargetX = 0f
+        dragTargetY = 0f
+        dragStartValueX = 0f
+        dragStartValueY = 0f
+        dragStartVelocityX = 0f
+        dragStartVelocityY = 0f
+        dragVelocityX = 0f
+        dragVelocityY = 0f
+        pointerVelocityXDpPerSecond = 0f
+        pointerVelocityYDpPerSecond = 0f
+        applyInteractionTransform()
+        host.invalidate()
     }
 
     /** Observes (never consumes) touch for the gel press response. */
@@ -253,13 +351,85 @@ public class GlassViewController(private val host: View) {
         if (!isGlassInteractive) return
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
+                pointerDown = true
                 pressX = event.x
                 pressY = event.y
+                if (referenceInteractionProfile == 0) {
+                    // The reference snaps the press position to the new
+                    // pointer on down; only the later release springs home.
+                    dragStartX = event.x
+                    dragStartY = event.y
+                    dragX = 0f
+                    dragY = 0f
+                    dragTargetX = 0f
+                    dragTargetY = 0f
+                    dragVelocityX = 0f
+                    dragVelocityY = 0f
+                }
                 animatePress(target = 1f)
             }
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL ->
+            MotionEvent.ACTION_MOVE -> {
+                pressX = event.x
+                pressY = event.y
+                if (pointerDown && referenceInteractionProfile == 0) {
+                    // InteractiveHighlight follows the finger directly while
+                    // pressed. Its positional spring is only used on release.
+                    dragX = event.x - dragStartX
+                    dragY = event.y - dragStartY
+                    dragTargetX = dragX
+                    dragTargetY = dragY
+                    dragVelocityX = 0f
+                    dragVelocityY = 0f
+                    applyInteractionTransform()
+                    reportConsumerDirty(GlassBackdropDirtyReason.OPTICS)
+                    host.invalidate()
+                }
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                pointerDown = false
                 animatePress(target = 0f)
+            }
         }
+    }
+
+    private fun beginExternalButtonPress() {
+        val density = host.resources.displayMetrics.density
+        pressX = interactionPointXDp * density
+        pressY = interactionPointYDp * density
+        dragStartX = pressX
+        dragStartY = pressY
+        dragX = 0f
+        dragY = 0f
+        dragTargetX = 0f
+        dragTargetY = 0f
+        dragVelocityX = 0f
+        dragVelocityY = 0f
+        pointerVelocityXDpPerSecond = 0f
+        pointerVelocityYDpPerSecond = 0f
+        pointerDown = true
+        animatePress(1f)
+    }
+
+    private fun endExternalButtonPress() {
+        if (!pointerDown) return
+        pointerDown = false
+        // The pinned reference snaps the pointer position during movement and
+        // releases it to a 300/0.5 spring with zero inherited pointer speed.
+        animatePress(target = 0f)
+    }
+
+    private fun updateExternalButtonPointer() {
+        if (!pointerDown || referenceInteractionProfile != 0) return
+        val density = host.resources.displayMetrics.density
+        pressX = interactionPointXDp * density
+        pressY = interactionPointYDp * density
+        dragX = pressX - dragStartX
+        dragY = pressY - dragStartY
+        dragTargetX = dragX
+        dragTargetY = dragY
+        applyInteractionTransform()
+        reportConsumerDirty(GlassBackdropDirtyReason.OPTICS)
+        host.invalidate()
     }
 
     /** Draws the glass into [canvas]; call before the host's children draw. */
@@ -351,6 +521,7 @@ public class GlassViewController(private val host: View) {
         frame.referenceHighlightStyle = referenceHighlightStyle
         frame.referenceHighlightFalloff = referenceHighlightFalloff
         frame.referenceHighlightColor = referenceHighlightColor
+        frame.referenceInteractionProfile = referenceInteractionProfile
         frame.chromaticAberration = chromaticAberration
         frame.noiseAlpha = noiseAlpha
         frame.highlightAlpha = highlightAlpha * (1f + pressAmount * 0.4f)
@@ -442,7 +613,7 @@ public class GlassViewController(private val host: View) {
     private fun resolveScrimColor(): Int =
         if (Color.alpha(glassTintColor) > 0) glassTintColor else fallbackScrimColor
 
-    private fun animatePress(target: Float) {
+    private fun animatePress(target: Float, releaseDragVelocityX: Float? = null, releaseDragVelocityY: Float? = null) {
         val now = System.nanoTime()
         advancePressAnimation(now)
         host.removeCallbacks(pressAnimationFrame)
@@ -450,10 +621,36 @@ public class GlassViewController(private val host: View) {
         pressStartValue = pressAmount
         pressStartVelocity = pressVelocity
         pressStartedAtNanos = now
-        if (abs(pressStartValue - target) < SPRING_SETTLE_THRESHOLD && abs(pressVelocity) < SPRING_SETTLE_THRESHOLD) {
+        if (referenceInteractionProfile == 0 && !pointerDown) {
+            dragTargetX = 0f
+            dragTargetY = 0f
+        }
+        dragStartValueX = dragX
+        dragStartValueY = dragY
+        dragStartVelocityX = releaseDragVelocityX ?: dragVelocityX
+        dragStartVelocityY = releaseDragVelocityY ?: dragVelocityY
+        dragVelocityX = dragStartVelocityX
+        dragVelocityY = dragStartVelocityY
+        val pressSettled = abs(pressStartValue - target) < SPRING_SETTLE_THRESHOLD && abs(pressVelocity) < SPRING_SETTLE_THRESHOLD
+        val dragSettled = referenceInteractionProfile != 0 || (
+            abs(dragStartValueX - dragTargetX) < SPRING_SETTLE_THRESHOLD &&
+                abs(dragStartValueY - dragTargetY) < SPRING_SETTLE_THRESHOLD &&
+                abs(dragVelocityX) < SPRING_SETTLE_THRESHOLD &&
+                abs(dragVelocityY) < SPRING_SETTLE_THRESHOLD
+            )
+        if (pressSettled && dragSettled) {
             pressAmount = target
             pressVelocity = 0f
             pressStartedAtNanos = 0L
+            if (referenceInteractionProfile == 0 && !pointerDown) {
+                dragX = dragTargetX
+                dragY = dragTargetY
+                dragVelocityX = 0f
+                dragVelocityY = 0f
+            }
+            applyInteractionTransform()
+            reportConsumerDirty(GlassBackdropDirtyReason.OPTICS)
+            host.invalidate()
             return
         }
         host.postOnAnimation(pressAnimationFrame)
@@ -487,13 +684,101 @@ public class GlassViewController(private val host: View) {
         }
         pressAmount = pressTarget + offset
         pressVelocity = velocity
-        if (abs(offset) < SPRING_SETTLE_THRESHOLD && abs(velocity) < SPRING_SETTLE_THRESHOLD) {
+        var dragXSettled = true
+        var dragYSettled = true
+        if (referenceInteractionProfile == 0) {
+            if (pointerDown) {
+                // The reference snaps both axes to the active pointer. Do not
+                // let the press spring's clock pull the drag point back toward
+                // the stale down position while the finger is moving.
+                dragX = dragTargetX
+                dragY = dragTargetY
+                dragVelocityX = 0f
+                dragVelocityY = 0f
+            } else {
+                val dragXResult = springValue(
+                    dragStartValueX,
+                    dragStartVelocityX,
+                    dragTargetX,
+                    elapsed,
+                    BUTTON_SPRING_DAMPING,
+                )
+                dragX = dragXResult.first
+                dragVelocityX = dragXResult.second
+                val dragYResult = springValue(
+                    dragStartValueY,
+                    dragStartVelocityY,
+                    dragTargetY,
+                    elapsed,
+                    BUTTON_SPRING_DAMPING,
+                )
+                dragY = dragYResult.first
+                dragVelocityY = dragYResult.second
+                dragXSettled = abs(dragX - dragTargetX) < SPRING_SETTLE_THRESHOLD && abs(dragVelocityX) < SPRING_SETTLE_THRESHOLD
+                dragYSettled = abs(dragY - dragTargetY) < SPRING_SETTLE_THRESHOLD && abs(dragVelocityY) < SPRING_SETTLE_THRESHOLD
+            }
+        }
+        val pressSettled = abs(offset) < SPRING_SETTLE_THRESHOLD && abs(velocity) < SPRING_SETTLE_THRESHOLD
+        if (pressSettled && dragXSettled && dragYSettled) {
             pressAmount = pressTarget
             pressVelocity = 0f
+            if (referenceInteractionProfile == 0) {
+                dragX = dragTargetX
+                dragY = dragTargetY
+                dragVelocityX = 0f
+                dragVelocityY = 0f
+            }
             pressStartedAtNanos = 0L
             return false
         }
         return true
+    }
+
+    private fun applyInteractionTransform() {
+        if (referenceInteractionProfile == 0) {
+            val width = host.width.toFloat().coerceAtLeast(1f)
+            val height = host.height.toFloat().coerceAtLeast(1f)
+            val minDimension = min(width, height)
+            val maxDimension = maxOf(width, height)
+            val pressScaleRatio = 4f / 48f
+            val scale = 1f + pressScaleRatio * pressAmount
+            val distance = sqrt(dragX * dragX + dragY * dragY)
+            val angle = kotlin.math.atan2(dragY, dragX)
+            val widthHeightCap = min(width / height, 1f)
+            val heightWidthCap = min(height / width, 1f)
+            val safeDimension = minDimension.coerceAtLeast(1f)
+            host.translationX = minDimension * kotlin.math.tanh(0.05f * dragX / safeDimension)
+            host.translationY = minDimension * kotlin.math.tanh(0.05f * dragY / safeDimension)
+            host.scaleX = scale + pressScaleRatio * abs(kotlin.math.cos(angle) * distance / maxDimension) * widthHeightCap
+            host.scaleY = scale + pressScaleRatio * abs(kotlin.math.sin(angle) * distance / maxDimension) * heightWidthCap
+        } else {
+            // Toggle and slider motion is driven by their UI-thread animated
+            // values; the native touch response remains a small press cue.
+            val scale = 1f + 0.025f * pressAmount
+            host.translationX = 0f
+            host.translationY = 0f
+            host.scaleX = scale
+            host.scaleY = scale
+        }
+    }
+
+    private fun springValue(
+        start: Float,
+        startVelocity: Float,
+        target: Float,
+        elapsed: Float,
+        damping: Float,
+    ): Pair<Float, Float> {
+        val omega = sqrt(BUTTON_SPRING_STIFFNESS)
+        val omegaD = omega * sqrt(1f - damping * damping)
+        val decay = exp(-damping * omega * elapsed)
+        val cosWd = cos(omegaD * elapsed)
+        val sinWd = sin(omegaD * elapsed)
+        val x0 = start - target
+        val b0 = (startVelocity + damping * omega * x0) / omegaD
+        val offset = x0 * decay * cosWd + b0 * decay * sinWd
+        val velocity = -damping * omega * offset + decay * (-x0 * omegaD * sinWd + b0 * omegaD * cosWd)
+        return Pair(target + offset, velocity)
     }
 
     private companion object {

@@ -67,6 +67,12 @@ export interface GlassSurfaceProps {
     continuous?: boolean;
     /** UI-thread optical morph shared with native AGSL uniforms. */
     opticalProgress?: SharedValue<number>;
+    /** UI-thread pointer location in local dp for the reference press highlight. */
+    opticalPointX?: SharedValue<number>;
+    opticalPointY?: SharedValue<number>;
+    /** UI-thread pointer velocity in local dp/s for the reference release spring. */
+    opticalVelocityX?: SharedValue<number>;
+    opticalVelocityY?: SharedValue<number>;
     /** UI-thread horizontal velocity in dp/s, forwarded without React renders. */
     opticalMotionX?: SharedValue<number>;
     /** UI-thread vertical velocity in dp/s, forwarded without React renders. */

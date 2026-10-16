@@ -61,6 +61,7 @@ internal class GlassFrame(
     var referenceHighlightStyle: Int = 0,
     var referenceHighlightFalloff: Float = 1f,
     var referenceHighlightColor: Int = Color.WHITE,
+    var referenceInteractionProfile: Int = 0,
     var chromaticAberration: Float = 0f,
     var noiseAlpha: Float = 0f,
     var highlightAlpha: Float = 0f,
@@ -97,6 +98,7 @@ internal class GlassViewRenderer {
     private var referenceBackdropBlurShader: RuntimeShader? = null
     private var referenceBackdropBlurEffect: RenderEffect? = null
     private var referenceHighlightShader: RuntimeShader? = null
+    private var referencePressGlowShader: RuntimeShader? = null
     private var referenceParityEffect: RenderEffect? = null
     private var referenceOuterShadowShader: RuntimeShader? = null
     private var referenceInnerShadowShader: RuntimeShader? = null
@@ -158,6 +160,7 @@ internal class GlassViewRenderer {
         referenceBackdropBlurShader = null
         referenceBackdropBlurEffect = null
         referenceHighlightShader = null
+        referencePressGlowShader = null
         referenceParityEffect = null
         referenceOuterShadowShader = null
         referenceInnerShadowShader = null
@@ -253,6 +256,9 @@ internal class GlassViewRenderer {
         if (useShader && frame.opticsModel == GlassOpticsModel.REFERENCE_PARITY) {
             if (frame.innerShadowStrength > 0f) {
                 drawReferenceInnerShadow(canvas, frame, insets, layerWidth, layerHeight)
+            }
+            if (frame.referenceInteractionProfile == 0 && frame.pressAmount > 0.001f) {
+                drawReferencePressGlow(canvas, frame, insets, layerWidth, layerHeight)
             }
             if (frame.highlightAlpha > 0f) {
                 drawReferenceHighlight(canvas, frame, insets, layerWidth, layerHeight)
@@ -530,6 +536,28 @@ internal class GlassViewRenderer {
         } else {
             null
         }
+        drawReferenceLightPass(canvas, shader, insets, layerWidth, layerHeight)
+    }
+
+    @RequiresApi(33)
+    private fun drawReferencePressGlow(
+        canvas: Canvas, frame: GlassFrame, insets: GlassOpticalInsets, layerWidth: Int, layerHeight: Int,
+    ) {
+        val shader = referencePressGlowShader
+            ?: RuntimeShader(referenceLightPassSource(ReferenceParityGlassShader.PRESS_GLOW_SOURCE)).also {
+                referencePressGlowShader = it
+                LiquidGlassPerfTelemetry.effectBuild()
+            }
+        setReferenceGeometry(shader, frame, insets)
+        val radius = min(frame.widthPx, frame.heightPx) * 1.5f
+        shader.setFloatUniform(
+            ReferenceParityGlassShader.PRESS_GLOW,
+            frame.pressAmount.coerceIn(0f, 1f),
+            radius,
+            frame.pressX - frame.widthPx * 0.5f,
+            frame.pressY - frame.heightPx * 0.5f,
+        )
+        parityHighlightPaint.xfermode = PorterDuffXfermode(PorterDuff.Mode.ADD)
         drawReferenceLightPass(canvas, shader, insets, layerWidth, layerHeight)
     }
 

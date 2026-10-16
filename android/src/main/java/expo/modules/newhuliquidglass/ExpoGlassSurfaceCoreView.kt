@@ -70,6 +70,10 @@ internal class ExpoGlassSurfaceCoreView(
     fun setRefractionAmount(value: Float?) { glass.refractionAmountDp = value ?: 12f }
     fun setBodyRefractionAmount(value: Float?) { glass.bodyRefractionAmountDp = value ?: 2.5f }
     fun setInteractionProgress(value: Float?) { glass.interactionProgress = value ?: 0f }
+    fun setInteractionPointX(value: Float?) { glass.interactionPointX = value ?: 0f }
+    fun setInteractionPointY(value: Float?) { glass.interactionPointY = value ?: 0f }
+    fun setInteractionVelocityX(value: Float?) { glass.interactionVelocityXDpPerSecond = value ?: 0f }
+    fun setInteractionVelocityY(value: Float?) { glass.interactionVelocityYDpPerSecond = value ?: 0f }
     fun setSaturation(value: Float?) { glass.saturation = value ?: 1.5f }
     fun setTint(value: Int?) { glass.glassTintColor = value ?: 0 }
     fun setSurfaceColor(value: Int?) { glass.glassSurfaceColor = value ?: 0 }
