@@ -25,7 +25,6 @@ import com.newhu.liquidglass.core.geometry.G2RoundedRectangle
 import com.newhu.liquidglass.core.shader.ReferenceParityGlassShader
 import com.newhu.liquidglass.core.shader.ReferenceBackdropBlurShader
 import com.newhu.liquidglass.telemetry.LiquidGlassPerfTelemetry
-import java.util.IdentityHashMap
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.max
@@ -50,6 +49,8 @@ internal class GlassFrame(
     var refractionHeightPx: Float = 0f,
     var refractionAmountPx: Float = 0f,
     var bodyRefractionAmountPx: Float = 0f,
+    var contentScaleX: Float = 1f,
+    var contentScaleY: Float = 1f,
     var interactionProgress: Float = 0f,
     var saturation: Float = 1f,
     var brightness: Float = 0f,
@@ -96,18 +97,9 @@ internal class GlassViewRenderer {
     private var referenceBackdropBlurShader: RuntimeShader? = null
     private var referenceBackdropBlurEffect: RenderEffect? = null
     private var referenceHighlightShader: RuntimeShader? = null
-    private var referenceHighlightNode: RenderNode? = null
-    private var referenceOuterShadowNode: RenderNode? = null
-    private var referenceInnerShadowNode: RenderNode? = null
     private var referenceParityEffect: RenderEffect? = null
-    private var referenceHighlightEffect: RenderEffect? = null
-    private var referenceOuterShadowEffect: RenderEffect? = null
-    private var referenceInnerShadowEffect: RenderEffect? = null
     private var referenceOuterShadowShader: RuntimeShader? = null
     private var referenceInnerShadowShader: RuntimeShader? = null
-    private var appliedReferenceHighlightEffect: RenderEffect? = null
-    private val auxiliarySourceRecords = IdentityHashMap<RenderNode, SourceRecord>()
-    private val auxiliaryAppliedEffects = IdentityHashMap<RenderNode, RenderEffect>()
     private val clipPath = Path()
     private val scrimPaint = Paint()
     private val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
@@ -155,14 +147,6 @@ internal class GlassViewRenderer {
     private var cachedShapeRadius = Float.NaN
     private var cachedShapeModel: GlassOpticsModel? = null
 
-    private data class SourceRecord(
-        val provider: RenderNode,
-        val width: Int,
-        val height: Int,
-        val translateX: Float,
-        val translateY: Float,
-    )
-
     fun release() {
         if (android.os.Build.VERSION.SDK_INT >= 29) {
             glassNode?.discardDisplayList()
@@ -174,21 +158,9 @@ internal class GlassViewRenderer {
         referenceBackdropBlurShader = null
         referenceBackdropBlurEffect = null
         referenceHighlightShader = null
-        referenceHighlightNode?.discardDisplayList()
-        referenceHighlightNode = null
-        referenceOuterShadowNode?.discardDisplayList()
-        referenceOuterShadowNode = null
-        referenceInnerShadowNode?.discardDisplayList()
-        referenceInnerShadowNode = null
         referenceParityEffect = null
-        referenceHighlightEffect = null
-        referenceOuterShadowEffect = null
-        referenceInnerShadowEffect = null
         referenceOuterShadowShader = null
         referenceInnerShadowShader = null
-        appliedReferenceHighlightEffect = null
-        auxiliarySourceRecords.clear()
-        auxiliaryAppliedEffects.clear()
         shaderEffect = null
         sdfScaleLensEffect = null
         cachedPrepEffect = null
@@ -267,7 +239,7 @@ internal class GlassViewRenderer {
         }
 
         if (useShader && frame.opticsModel == GlassOpticsModel.REFERENCE_PARITY && frame.outerShadowAlpha > 0f) {
-            drawReferenceOuterShadow(canvas, providerNode, frame, insets, translateX, translateY, layerWidth, layerHeight)
+            drawReferenceOuterShadow(canvas, frame, insets, layerWidth, layerHeight)
         }
 
         canvas.save()
@@ -280,10 +252,10 @@ internal class GlassViewRenderer {
 
         if (useShader && frame.opticsModel == GlassOpticsModel.REFERENCE_PARITY) {
             if (frame.innerShadowStrength > 0f) {
-                drawReferenceInnerShadow(canvas, providerNode, frame, insets, translateX, translateY, layerWidth, layerHeight)
+                drawReferenceInnerShadow(canvas, frame, insets, layerWidth, layerHeight)
             }
             if (frame.highlightAlpha > 0f) {
-                drawReferenceHighlight(canvas, providerNode, frame, insets, translateX, translateY, layerWidth, layerHeight)
+                drawReferenceHighlight(canvas, frame, insets, layerWidth, layerHeight)
             }
         }
 
@@ -416,6 +388,7 @@ internal class GlassViewRenderer {
             setFloatUniform(ReferenceParityGlassShader.REFRACTION_HEIGHT, frame.refractionHeightPx)
             // WebGL shader samples at screenCoord + distance * outward SDF normal.
             setFloatUniform(ReferenceParityGlassShader.REFRACTION_AMOUNT, frame.refractionAmountPx)
+            setFloatUniform(ReferenceParityGlassShader.CONTENT_SCALE, frame.contentScaleX, frame.contentScaleY)
             setFloatUniform(ReferenceParityGlassShader.DISPERSION, frame.dispersion.coerceIn(0f, 1f))
             setFloatUniform(ReferenceParityGlassShader.SATURATION, frame.saturation)
             setFloatUniform(ReferenceParityGlassShader.BRIGHTNESS, frame.brightness)
@@ -489,11 +462,10 @@ internal class GlassViewRenderer {
 
     @RequiresApi(33)
     private fun drawReferenceOuterShadow(
-        canvas: Canvas, providerNode: RenderNode, frame: GlassFrame, insets: GlassOpticalInsets,
-        translateX: Float, translateY: Float, layerWidth: Int, layerHeight: Int,
+        canvas: Canvas, frame: GlassFrame, insets: GlassOpticalInsets, layerWidth: Int, layerHeight: Int,
     ) {
         val shader = referenceOuterShadowShader
-            ?: RuntimeShader(ReferenceParityGlassShader.OUTER_SHADOW_SOURCE).also {
+            ?: RuntimeShader(referenceLightPassSource(ReferenceParityGlassShader.OUTER_SHADOW_SOURCE)).also {
                 referenceOuterShadowShader = it
                 LiquidGlassPerfTelemetry.effectBuild()
             }
@@ -505,22 +477,16 @@ internal class GlassViewRenderer {
             frame.outerShadowOffsetYPx,
             0f,
         )
-        val effect = referenceOuterShadowEffect
-            ?: RenderEffect.createRuntimeShaderEffect(shader, ReferenceParityGlassShader.CONTENT).also {
-                referenceOuterShadowEffect = it
-                LiquidGlassPerfTelemetry.effectBuild()
-            }
-        val node = referenceOuterShadowNode ?: RenderNode("LiquidGlassReferenceOuterShadow").also { referenceOuterShadowNode = it }
-        drawReferencePass(canvas, node, providerNode, effect, insets, translateX, translateY, layerWidth, layerHeight)
+        parityHighlightPaint.xfermode = null
+        drawReferenceLightPass(canvas, shader, insets, layerWidth, layerHeight)
     }
 
     @RequiresApi(33)
     private fun drawReferenceInnerShadow(
-        canvas: Canvas, providerNode: RenderNode, frame: GlassFrame, insets: GlassOpticalInsets,
-        translateX: Float, translateY: Float, layerWidth: Int, layerHeight: Int,
+        canvas: Canvas, frame: GlassFrame, insets: GlassOpticalInsets, layerWidth: Int, layerHeight: Int,
     ) {
         val shader = referenceInnerShadowShader
-            ?: RuntimeShader(ReferenceParityGlassShader.INNER_SHADOW_SOURCE).also {
+            ?: RuntimeShader(referenceLightPassSource(ReferenceParityGlassShader.INNER_SHADOW_SOURCE)).also {
                 referenceInnerShadowShader = it
                 LiquidGlassPerfTelemetry.effectBuild()
             }
@@ -532,22 +498,16 @@ internal class GlassViewRenderer {
             4f * frame.densityScale,
             0f,
         )
-        val effect = referenceInnerShadowEffect
-            ?: RenderEffect.createRuntimeShaderEffect(shader, ReferenceParityGlassShader.CONTENT).also {
-                referenceInnerShadowEffect = it
-                LiquidGlassPerfTelemetry.effectBuild()
-            }
-        val node = referenceInnerShadowNode ?: RenderNode("LiquidGlassReferenceInnerShadow").also { referenceInnerShadowNode = it }
-        drawReferencePass(canvas, node, providerNode, effect, insets, translateX, translateY, layerWidth, layerHeight)
+        parityHighlightPaint.xfermode = null
+        drawReferenceLightPass(canvas, shader, insets, layerWidth, layerHeight)
     }
 
     @RequiresApi(33)
     private fun drawReferenceHighlight(
-        canvas: Canvas, providerNode: RenderNode, frame: GlassFrame, insets: GlassOpticalInsets,
-        translateX: Float, translateY: Float, layerWidth: Int, layerHeight: Int,
+        canvas: Canvas, frame: GlassFrame, insets: GlassOpticalInsets, layerWidth: Int, layerHeight: Int,
     ) {
         val shader = referenceHighlightShader
-            ?: RuntimeShader(ReferenceParityGlassShader.HIGHLIGHT_SOURCE).also {
+            ?: RuntimeShader(referenceLightPassSource(ReferenceParityGlassShader.HIGHLIGHT_SOURCE)).also {
                 referenceHighlightShader = it
                 LiquidGlassPerfTelemetry.effectBuild()
             }
@@ -563,16 +523,40 @@ internal class GlassViewRenderer {
             Color.blue(frame.referenceHighlightColor) / 255f,
             Color.alpha(frame.referenceHighlightColor) / 255f,
         )
-        val effect = referenceHighlightEffect
-            ?: RenderEffect.createRuntimeShaderEffect(shader, ReferenceParityGlassShader.CONTENT).also {
-                referenceHighlightEffect = it
-                LiquidGlassPerfTelemetry.effectBuild()
-            }
-        val node = referenceHighlightNode ?: RenderNode("LiquidGlassReferenceHighlight").also { referenceHighlightNode = it }
-        parityHighlightPaint.xfermode = if (frame.referenceHighlightStyle == 0) PorterDuffXfermode(PorterDuff.Mode.ADD) else null
-        drawReferencePass(canvas, node, providerNode, effect, insets, translateX, translateY, layerWidth, layerHeight, parityHighlightPaint)
-        appliedReferenceHighlightEffect = effect
+        // The pinned WebGL renderer uses additive blending for Default and
+        // Plain. Ambient is the only style composited with SrcOver.
+        parityHighlightPaint.xfermode = if (frame.referenceHighlightStyle != 1) {
+            PorterDuffXfermode(PorterDuff.Mode.ADD)
+        } else {
+            null
+        }
+        drawReferenceLightPass(canvas, shader, insets, layerWidth, layerHeight)
     }
+
+    /**
+     * Highlight and shadow outputs depend only on local shape coordinates and
+     * uniforms. They do not sample the backdrop, so replaying the Provider's
+     * complete RenderNode through a RuntimeShader RenderEffect is unnecessary.
+     */
+    @RequiresApi(33)
+    private fun drawReferenceLightPass(
+        canvas: Canvas,
+        shader: RuntimeShader,
+        insets: GlassOpticalInsets,
+        layerWidth: Int,
+        layerHeight: Int,
+        paint: Paint = parityHighlightPaint,
+    ) {
+        paint.shader = shader
+        val saveCount = canvas.save()
+        canvas.translate(-insets.left, -insets.top)
+        canvas.drawRect(0f, 0f, layerWidth.toFloat(), layerHeight.toFloat(), paint)
+        canvas.restoreToCount(saveCount)
+        paint.shader = null
+    }
+
+    private fun referenceLightPassSource(source: String): String =
+        source.removePrefix("uniform shader ${ReferenceParityGlassShader.CONTENT};\n")
 
     @RequiresApi(33)
     private fun setReferenceGeometry(shader: RuntimeShader, frame: GlassFrame, insets: GlassOpticalInsets) {
@@ -580,6 +564,7 @@ internal class GlassViewRenderer {
         shader.setFloatUniform(ReferenceParityGlassShader.ORIGIN, insets.left, insets.top)
         shader.setFloatUniform(ReferenceParityGlassShader.SIZE, frame.widthPx, frame.heightPx)
         shader.setFloatUniform(ReferenceParityGlassShader.RADIUS, frame.cornerRadiusPx)
+        shader.setFloatUniform(ReferenceParityGlassShader.CONTENT_SCALE, 1f, 1f)
         for (index in 0 until 10) {
             shader.setFloatUniform(
                 ReferenceParityGlassShader.G2_POINTS[index],
@@ -587,37 +572,6 @@ internal class GlassViewRenderer {
                 cachedG2Points[index * 2 + 1],
             )
         }
-    }
-
-    @RequiresApi(33)
-    private fun drawReferencePass(
-        canvas: Canvas, node: RenderNode, providerNode: RenderNode, effect: RenderEffect,
-        insets: GlassOpticalInsets, translateX: Float, translateY: Float, layerWidth: Int, layerHeight: Int,
-        blendPaint: Paint? = null,
-    ) {
-        val record = auxiliarySourceRecords[node]
-        val mustRecord = !node.hasDisplayList() || record?.provider !== providerNode ||
-            record.width != layerWidth || record.height != layerHeight ||
-            record.translateX != translateX || record.translateY != translateY
-        if (mustRecord) {
-            node.setPosition(0, 0, layerWidth, layerHeight)
-            val recording = node.beginRecording(layerWidth, layerHeight)
-            try {
-                recording.translate(translateX, translateY)
-                recording.drawRenderNode(providerNode)
-            } finally {
-                node.endRecording()
-            }
-            auxiliarySourceRecords[node] = SourceRecord(providerNode, layerWidth, layerHeight, translateX, translateY)
-        }
-        if (auxiliaryAppliedEffects[node] !== effect) {
-            node.setRenderEffect(effect)
-            auxiliaryAppliedEffects[node] = effect
-        }
-        val saveCount = if (blendPaint != null) canvas.saveLayer(null, blendPaint) else canvas.save()
-        canvas.translate(-insets.left, -insets.top)
-        canvas.drawRenderNode(node)
-        canvas.restoreToCount(saveCount)
     }
 
     private fun updateG2Points(frame: GlassFrame) {

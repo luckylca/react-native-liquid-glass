@@ -145,7 +145,7 @@ public class GlassViewController(private val host: View) {
     public var glassSurfaceColor: Int = Color.TRANSPARENT
         set(value) = invalidating(field, value) { field = it }
 
-    /** 0=Default/Plus, 1=Ambient/SrcOver, 2=Plain/SrcOver. */
+    /** 0=Default/Plus, 1=Ambient/SrcOver, 2=Plain/Plus. */
     public var referenceHighlightStyle: Int = 0
         set(value) = invalidating(field, value.coerceIn(0, 2), GlassDirtyKind.MATERIAL_DIRTY) { field = it }
 
@@ -339,6 +339,8 @@ public class GlassViewController(private val host: View) {
         frame.refractionHeightPx = refractionHeightDp * density
         frame.refractionAmountPx = refractionAmountDp * density
         frame.bodyRefractionAmountPx = bodyRefractionAmountDp * density
+        frame.contentScaleX = 1f
+        frame.contentScaleY = 1f
         frame.interactionProgress = maxOf(interactionProgress, pressAmount)
         frame.saturation = saturation
         frame.brightness = brightness
@@ -361,6 +363,9 @@ public class GlassViewController(private val host: View) {
         frame.highlightWidthPx = highlightWidthDp * density
         if (opticsModel == GlassOpticsModel.REFERENCE_PARITY && (referenceInteractionProfile == 1 || referenceInteractionProfile == 2)) {
             val progress = maxOf(pressAmount, interactionProgress).coerceIn(0f, 1f)
+            val contentScaleEnd = if (referenceInteractionProfile == 1) 0.75f else 1f
+            frame.contentScaleX = (2f / 3f) + (contentScaleEnd - 2f / 3f) * progress
+            frame.contentScaleY = contentScaleEnd * progress
             frame.blurRadiusPx = blurRadiusDp * density * (1f - progress)
             frame.refractionHeightPx = refractionHeightDp * density * progress
             frame.refractionAmountPx = refractionAmountDp * density * progress

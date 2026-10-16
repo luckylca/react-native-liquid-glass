@@ -12,6 +12,7 @@ internal object ReferenceParityGlassShader {
     const val RADIUS = "glassRadius"
     const val REFRACTION_HEIGHT = "refractionHeight"
     const val REFRACTION_AMOUNT = "refractionAmount"
+    const val CONTENT_SCALE = "contentScale"
     const val DISPERSION = "dispersion"
     const val SATURATION = "saturation"
     const val BRIGHTNESS = "brightness"
@@ -34,6 +35,7 @@ uniform float2 $SIZE;
 uniform float $RADIUS;
 uniform float $REFRACTION_HEIGHT;
 uniform float $REFRACTION_AMOUNT;
+uniform float2 $CONTENT_SCALE;
 uniform float $DISPERSION;
 uniform float $SATURATION;
 uniform float $BRIGHTNESS;
@@ -46,6 +48,13 @@ ${G2_POINTS.mapIndexed { index, name -> "uniform float2 $name;" }.joinToString("
 float circleMap(float x) {
     float v = clamp(x, 0.0, 1.0);
     return 1.0 - sqrt(max(1.0 - v * v, 0.0));
+}
+
+float2 mapContentCoord(float2 coord, float2 center, float2 scale) {
+    if (scale.x < 0.999 || scale.y < 0.999) {
+        return center + (coord - center) * scale;
+    }
+    return coord;
 }
 
 float2 bezier(float2 a, float2 b, float2 c, float2 d, float t) {
@@ -208,6 +217,8 @@ float3 applyHueTint(float3 destination, float3 source) {
 half4 main(float2 fragCoord) {
     float2 halfSize = $SIZE * 0.5;
     float2 local = fragCoord - $ORIGIN - halfSize;
+    float2 sampleCenter = $ORIGIN + halfSize;
+    float2 contentScale = $CONTENT_SCALE;
     float2 normal;
     float sd = g2Sdf(local, halfSize, $RADIUS, normal);
     float coverage = 1.0 - smoothstep(-0.5, 0.5, sd);
@@ -224,6 +235,9 @@ half4 main(float2 fragCoord) {
     float gradRadius = min($RADIUS * 1.5, min(halfSize.x, halfSize.y));
     float2 opticalGradient = roundedRectGradient(local, halfSize, gradRadius);
     float2 offset = opticalGradient * displacement;
+    // Match the reference order: compress the refracted base coordinate first,
+    // then add the chromatic offsets in screen pixels.
+    float2 refractedSampleCoord = mapContentCoord(fragCoord + offset, sampleCenter, contentScale);
     // Catalog materials pass a negative amount (the WebGL geometry builder
     // already folds the Compose sign into that value). The direction is
     // encoded by the signed offset, while dispersion is active for either
@@ -231,13 +245,13 @@ half4 main(float2 fragCoord) {
     if ($DISPERSION > 0.001 && abs(displacement) > 0.001) {
         float intensity = $DISPERSION * (local.x * local.y) / max(halfSize.x * halfSize.y, 1e-4);
         float2 dispersed = offset * intensity;
-        float4 red = float4($CONTENT.eval(fragCoord + offset + dispersed));
-        float4 orange = float4($CONTENT.eval(fragCoord + offset + dispersed * (2.0 / 3.0)));
-        float4 yellow = float4($CONTENT.eval(fragCoord + offset + dispersed * (1.0 / 3.0)));
-        float4 green = float4($CONTENT.eval(fragCoord + offset));
-        float4 cyan = float4($CONTENT.eval(fragCoord + offset - dispersed * (1.0 / 3.0)));
-        float4 blue = float4($CONTENT.eval(fragCoord + offset - dispersed * (2.0 / 3.0)));
-        float4 purple = float4($CONTENT.eval(fragCoord + offset - dispersed));
+        float4 red = float4($CONTENT.eval(refractedSampleCoord + dispersed));
+        float4 orange = float4($CONTENT.eval(refractedSampleCoord + dispersed * (2.0 / 3.0)));
+        float4 yellow = float4($CONTENT.eval(refractedSampleCoord + dispersed * (1.0 / 3.0)));
+        float4 green = float4($CONTENT.eval(refractedSampleCoord));
+        float4 cyan = float4($CONTENT.eval(refractedSampleCoord - dispersed * (1.0 / 3.0)));
+        float4 blue = float4($CONTENT.eval(refractedSampleCoord - dispersed * (2.0 / 3.0)));
+        float4 purple = float4($CONTENT.eval(refractedSampleCoord - dispersed));
         float3 rgb = float3(
             red.r / 3.5 + orange.r / 3.5 + yellow.r / 3.5 + purple.r / 7.0,
             orange.g / 7.0 + yellow.g / 3.5 + green.g / 3.5 + cyan.g / 3.5,
@@ -246,7 +260,7 @@ half4 main(float2 fragCoord) {
         float alpha = (red.a + orange.a + yellow.a + green.a + cyan.a + blue.a + purple.a) / 7.0;
         sampled = float4(applyColorControls(rgb, $BRIGHTNESS, $CONTRAST, $SATURATION), alpha);
     } else {
-        float4 source = float4($CONTENT.eval(fragCoord + offset));
+        float4 source = float4($CONTENT.eval(refractedSampleCoord));
         sampled = float4(applyColorControls(source.rgb, $BRIGHTNESS, $CONTRAST, $SATURATION), source.a);
     }
 
