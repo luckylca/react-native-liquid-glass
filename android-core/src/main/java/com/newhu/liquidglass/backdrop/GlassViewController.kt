@@ -133,6 +133,10 @@ public class GlassViewController(private val host: View) {
     public var refractionAmountDp: Float = 12f
         set(value) = invalidating(field, value, GlassDirtyKind.OPTICS_DIRTY) { field = it }
 
+    /** WebGL radial depth normal blended with the rounded-rect lens normal. */
+    public var referenceDepthEffect: Boolean = false
+        set(value) = invalidating(field, value, GlassDirtyKind.OPTICS_DIRTY) { field = it }
+
     /** Full-body rounded-rect coordinate remapping in dp, separate from the rim bend. */
     public var bodyRefractionAmountDp: Float = 2.5f
         set(value) = invalidating(field, value, GlassDirtyKind.OPTICS_DIRTY) { field = it }
@@ -145,6 +149,9 @@ public class GlassViewController(private val host: View) {
                 invalidating(field, next, GlassDirtyKind.OPTICS_DIRTY) { field = it }
                 return
             }
+            // Fabric can deliver progress before interactionProfile. Retain
+            // its value so a later profile switch sees the correct state.
+            field = next
             val previous = externalButtonProgress
             if (previous == next) return
             externalButtonProgress = next
@@ -508,6 +515,7 @@ public class GlassViewController(private val host: View) {
         frame.backdropAlreadyBlurred = false
         frame.refractionHeightPx = refractionHeightDp * density
         frame.refractionAmountPx = refractionAmountDp * density
+        frame.referenceDepthEffect = referenceDepthEffect
         frame.bodyRefractionAmountPx = bodyRefractionAmountDp * density
         frame.contentScaleX = 1f
         frame.contentScaleY = 1f
@@ -522,6 +530,9 @@ public class GlassViewController(private val host: View) {
         frame.referenceHighlightFalloff = referenceHighlightFalloff
         frame.referenceHighlightColor = referenceHighlightColor
         frame.referenceInteractionProfile = referenceInteractionProfile
+        frame.referenceOverlayColor = Color.TRANSPARENT
+        frame.referenceOverlayAlpha = 0f
+        frame.referenceOverlayBlackAlpha = 0f
         frame.chromaticAberration = chromaticAberration
         frame.noiseAlpha = noiseAlpha
         frame.highlightAlpha = highlightAlpha * (1f + pressAmount * 0.4f)
@@ -532,18 +543,51 @@ public class GlassViewController(private val host: View) {
         frame.outerShadowRadiusPx = referenceOuterShadowRadiusDp * density
         frame.outerShadowOffsetYPx = referenceOuterShadowOffsetYDp * density
         frame.highlightWidthPx = highlightWidthDp * density
-        if (opticsModel == GlassOpticsModel.REFERENCE_PARITY && (referenceInteractionProfile == 1 || referenceInteractionProfile == 2)) {
+        if (opticsModel == GlassOpticsModel.REFERENCE_PARITY) {
             val progress = maxOf(pressAmount, interactionProgress).coerceIn(0f, 1f)
-            val contentScaleEnd = if (referenceInteractionProfile == 1) 0.75f else 1f
-            frame.contentScaleX = (2f / 3f) + (contentScaleEnd - 2f / 3f) * progress
-            frame.contentScaleY = contentScaleEnd * progress
-            frame.blurRadiusPx = blurRadiusDp * density * (1f - progress)
-            frame.refractionHeightPx = refractionHeightDp * density * progress
-            frame.refractionAmountPx = refractionAmountDp * density * progress
-            frame.highlightAlpha = highlightAlpha * progress
-            frame.innerShadowStrength = innerShadowStrength * progress
-            val alpha = (Color.alpha(glassSurfaceColor) * (1f - progress)).toInt().coerceIn(0, 255)
-            frame.surfaceColor = Color.argb(alpha, Color.red(glassSurfaceColor), Color.green(glassSurfaceColor), Color.blue(glassSurfaceColor))
+            when (referenceInteractionProfile) {
+                1, 2 -> {
+                    // The WebGL toggle/slider compresses a SECOND track-colour
+                    // backdrop, composited over the ordinary outer backdrop.
+                    // There is no combined-track source in this native bridge
+                    // yet. Compressing the ONLY sampled backdrop (especially
+                    // scaleY=0 at rest) flattens the real scene into a stripe.
+                    // Keep the outer backdrop undistorted until its separate
+                    // inner track layer can be added faithfully.
+                    frame.contentScaleX = 1f
+                    frame.contentScaleY = 1f
+                    frame.blurRadiusPx = blurRadiusDp * density * (1f - progress)
+                    frame.refractionHeightPx *= progress
+                    frame.refractionAmountPx *= progress
+                    frame.highlightAlpha = highlightAlpha * progress
+                    frame.innerShadowStrength *= progress
+                    frame.outerShadowAlpha *= progress
+                    // The reference body has surfaceAlpha=0. Its solid white
+                    // idle pebble is a POST-body SrcOver overlay, fading to
+                    // zero while pressed, after any backdrop/inner shadow.
+                    frame.referenceOverlayColor = Color.WHITE
+                    frame.referenceOverlayAlpha = 1f - progress
+                    frame.surfaceColor = Color.TRANSPARENT
+                }
+                3 -> {
+                    // BottomTabs indicator is optically idle when the user's
+                    // finger is not engaging it (WebGL indicator pass).
+                    // The existing animated interactionProgress is supplied
+                    // on the UI thread by GlassTabBar.
+                    frame.blurRadiusPx = 0f
+                    frame.refractionHeightPx *= progress
+                    frame.refractionAmountPx *= progress
+                    frame.highlightAlpha = highlightAlpha * progress
+                    frame.innerShadowStrength *= progress
+                    frame.outerShadowAlpha *= progress
+                    // Reference indicator: 10% theme-aware idle dim overlay
+                    // fades out, with a 3% black wash fading in on press.
+                    frame.referenceOverlayColor = glassSurfaceColor
+                    frame.referenceOverlayAlpha = Color.alpha(glassSurfaceColor) / 255f * (1f - progress)
+                    frame.referenceOverlayBlackAlpha = 0.03f * progress
+                    frame.surfaceColor = Color.TRANSPARENT
+                }
+            }
         }
         frame.displacementOnlyDebug = displacementOnlyDebug
         frame.sdfDisplacementMapDebug = sdfDisplacementMapDebug

@@ -44,6 +44,14 @@ internal class ExpoGlassSurfaceCoreView(
     }
 
     override fun onDraw(canvas: Canvas) {
+        // Portal-hosted glass views can stay mounted while their settings/feed
+        // rows have scrolled fully beyond the visible Canvas clip. An opaque
+        // empty intersection cannot contribute pixels, so avoid building and
+        // submitting a costly backdrop RenderEffect for that view entirely.
+        // Canvas.quickReject is conservative (never clips a visible pixel).
+        if (width <= 0 || height <= 0 ||
+            canvas.quickReject(0f, 0f, width.toFloat(), height.toFloat())
+        ) return
         val tracing = LiquidGlassTrace.isEnabled()
         if (!tracing) {
             super.onDraw(canvas)
@@ -68,6 +76,7 @@ internal class ExpoGlassSurfaceCoreView(
     fun setBlurRadius(radius: Float?) { glass.blurRadiusDp = radius ?: 20f }
     fun setRefractionHeight(value: Float?) { glass.refractionHeightDp = value ?: 10f }
     fun setRefractionAmount(value: Float?) { glass.refractionAmountDp = value ?: 12f }
+    fun setDepthEffect(value: Boolean?) { glass.referenceDepthEffect = value ?: false }
     fun setBodyRefractionAmount(value: Float?) { glass.bodyRefractionAmountDp = value ?: 2.5f }
     fun setInteractionProgress(value: Float?) { glass.interactionProgress = value ?: 0f }
     fun setInteractionPointX(value: Float?) { glass.interactionPointX = value ?: 0f }

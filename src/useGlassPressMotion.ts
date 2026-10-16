@@ -2,12 +2,8 @@ import { useCallback, useRef } from 'react';
 import type { GestureResponderEvent } from 'react-native';
 import { useSharedValue } from 'react-native-reanimated';
 import type { SharedValue } from 'react-native-reanimated';
-
-interface PointerSample {
-    timeSeconds: number;
-    x: number;
-    y: number;
-}
+import { estimateGlassPointerVelocity } from './pressVelocity';
+import type { GlassPointerSample } from './pressVelocity';
 
 export interface GlassPressMotion {
     progress: SharedValue<number>;
@@ -22,8 +18,8 @@ export interface GlassPressMotion {
 
 /**
  * Shared UI-thread values for the native reference press/drag renderer.
- * Pointer velocity uses the WebGL renderer's release estimate: the first
- * and latest samples in a 20-sample, 100ms window.
+ * Pointer velocity follows the pinned reference's least-squares slope over
+ * at most 20 samples and 100ms.
  */
 export function useGlassPressMotion(initialX = 0, initialY = 0): GlassPressMotion {
     const progress = useSharedValue(0);
@@ -31,7 +27,7 @@ export function useGlassPressMotion(initialX = 0, initialY = 0): GlassPressMotio
     const pointY = useSharedValue(initialY);
     const velocityX = useSharedValue(0);
     const velocityY = useSharedValue(0);
-    const samples = useRef<PointerSample[]>([]);
+    const samples = useRef<GlassPointerSample[]>([]);
 
     const recordPointer = useCallback((event: GestureResponderEvent, reset = false) => {
         const { locationX: x, locationY: y, timestamp } = event.nativeEvent;
@@ -50,11 +46,9 @@ export function useGlassPressMotion(initialX = 0, initialY = 0): GlassPressMotio
             velocityY.value = 0;
             return;
         }
-        const first = nextSamples[0];
-        const latest = nextSamples[nextSamples.length - 1];
-        const elapsed = latest.timeSeconds - first.timeSeconds;
-        velocityX.value = elapsed >= 0.001 ? (latest.x - first.x) / elapsed : 0;
-        velocityY.value = elapsed >= 0.001 ? (latest.y - first.y) / elapsed : 0;
+        const velocity = estimateGlassPointerVelocity(nextSamples);
+        velocityX.value = velocity.x;
+        velocityY.value = velocity.y;
     }, [pointX, pointY, velocityX, velocityY]);
 
     const onPressIn = useCallback((event: GestureResponderEvent) => {

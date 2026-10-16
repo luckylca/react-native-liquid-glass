@@ -48,6 +48,7 @@ internal class GlassFrame(
     var backdropAlreadyBlurred: Boolean = false,
     var refractionHeightPx: Float = 0f,
     var refractionAmountPx: Float = 0f,
+    var referenceDepthEffect: Boolean = false,
     var bodyRefractionAmountPx: Float = 0f,
     var contentScaleX: Float = 1f,
     var contentScaleY: Float = 1f,
@@ -62,6 +63,9 @@ internal class GlassFrame(
     var referenceHighlightFalloff: Float = 1f,
     var referenceHighlightColor: Int = Color.WHITE,
     var referenceInteractionProfile: Int = 0,
+    var referenceOverlayColor: Int = Color.TRANSPARENT,
+    var referenceOverlayAlpha: Float = 0f,
+    var referenceOverlayBlackAlpha: Float = 0f,
     var chromaticAberration: Float = 0f,
     var noiseAlpha: Float = 0f,
     var highlightAlpha: Float = 0f,
@@ -99,9 +103,14 @@ internal class GlassViewRenderer {
     private var referenceBackdropBlurEffect: RenderEffect? = null
     private var referenceHighlightShader: RuntimeShader? = null
     private var referencePressGlowShader: RuntimeShader? = null
+    private var referenceInteractiveOverlayShader: RuntimeShader? = null
     private var referenceParityEffect: RenderEffect? = null
     private var referenceOuterShadowShader: RuntimeShader? = null
     private var referenceInnerShadowShader: RuntimeShader? = null
+    // One immutable geometry per light-pass shader: all five reference light
+    // shaders are view-local. Avoid resending 14 AGSL uniforms to GPU on every
+    // scroll frame when the shape is stationary (but backdrop content moves).
+    private val cachedLightGeometry = java.util.IdentityHashMap<RuntimeShader, FloatArray>()
     private val clipPath = Path()
     private val scrimPaint = Paint()
     private val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
@@ -161,9 +170,11 @@ internal class GlassViewRenderer {
         referenceBackdropBlurEffect = null
         referenceHighlightShader = null
         referencePressGlowShader = null
+        referenceInteractiveOverlayShader = null
         referenceParityEffect = null
         referenceOuterShadowShader = null
         referenceInnerShadowShader = null
+        cachedLightGeometry.clear()
         shaderEffect = null
         sdfScaleLensEffect = null
         cachedPrepEffect = null
@@ -259,6 +270,9 @@ internal class GlassViewRenderer {
             }
             if (frame.referenceInteractionProfile == 0 && frame.pressAmount > 0.001f) {
                 drawReferencePressGlow(canvas, frame, insets, layerWidth, layerHeight)
+            }
+            if (frame.referenceOverlayAlpha > 0.001f || frame.referenceOverlayBlackAlpha > 0.001f) {
+                drawReferenceInteractiveOverlay(canvas, frame, insets, layerWidth, layerHeight)
             }
             if (frame.highlightAlpha > 0f) {
                 drawReferenceHighlight(canvas, frame, insets, layerWidth, layerHeight)
@@ -394,6 +408,7 @@ internal class GlassViewRenderer {
             setFloatUniform(ReferenceParityGlassShader.REFRACTION_HEIGHT, frame.refractionHeightPx)
             // WebGL shader samples at screenCoord + distance * outward SDF normal.
             setFloatUniform(ReferenceParityGlassShader.REFRACTION_AMOUNT, frame.refractionAmountPx)
+            setFloatUniform(ReferenceParityGlassShader.DEPTH_EFFECT, if (frame.referenceDepthEffect) 1f else 0f)
             setFloatUniform(ReferenceParityGlassShader.CONTENT_SCALE, frame.contentScaleX, frame.contentScaleY)
             setFloatUniform(ReferenceParityGlassShader.DISPERSION, frame.dispersion.coerceIn(0f, 1f))
             setFloatUniform(ReferenceParityGlassShader.SATURATION, frame.saturation)
@@ -484,7 +499,7 @@ internal class GlassViewRenderer {
             0f,
         )
         parityHighlightPaint.xfermode = null
-        drawReferenceLightPass(canvas, shader, insets, layerWidth, layerHeight)
+        drawReferenceLightPass(canvas, shader, frame, insets, layerWidth, layerHeight, outerShadow = true)
     }
 
     @RequiresApi(33)
@@ -505,7 +520,7 @@ internal class GlassViewRenderer {
             0f,
         )
         parityHighlightPaint.xfermode = null
-        drawReferenceLightPass(canvas, shader, insets, layerWidth, layerHeight)
+        drawReferenceLightPass(canvas, shader, frame, insets, layerWidth, layerHeight)
     }
 
     @RequiresApi(33)
@@ -536,7 +551,37 @@ internal class GlassViewRenderer {
         } else {
             null
         }
-        drawReferenceLightPass(canvas, shader, insets, layerWidth, layerHeight)
+        drawReferenceLightPass(canvas, shader, frame, insets, layerWidth, layerHeight)
+    }
+
+    @RequiresApi(33)
+    private fun drawReferenceInteractiveOverlay(
+        canvas: Canvas, frame: GlassFrame, insets: GlassOpticalInsets, layerWidth: Int, layerHeight: Int,
+    ) {
+        // Reference Toggle/Slider: solid white knob at rest, fading away when
+        // the lens is pressed. Reference Tabs: 10% theme-aware idle overlay,
+        // followed by 3% black during interaction. These are POST-body
+        // SrcOver layers, not a tint inside the refracted sample.
+        val baseAlpha = frame.referenceOverlayAlpha.coerceIn(0f, 1f)
+        val blackAlpha = frame.referenceOverlayBlackAlpha.coerceIn(0f, 1f)
+        val alpha = baseAlpha * (1f - blackAlpha) + blackAlpha
+        if (alpha <= 0.001f) return
+        val shader = referenceInteractiveOverlayShader
+            ?: RuntimeShader(referenceLightPassSource(ReferenceParityGlassShader.INTERACTIVE_OVERLAY_SOURCE)).also {
+                referenceInteractiveOverlayShader = it
+                LiquidGlassPerfTelemetry.effectBuild()
+            }
+        setReferenceGeometry(shader, frame, insets)
+        val basePremul = baseAlpha * (1f - blackAlpha)
+        shader.setFloatUniform(
+            "interactiveOverlay",
+            Color.red(frame.referenceOverlayColor) / 255f * basePremul,
+            Color.green(frame.referenceOverlayColor) / 255f * basePremul,
+            Color.blue(frame.referenceOverlayColor) / 255f * basePremul,
+            alpha,
+        )
+        parityHighlightPaint.xfermode = null
+        drawReferenceLightPass(canvas, shader, frame, insets, layerWidth, layerHeight)
     }
 
     @RequiresApi(33)
@@ -558,7 +603,7 @@ internal class GlassViewRenderer {
             frame.pressY - frame.heightPx * 0.5f,
         )
         parityHighlightPaint.xfermode = PorterDuffXfermode(PorterDuff.Mode.ADD)
-        drawReferenceLightPass(canvas, shader, insets, layerWidth, layerHeight)
+        drawReferenceLightPass(canvas, shader, frame, insets, layerWidth, layerHeight)
     }
 
     /**
@@ -570,15 +615,27 @@ internal class GlassViewRenderer {
     private fun drawReferenceLightPass(
         canvas: Canvas,
         shader: RuntimeShader,
+        frame: GlassFrame,
         insets: GlassOpticalInsets,
         layerWidth: Int,
         layerHeight: Int,
+        outerShadow: Boolean = false,
         paint: Paint = parityHighlightPaint,
     ) {
+        // Restrict geometry-only passes to their true footprint: the backdrop
+        // crop padding is not part of the highlight, inner shadow or press glow.
+        val reach = if (outerShadow) {
+            max(frame.outerShadowRadiusPx, 3f) + abs(frame.outerShadowOffsetYPx) + 1f
+        } else 1f
+        val left = max(0f, insets.left - reach)
+        val top = max(0f, insets.top - reach)
+        val right = min(layerWidth.toFloat(), insets.left + frame.widthPx + reach)
+        val bottom = min(layerHeight.toFloat(), insets.top + frame.heightPx + reach)
+        if (right <= left || bottom <= top) return
         paint.shader = shader
         val saveCount = canvas.save()
         canvas.translate(-insets.left, -insets.top)
-        canvas.drawRect(0f, 0f, layerWidth.toFloat(), layerHeight.toFloat(), paint)
+        canvas.drawRect(left, top, right, bottom, paint)
         canvas.restoreToCount(saveCount)
         paint.shader = null
     }
@@ -588,6 +645,12 @@ internal class GlassViewRenderer {
 
     @RequiresApi(33)
     private fun setReferenceGeometry(shader: RuntimeShader, frame: GlassFrame, insets: GlassOpticalInsets) {
+        val key = cachedLightGeometry[shader]
+        if (key != null &&
+            key[0] == insets.left && key[1] == insets.top &&
+            key[2] == frame.widthPx && key[3] == frame.heightPx &&
+            key[4] == frame.cornerRadiusPx
+        ) return
         updateG2Points(frame)
         shader.setFloatUniform(ReferenceParityGlassShader.ORIGIN, insets.left, insets.top)
         shader.setFloatUniform(ReferenceParityGlassShader.SIZE, frame.widthPx, frame.heightPx)
@@ -600,6 +663,7 @@ internal class GlassViewRenderer {
                 cachedG2Points[index * 2 + 1],
             )
         }
+        cachedLightGeometry[shader] = floatArrayOf(insets.left, insets.top, frame.widthPx, frame.heightPx, frame.cornerRadiusPx)
     }
 
     private fun updateG2Points(frame: GlassFrame) {
@@ -700,6 +764,11 @@ internal class GlassViewRenderer {
 
     private fun opticalInsets(frame: GlassFrame): GlassOpticalInsets {
         if (frame.opticsModel == GlassOpticsModel.REFERENCE_PARITY) {
+            // The native RuntimeShader chain samples an expanded backdrop
+            // RenderNode. Do not contract these margins without a proven
+            // region-alignment invariant: fixed-input device captures showed
+            // a roughly 0.8/255 change throughout the interior when the
+            // independent extents were replaced by max(...).
             val blurExtent = frame.blurRadiusPx * 3f
             val refractExtent = abs(frame.refractionAmountPx)
             val strokeExtent = frame.highlightWidthPx + 2f

@@ -55,6 +55,8 @@ interface SurfaceEntry {
     interactive: boolean;
     continuous: boolean;
     opticalProgress?: SharedValue<number>;
+    /** Deterministic progress used by reference-capture fixtures. */
+    opticalProgressValue?: number;
     opticalPointX?: SharedValue<number>;
     opticalPointY?: SharedValue<number>;
     /** UI-thread pointer velocity in local dp/s for the reference release spring. */
@@ -119,7 +121,7 @@ function sameSurface(previous: SurfaceEntry, next: SurfaceEntry) {
         previous.frame.width === next.frame.width && previous.frame.height === next.frame.height &&
         previous.positioning === next.positioning && previous.samplingSource === next.samplingSource &&
         previous.variant === next.variant && previous.interactive === next.interactive && previous.continuous === next.continuous &&
-        previous.opticalProgress === next.opticalProgress && previous.opticalPointX === next.opticalPointX && previous.opticalPointY === next.opticalPointY && previous.opticalMotionX === next.opticalMotionX && previous.opticalMotionY === next.opticalMotionY &&
+        previous.opticalProgress === next.opticalProgress && previous.opticalProgressValue === next.opticalProgressValue && previous.opticalPointX === next.opticalPointX && previous.opticalPointY === next.opticalPointY && previous.opticalMotionX === next.opticalMotionX && previous.opticalMotionY === next.opticalMotionY &&
         previous.opticalVelocityX === next.opticalVelocityX && previous.opticalVelocityY === next.opticalVelocityY &&
         previous.materialOverrides === next.materialOverrides && previous.displacementOnlyDebug === next.displacementOnlyDebug &&
         previous.animatedStyle === next.animatedStyle && previous.placement === next.placement &&
@@ -364,6 +366,7 @@ const RouteOverlayView = React.memo(function RouteOverlayView({ entry }: { entry
 const PortalGlassSurface = React.memo(function PortalGlassSurface({ providerId, entry, shaderEnabled }: { providerId: string; entry: SurfaceEntry; shaderEnabled: boolean }) {
     const runtime = useContext(GlassRuntimeContext);
     const opticalProgress = entry.opticalProgress;
+    const opticalProgressValue = entry.opticalProgressValue;
     const opticalPointX = entry.opticalPointX;
     const opticalPointY = entry.opticalPointY;
     const opticalVelocityX = entry.opticalVelocityX;
@@ -375,10 +378,10 @@ const PortalGlassSurface = React.memo(function PortalGlassSurface({ providerId, 
         interactionVelocityY: opticalVelocityY?.value,
         interactionPointX: opticalPointX?.value,
         interactionPointY: opticalPointY?.value,
-        interactionProgress: opticalProgress?.value ?? 0,
+        interactionProgress: opticalProgressValue ?? opticalProgress?.value ?? 0,
         motionX: opticalMotionX ? Math.max(-1, Math.min(1, opticalMotionX.value / 1800)) : undefined,
         motionY: opticalMotionY ? Math.max(-1, Math.min(1, opticalMotionY.value / 1800)) : undefined,
-    }), [opticalPointX, opticalPointY, opticalVelocityX, opticalVelocityY, opticalProgress, opticalMotionX, opticalMotionY]);
+    }), [opticalPointX, opticalPointY, opticalVelocityX, opticalVelocityY, opticalProgress, opticalProgressValue, opticalMotionX, opticalMotionY]);
     if (!runtime) return null;
     const { tokens, dark, reducedMotion } = runtime;
     const material = entry.materialOverrides
@@ -394,6 +397,7 @@ const PortalGlassSurface = React.memo(function PortalGlassSurface({ providerId, 
         <NativeBackdropSurface
             providerId={providerId}
             opticsModel={material.opticsModel}
+            depthEffect={material.referenceDepthEffect ?? false}
             highlightStyle={material.referenceHighlightStyle}
             interactionProfile={material.referenceInteractionProfile}
             brightness={material.brightness ?? 0}
@@ -412,7 +416,7 @@ const PortalGlassSurface = React.memo(function PortalGlassSurface({ providerId, 
             refractionHeight={material.refractionHeight * qualityScale}
             refractionAmount={material.refractionAmount * qualityScale}
             bodyRefractionAmount={(material.refractionBodyAmount ?? 2.5) * qualityScale}
-            interactionProgress={0}
+            interactionProgress={opticalProgressValue ?? 0}
             saturation={material.saturation}
             chromaticAberration={material.opticsModel === 'referenceParity' || tokens.quality === 'high' || entry.variant === 'tabSelectionLens'
                 ? material.chromaticAberration
@@ -555,6 +559,8 @@ export interface GlassSurfaceProps {
     continuous?: boolean;
     /** UI-thread optical morph shared with native AGSL uniforms. */
     opticalProgress?: SharedValue<number>;
+    /** Controlled static progress for deterministic reference snapshots. */
+    opticalProgressValue?: number;
     /** UI-thread pointer location in local dp for the reference press highlight. */
     opticalPointX?: SharedValue<number>;
     opticalPointY?: SharedValue<number>;
@@ -593,6 +599,7 @@ export const GlassSurface = React.memo(function GlassSurface({
     interactive = false,
     continuous = false,
     opticalProgress,
+    opticalProgressValue,
     opticalPointX,
     opticalPointY,
     opticalVelocityX,
@@ -668,6 +675,7 @@ export const GlassSurface = React.memo(function GlassSurface({
             interactive,
             continuous,
             opticalProgress,
+            opticalProgressValue,
             opticalPointX,
             opticalPointY,
             opticalVelocityX,
@@ -681,7 +689,7 @@ export const GlassSurface = React.memo(function GlassSurface({
             bottomInset,
             zIndex,
         });
-    }, [runtime?.tokens.enabled, resolvedRenderMode, resolvedInlineBackdrop, host, id, frame, resolvedPositioning, samplingSource, variant, interactive, continuous, opticalProgress, opticalPointX, opticalPointY, opticalVelocityX, opticalVelocityY, opticalMotionX, opticalMotionY, materialOverrides, displacementOnlyDebug, animatedStyle, placement, bottomInset, zIndex]);
+    }, [runtime?.tokens.enabled, resolvedRenderMode, resolvedInlineBackdrop, host, id, frame, resolvedPositioning, samplingSource, variant, interactive, continuous, opticalProgress, opticalProgressValue, opticalPointX, opticalPointY, opticalVelocityX, opticalVelocityY, opticalMotionX, opticalMotionY, materialOverrides, displacementOnlyDebug, animatedStyle, placement, bottomInset, zIndex]);
 
     if (!runtime?.tokens.enabled) {
         return <Animated.View style={[style, animatedStyle]}><View style={contentStyle}>{children}</View></Animated.View>;
@@ -804,6 +812,7 @@ const InlineBackdropSurface = React.memo(function InlineBackdropSurface({
             <NativeBackdropSurface
                 providerId={providerId}
                 opticsModel={material.opticsModel}
+                depthEffect={material.referenceDepthEffect ?? false}
                 highlightStyle={material.referenceHighlightStyle}
                 interactionProfile={material.referenceInteractionProfile}
                 brightness={material.brightness ?? 0}

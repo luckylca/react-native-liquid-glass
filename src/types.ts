@@ -23,6 +23,8 @@ export interface GlassMaterialTokens {
     opticsModel?: GlassOpticsModel;
     referenceHighlightStyle?: GlassReferenceHighlightStyle;
     referenceInteractionProfile?: GlassReferenceInteractionProfile;
+    /** Adds the radial depth normal to the analytic lens gradient. */
+    referenceDepthEffect?: boolean;
     surfaceColor?: { light: string; dark: string };
     /** Exact color-control inputs used by the reference fragment shader. */
     brightness?: number;

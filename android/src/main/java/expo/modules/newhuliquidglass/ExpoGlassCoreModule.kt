@@ -46,6 +46,7 @@ internal class ExpoGlassCoreModule : Module() {
             Prop("blurRadius") { view: ExpoGlassSurfaceCoreView, value: Float? -> view.setBlurRadius(value) }
             Prop("refractionHeight") { view: ExpoGlassSurfaceCoreView, value: Float? -> view.setRefractionHeight(value) }
             Prop("refractionAmount") { view: ExpoGlassSurfaceCoreView, value: Float? -> view.setRefractionAmount(value) }
+            Prop("depthEffect") { view: ExpoGlassSurfaceCoreView, value: Boolean? -> view.setDepthEffect(value) }
             Prop("bodyRefractionAmount") { view: ExpoGlassSurfaceCoreView, value: Float? -> view.setBodyRefractionAmount(value) }
             Prop("interactionProgress") { view: ExpoGlassSurfaceCoreView, value: Float? -> view.setInteractionProgress(value) }
             Prop("interactionPointX") { view: ExpoGlassSurfaceCoreView, value: Float? -> view.setInteractionPointX(value) }

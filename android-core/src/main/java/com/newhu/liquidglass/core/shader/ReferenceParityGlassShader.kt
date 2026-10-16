@@ -12,6 +12,7 @@ internal object ReferenceParityGlassShader {
     const val RADIUS = "glassRadius"
     const val REFRACTION_HEIGHT = "refractionHeight"
     const val REFRACTION_AMOUNT = "refractionAmount"
+    const val DEPTH_EFFECT = "depthEffect"
     const val CONTENT_SCALE = "contentScale"
     const val DISPERSION = "dispersion"
     const val SATURATION = "saturation"
@@ -36,6 +37,7 @@ uniform float2 $SIZE;
 uniform float $RADIUS;
 uniform float $REFRACTION_HEIGHT;
 uniform float $REFRACTION_AMOUNT;
+uniform float $DEPTH_EFFECT;
 uniform float2 $CONTENT_SCALE;
 uniform float $DISPERSION;
 uniform float $SATURATION;
@@ -235,6 +237,17 @@ half4 main(float2 fragCoord) {
     // direction even when the G2 path supplies the edge distance and mask.
     float gradRadius = min($RADIUS * 1.5, min(halfSize.x, halfSize.y));
     float2 opticalGradient = roundedRectGradient(local, halfSize, gradRadius);
+    // Faithful to the pinned WebGL uDepthEffect branch: normalize(analytic
+    // gradient + depthEffect * normalize(centeredCoord)). Unlike the edge
+    // SDF, the optical direction intentionally uses the analytic rectangle.
+    if ($DEPTH_EFFECT > 0.5) {
+        float coordLength = length(local);
+        if (coordLength > 1e-6) {
+            float2 gradientSum = opticalGradient + local / coordLength;
+            float gradientLength = length(gradientSum);
+            if (gradientLength > 1e-6) opticalGradient = gradientSum / gradientLength;
+        }
+    }
     float2 offset = opticalGradient * displacement;
     // Match the reference order: compress the refracted base coordinate first,
     // then add the chromatic offsets in screen pixels.
@@ -243,8 +256,10 @@ half4 main(float2 fragCoord) {
     // already folds the Compose sign into that value). The direction is
     // encoded by the signed offset, while dispersion is active for either
     // direction.
-    if ($DISPERSION > 0.001 && abs(displacement) > 0.001) {
-        float intensity = $DISPERSION * (local.x * local.y) / max(halfSize.x * halfSize.y, 1e-4);
+    // The pinned WebGL reference treats chromaticAberration as a switch
+    // (uChromaticAberration > 0.5), not as a continuously scaled strength.
+    if ($DISPERSION > 0.5 && abs(displacement) > 0.001) {
+        float intensity = (local.x * local.y) / max(halfSize.x * halfSize.y, 1e-4);
         float2 dispersed = offset * intensity;
         float4 red = float4($CONTENT.eval(refractedSampleCoord + dispersed));
         float4 orange = float4($CONTENT.eval(refractedSampleCoord + dispersed * (2.0 / 3.0)));
@@ -274,6 +289,18 @@ half4 main(float2 fragCoord) {
     }
     color = mix(color, $SURFACE_COLOR.rgb, clamp($SURFACE_COLOR.a, 0.0, 1.0));
     return half4(color * coverage, sampled.a * coverage);
+}
+""".trimIndent()
+
+    val INTERACTIVE_OVERLAY_SOURCE = SOURCE.substringBefore("half4 main(float2 fragCoord)") + """
+uniform float4 interactiveOverlay;
+half4 main(float2 fragCoord) {
+    float2 halfSize = $SIZE * 0.5;
+    float2 local = fragCoord - $ORIGIN - halfSize;
+    float2 normal;
+    float sd = g2Sdf(local, halfSize, $RADIUS, normal);
+    float coverage = 1.0 - smoothstep(-0.5, 0.5, sd);
+    return half4(interactiveOverlay * coverage);
 }
 """.trimIndent()
 

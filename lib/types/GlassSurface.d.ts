@@ -67,6 +67,8 @@ export interface GlassSurfaceProps {
     continuous?: boolean;
     /** UI-thread optical morph shared with native AGSL uniforms. */
     opticalProgress?: SharedValue<number>;
+    /** Controlled static progress for deterministic reference snapshots. */
+    opticalProgressValue?: number;
     /** UI-thread pointer location in local dp for the reference press highlight. */
     opticalPointX?: SharedValue<number>;
     opticalPointY?: SharedValue<number>;

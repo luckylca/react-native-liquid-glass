@@ -19,6 +19,7 @@ export interface NativeGlassSurfaceProps extends ViewProps {
     opticsModel?: GlassOpticsModel;
     highlightStyle?: 'default' | 'ambient' | 'plain';
     interactionProfile?: 'button' | 'toggle' | 'slider' | 'tab';
+    depthEffect?: boolean;
     brightness?: number;
     contrast?: number;
     highlightFalloff?: number;

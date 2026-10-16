@@ -12,7 +12,7 @@ export interface GlassPressMotion {
 }
 /**
  * Shared UI-thread values for the native reference press/drag renderer.
- * Pointer velocity uses the WebGL renderer's release estimate: the first
- * and latest samples in a 20-sample, 100ms window.
+ * Pointer velocity follows the pinned reference's least-squares slope over
+ * at most 20 samples and 100ms.
  */
 export declare function useGlassPressMotion(initialX?: number, initialY?: number): GlassPressMotion;
