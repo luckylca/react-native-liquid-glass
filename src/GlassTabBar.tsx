@@ -633,6 +633,10 @@ export function GlassTabBar({
     }, [commitDragSelection, horizontalPadding, interactionProgress, itemCount, itemWidth, lensBaseHeight, lensHeight, lensLeft, lensOffsetY, lensRight, lensWidth, originSelectedIndex, pendingIndex, phase, reducedMotion, resetInteractionOnUI, snapStarted]);
 
     const tabBarGesture = React.useMemo(() => Gesture.Pan()
+            // Horizontal controls must not steal vertical drags: without this the
+            // parent page stops scrolling whenever the finger lands on the control.
+            .activeOffsetX([-8, 8])
+            .failOffsetY([-16, 16])
         .manualActivation(true)
         .shouldCancelWhenOutside(false)
         .maxPointers(1)
