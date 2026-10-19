@@ -85,6 +85,7 @@ public class GlassViewController(private val host: View) {
     private var dragStartVelocityY = 0f
     private var dragVelocityX = 0f
     private var dragVelocityY = 0f
+    private var externalPressAwaitingPointerBaseline = false
     private val pressAnimationFrame = object : Runnable {
         override fun run() {
             val stillAnimating = advancePressAnimation(System.nanoTime())
@@ -93,6 +94,16 @@ public class GlassViewController(private val host: View) {
             host.invalidate()
             if (stillAnimating) host.postOnAnimation(this)
         }
+    }
+    /**
+     * Reanimated updates the progress and pointer coordinates as separate
+     * native props. Establish the initial press point on the next frame so a
+     * progress-first delivery cannot turn the pointer's initial position into
+     * a synthetic drag.
+     */
+    private val externalPressPointerBaselineFrame = Runnable {
+        if (!externalPressAwaitingPointerBaseline || !pointerDown || referenceInteractionProfile != 0) return@Runnable
+        captureExternalPressPointerBaseline()
     }
     private var previousRelativeX: Float? = null
     private var previousRelativeY: Float? = null
@@ -329,6 +340,8 @@ public class GlassViewController(private val host: View) {
 
     private fun resetNativePress() {
         host.removeCallbacks(pressAnimationFrame)
+        host.removeCallbacks(externalPressPointerBaselineFrame)
+        externalPressAwaitingPointerBaseline = false
         pressStartedAtNanos = 0L
         pointerDown = false
         externalButtonProgress = 0f
@@ -400,6 +413,27 @@ public class GlassViewController(private val host: View) {
     }
 
     private fun beginExternalButtonPress() {
+        host.removeCallbacks(externalPressPointerBaselineFrame)
+        externalPressAwaitingPointerBaseline = true
+        dragX = 0f
+        dragY = 0f
+        dragTargetX = 0f
+        dragTargetY = 0f
+        dragVelocityX = 0f
+        dragVelocityY = 0f
+        pointerVelocityXDpPerSecond = 0f
+        pointerVelocityYDpPerSecond = 0f
+        pointerDown = true
+        // Keep the initial press stationary until the current Reanimated
+        // coordinates have both had a chance to reach the native view.
+        pressX = 0f
+        pressY = 0f
+        host.postOnAnimation(externalPressPointerBaselineFrame)
+        animatePress(1f)
+    }
+
+    private fun captureExternalPressPointerBaseline() {
+        externalPressAwaitingPointerBaseline = false
         val density = host.resources.displayMetrics.density
         pressX = interactionPointXDp * density
         pressY = interactionPointYDp * density
@@ -413,12 +447,17 @@ public class GlassViewController(private val host: View) {
         dragVelocityY = 0f
         pointerVelocityXDpPerSecond = 0f
         pointerVelocityYDpPerSecond = 0f
-        pointerDown = true
-        animatePress(1f)
+        applyInteractionTransform()
+        reportConsumerDirty(GlassBackdropDirtyReason.OPTICS)
+        host.invalidate()
     }
 
     private fun endExternalButtonPress() {
         if (!pointerDown) return
+        if (externalPressAwaitingPointerBaseline) {
+            host.removeCallbacks(externalPressPointerBaselineFrame)
+            captureExternalPressPointerBaseline()
+        }
         pointerDown = false
         // The pinned reference snaps the pointer position during movement and
         // releases it to a 300/0.5 spring with zero inherited pointer speed.
@@ -427,6 +466,7 @@ public class GlassViewController(private val host: View) {
 
     private fun updateExternalButtonPointer() {
         if (!pointerDown || referenceInteractionProfile != 0) return
+        if (externalPressAwaitingPointerBaseline) return
         val density = host.resources.displayMetrics.density
         pressX = interactionPointXDp * density
         pressY = interactionPointYDp * density
