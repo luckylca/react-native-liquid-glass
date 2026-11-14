@@ -114,5 +114,16 @@ public class GlassEngine(private val rootView: ViewGroup) {
         lightAngleDegrees = material.lightAngleDegrees
         opticsModel = material.opticsModel
         sdfScaleLens = material.sdfScaleLens
+        // Reference-parity contract. Omitting these is what made the standalone
+        // native example unable to reproduce the app's own REFERENCE_PARITY look.
+        referenceHighlightStyle = material.highlightStyle.shaderValue
+        referenceHighlightColor = material.highlightColor
+        referenceHighlightFalloff = material.highlightFalloff
+        referenceInteractionProfile = material.interactionProfile.shaderValue
+        referenceDepthEffect = material.depthEffect
+        glassSurfaceColor = material.surfaceColor
+        referenceOuterShadowAlpha = material.outerShadowAlpha
+        referenceOuterShadowRadiusDp = material.outerShadowRadiusDp
+        referenceOuterShadowOffsetYDp = material.outerShadowOffsetYDp
     }
 }

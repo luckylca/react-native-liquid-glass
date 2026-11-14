@@ -34,6 +34,19 @@ public data class SdfScaleLensConfig(
     val innerShadowExtentDp: Float = 25f,
 )
 
+public enum class GlassHighlightStyle(internal val shaderValue: Int) {
+    DEFAULT(0),
+    AMBIENT(1),
+    PLAIN(2),
+}
+
+public enum class GlassInteractionProfile(internal val shaderValue: Int) {
+    NONE(0),
+    TOGGLE(1),
+    SLIDER(2),
+    TAB(3),
+}
+
 public data class GlassMaterial(
     val blurRadiusDp: Float = 20f,
     val refractionAmount: Float = 12f,
@@ -54,4 +67,19 @@ public data class GlassMaterial(
     val specularStrength: Float = 1f,
     val opticsModel: GlassOpticsModel = GlassOpticsModel.HEIGHT_FIELD,
     val sdfScaleLens: SdfScaleLensConfig = SdfScaleLensConfig(),
+    // Reference-parity fields. These used to exist only as individual
+    // GlassViewController properties set by the Expo bridge, so the standalone
+    // native example could select REFERENCE_PARITY but could not describe one.
+    // Anything the React Native side can express must be expressible here too,
+    // otherwise native measurements and app measurements describe two different
+    // renderers.
+    val highlightStyle: GlassHighlightStyle = GlassHighlightStyle.DEFAULT,
+    val highlightColor: Int = Color.WHITE,
+    val highlightFalloff: Float = 1f,
+    val interactionProfile: GlassInteractionProfile = GlassInteractionProfile.NONE,
+    val depthEffect: Boolean = false,
+    val surfaceColor: Int = Color.TRANSPARENT,
+    val outerShadowAlpha: Float = 0f,
+    val outerShadowRadiusDp: Float = 0f,
+    val outerShadowOffsetYDp: Float = 0f,
 )
