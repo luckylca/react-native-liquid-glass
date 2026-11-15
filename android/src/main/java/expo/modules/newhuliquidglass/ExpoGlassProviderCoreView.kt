@@ -482,6 +482,17 @@ internal class ExpoGlassProviderCoreView(
 
     internal fun recordedSceneNode(): android.graphics.RenderNode? = recorder.contentNode
 
+    /**
+     * Hides the surfaces this provider owns from the pass. The flag has to stay up until
+     * after the pass has drawn: releasing it right after the tree let the per-surface
+     * glass paint over the pass node, so the pass was paid for and never seen.
+     */
+    internal fun setPassConsumersHidden(hidden: Boolean) {
+        for (view in consumerBounds.keys) {
+            (view as? ExpoGlassSurfaceCoreView)?.sharedPassHandled = hidden
+        }
+    }
+
     internal fun drawScreenTreeWithPassConsumersHidden(canvas: Canvas) {
         for (view in consumerBounds.keys) {
             (view as? ExpoGlassSurfaceCoreView)?.sharedPassHandled = true
@@ -755,7 +766,7 @@ internal class ExpoGlassProviderCoreView(
         }
     }
 
-    private fun dispatchPassThroughScreenTree(canvas: Canvas) {
+    internal fun dispatchPassThroughScreenTree(canvas: Canvas) {
         val tracing = LiquidGlassTrace.isEnabled()
         if (tracing) LiquidGlassTrace.beginSection("Provider.screenTreeTraversal")
         try {

@@ -8,8 +8,8 @@ import com.newhu.liquidglass.core.SharedGlassPass
  *
  * Kept out of the view so the view keeps one responsibility - laying out and
  * drawing RN children - and so the ordering rules that make a pass correct live in
- * one place: parents before children, and a scene recorded once for the pixels the
- * pass samples.
+ * one place: parents before children, a scene recorded once for the pixels the pass
+ * samples, and the surfaces hidden for the whole of it.
  */
 internal object SharedGlassPassWiring {
     fun drawOnce(view: ExpoGlassProviderCoreView, canvas: Canvas): Boolean {
@@ -22,17 +22,21 @@ internal object SharedGlassPassWiring {
             view.logSharedPassSkip("no-scene")
             return false
         }
-        // Order matters and got it wrong once: the live scene has to go down first,
-        // then the pass paints the glass over it. Drawing the pass first left it
-        // underneath the scene - a flat-colour probe showed not one probe pixel on
-        // screen, which is how this was caught.
-        view.drawScreenTreeWithPassConsumersHidden(canvas)
-        val drawn = SharedGlassPass.draw(canvas, view.width, view.height, view.recordedSceneNode(), entries)
-        if (!drawn) {
+        // The live scene goes down first, then the pass paints over it. Releasing the
+        // hidden flags before the pass drew let the per-surface glass cover the pass
+        // node: a flat-colour probe then showed green only *outside* the shapes, with
+        // ordinary glass inside them, which is how this was caught.
+        view.setPassConsumersHidden(true)
+        try {
+            view.dispatchPassThroughScreenTree(canvas)
+            if (SharedGlassPass.draw(canvas, view.width, view.height, view.recordedSceneNode(), entries)) {
+                view.logSharedPassSkip("drawn=" + entries.size)
+                return true
+            }
             view.logSharedPassSkip("draw-false")
             return false
+        } finally {
+            view.setPassConsumersHidden(false)
         }
-        view.logSharedPassSkip("drawn=" + entries.size)
-        return true
     }
 }

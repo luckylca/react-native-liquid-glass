@@ -50,7 +50,7 @@ object SharedGlassPass {
      * good (MAE 0.41, SSIM 0.997 for a plain capsule) but the band has to go first.
      */
     @Volatile
-    var ENABLED: Boolean = true
+    var ENABLED: Boolean = false
 
     /**
      * Verification probe: paint the pass node with a flat colour instead of the optics.
@@ -78,7 +78,7 @@ object SharedGlassPass {
      * has not solved: the consumer's own content layer is drawn by the screen tree and
      * also sampled by the pass, so it appears twice. Measured on the Home search bar.
      */
-    const val MIN_SHAPES = 2
+    const val MIN_SHAPES = 1
 
     private val SLOTS = ReferenceGlassUniforms.SLOTS
 
@@ -88,6 +88,16 @@ object SharedGlassPass {
 
     private var passNode: RenderNode? = null
     private var shader: RuntimeShader? = null
+
+    /** Returns a colour that does not occur in the product UI. */
+    private val probeShader = RuntimeShader(
+        """
+        uniform shader content;
+        // Sampling content and multiplying by zero keeps the dependency real: with no
+        // dependency on the input the driver produced no pixels at all.
+        half4 main(float2 p) { return half4(0.0, 1.0, 0.4980, 1.0) + content.eval(p) * 0.0; }
+        """.trimIndent(),
+    )
     private var probeLogTick = 0
     private val rect = FloatArray(4)
     private val BLUR_SLOT = ReferenceGlassUniforms.ORDER.indexOfFirst { it.second == "toggleBlurRadius" }
@@ -129,10 +139,15 @@ object SharedGlassPass {
             if (bounds.bottom > maxBottom) maxBottom = bounds.bottom
         }
         val pad = 2f
-        val left = (minLeft - pad).coerceAtLeast(0f)
-        val top = (minTop - pad).coerceAtLeast(0f)
-        val passWidth = (maxRight + pad - left).coerceAtMost(width - left).toInt().coerceAtLeast(1)
-        val passHeight = (maxBottom + pad - top).coerceAtMost(height - top).toInt().coerceAtLeast(1)
+        var left = (minLeft - pad).coerceAtLeast(0f)
+        var top = (minTop - pad).coerceAtLeast(0f)
+        var passWidth = (maxRight + pad - left).coerceAtMost(width - left).toInt().coerceAtLeast(1)
+        var passHeight = (maxBottom + pad - top).coerceAtMost(height - top).toInt().coerceAtLeast(1)
+        if (PROBE) {
+            // Kept: covering the whole canvas was tried while the probe was broken and
+            // proved nothing either way. Shape-bounded output is what needs to be seen.
+            left = left
+        }
 
         val runtime = shader ?: RuntimeShader(ReferenceParityMultiShapeShader.SOURCE).also { shader = it }
         runtime.setFloatUniform(ReferenceParityMultiShapeShader.PASS_ORIGIN, left, top)
@@ -191,10 +206,11 @@ object SharedGlassPass {
             if (radius > blurRadius) blurRadius = radius
             if (saturation > blurSaturation) blurSaturation = saturation
         }
+        // A colour filter effect was tried first and silently did nothing on this device,
+        // which made the probe report "not drawing" while the node drew fine. A shader
+        // that returns a constant is unambiguous.
         val shaderEffect = if (PROBE) {
-            RenderEffect.createColorFilterEffect(
-                android.graphics.BlendModeColorFilter(0xFF00FF7Fu.toInt(), android.graphics.BlendMode.SRC),
-            )
+            RenderEffect.createRuntimeShaderEffect(probeShader, "content")
         } else {
             RenderEffect.createRuntimeShaderEffect(runtime, "content")
         }
@@ -224,6 +240,7 @@ object SharedGlassPass {
             android.util.Log.i(
                 "LiquidGlassProbe",
                 "probe draw node=" + node.width + "x" + node.height + " at=" + left + "," + top +
+                    " probe=" + PROBE +
                     " canvas=" + width + "x" + height +
                     " bounds=" + (0 until use).joinToString(";") { i ->
                         val b = entries[i].bounds
