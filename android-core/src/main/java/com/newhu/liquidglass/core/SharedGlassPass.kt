@@ -43,7 +43,7 @@ object SharedGlassPass {
      * surfaces (tab shell under the selection lens) can invert. Both are fixable;
      * neither is fixed.
      */
-    const val ENABLED = false
+    const val ENABLED = true
 
     /**
      * One shape is not worth a pass: the pass covers the union of its shapes and
@@ -61,6 +61,8 @@ object SharedGlassPass {
     private var passNode: RenderNode? = null
     private var shader: RuntimeShader? = null
     private val rect = FloatArray(4)
+    private val BLUR_SLOT = ReferenceGlassUniforms.ORDER.indexOfFirst { it.second == "toggleBlurRadius" }
+    private val SATURATION_SLOT = ReferenceGlassUniforms.ORDER.indexOfFirst { it.second == "saturation" }
     private var validated = false
 
     fun validateMultiShapeShader() {
@@ -147,9 +149,30 @@ object SharedGlassPass {
             }
         }
 
+        // The reference optics do not blur; the per-surface renderer chains a blur in
+        // front of the shader. Without it the pass would show content sharply through
+        // the glass. One blur radius has to serve every shape in the pass, so the
+        // largest one is used and the sharper surfaces keep their own renderer.
+        var blurRadius = 0f
+        var blurSaturation = 1f
+        for (index in 0 until use) {
+            val values = entries[index].values
+            val radius = values.getOrElse(BLUR_SLOT * 4) { 0f }
+            val saturation = values.getOrElse(SATURATION_SLOT * 4) { 1f }
+            if (radius > blurRadius) blurRadius = radius
+            if (saturation > blurSaturation) blurSaturation = saturation
+        }
+        val shaderEffect = RenderEffect.createRuntimeShaderEffect(runtime, "content")
+        val effect = if (blurRadius > 0.01f) {
+            val prep = RenderEffect.createBlurEffect(blurRadius, blurRadius, android.graphics.Shader.TileMode.CLAMP)
+            RenderEffect.createChainEffect(shaderEffect, prep)
+        } else {
+            shaderEffect
+        }
+
         val node = passNode ?: RenderNode("LiquidGlassSharedPass").also { passNode = it }
         node.setPosition(left.toInt(), top.toInt(), passWidth, passHeight)
-        node.setRenderEffect(RenderEffect.createRuntimeShaderEffect(runtime, "content"))
+        node.setRenderEffect(effect)
         val recording = node.beginRecording(passWidth, passHeight)
         try {
             recording.translate(-left, -top)

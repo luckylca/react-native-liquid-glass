@@ -586,9 +586,19 @@ internal class ExpoGlassProviderCoreView(
             backdropDirty = false
             if (captureMode == "oneShot") oneShotCaptured = true
         }
-        val sharedShapes = consumerBounds.keys.mapNotNull { view ->
-            (view as? ExpoGlassSurfaceCoreView)?.sharedPassEntry()
-        }
+        // Composite parents before children: the selection lens is a descendant of
+        // the tab bar shell, so a map's arbitrary order can paint them inverted.
+        val sharedShapes = consumerBounds.keys
+            .sortedBy { view ->
+                var depth = 0
+                var parent = view.parent
+                while (parent != null && parent !== this) {
+                    depth++
+                    parent = parent.parent
+                }
+                depth
+            }
+            .mapNotNull { view -> (view as? ExpoGlassSurfaceCoreView)?.sharedPassEntry() }
         val useSharedPass = com.newhu.liquidglass.core.SharedGlassPass.ENABLED && sharedShapes.size >= com.newhu.liquidglass.core.SharedGlassPass.MIN_SHAPES
         if (com.newhu.liquidglass.core.SharedGlassPass.ENABLED) {
             android.util.Log.i("LiquidGlassShared", "drawShared id=" + providerId + " consumers=" + consumerBounds.size + " shapes=" + sharedShapes.size)
@@ -598,7 +608,16 @@ internal class ExpoGlassProviderCoreView(
         } else {
             ::dispatchBackdropContent
         }
-        val shared = recorder.drawShared(canvas, width, height, shouldRecord, sceneContent)
+        // When the shared pass paints, the scene must be recorded but not drawn: the
+        // pass composites the recorded scene and the glass together. Drawing the
+        // scene separately as well painted every translucent pixel twice, which is
+        // what put a visible rectangular tone shift around the shapes.
+        val shared = if (useSharedPass) {
+            recorder.recordOnly(width, height, drawContent = sceneContent)
+            true
+        } else {
+            recorder.drawShared(canvas, width, height, shouldRecord, sceneContent)
+        }
         if (useSharedPass) {
             com.newhu.liquidglass.core.SharedGlassPass.draw(canvas, width, height, recorder.contentNode, sharedShapes)
         }
