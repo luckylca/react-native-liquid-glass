@@ -25,10 +25,12 @@ object SharedGlassPassShader {
     const val STYLE = "uStyle"
     const val COUNT = "uCount"
     const val SIZE = "uSize"
+    const val ORIGIN = "uOrigin"
 
     val SOURCE = """
 uniform shader content;
 uniform float2 uSize;
+uniform float2 uOrigin;
 uniform int uCount;
 uniform float4 uRect[$MAX_SHAPES];
 uniform float4 uParams[$MAX_SHAPES];
@@ -69,7 +71,9 @@ half4 main(float2 p) {
         float4 rect = uRect[i];
         float2 halfSize = rect.zw * 0.5;
         float2 center = rect.xy + halfSize;
-        float2 local = p - center;
+        // Shapes are in provider coordinates, p is local to the pass node.
+        float2 world = p + uOrigin;
+        float2 local = world - center;
         if (abs(local.x) > halfSize.x || abs(local.y) > halfSize.y) continue;
 
         float radius = min(uParams[i].x, min(halfSize.x, halfSize.y));
@@ -81,18 +85,18 @@ half4 main(float2 p) {
         float depth = clamp(-distance / refractionHeight, 0.0, 1.0);
         float falloff = 1.0 - circleMap(depth);
         float2 direction = gradRoundRect(local, halfSize, radius);
-        float2 sampled = p + direction * refractionAmount * falloff;
+        float2 sampled = world + direction * refractionAmount * falloff;
 
         float3 glass;
         if (dispersion > 0.01) {
             float2 shift = direction * refractionAmount * falloff * dispersion;
             glass = float3(
-                content.eval(sampled + shift).r,
-                content.eval(sampled).g,
-                content.eval(sampled - shift).b
+                content.eval(sampled - uOrigin + shift).r,
+                content.eval(sampled - uOrigin).g,
+                content.eval(sampled - uOrigin - shift).b
             );
         } else {
-            glass = float3(content.eval(sampled).rgb);
+            glass = float3(content.eval(sampled - uOrigin).rgb);
         }
 
         float saturation = uStyle[i].z;

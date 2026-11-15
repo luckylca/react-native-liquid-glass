@@ -47,6 +47,12 @@ object SharedGlassPass {
      * shader's identity path fails to reproduce the scene exactly, so the tab bar
      * gains a visible edge. Measured with it on: p50 15.70ms against 17.45ms.
      */
+    /**
+     * Disabled: the pass is structurally right and cheap, but the shader is a
+     * first approximation and does not reproduce the reference optics - on Home it
+     * paints a visibly larger, flatter panel around the tab bar. Correctness comes
+     * before the frames this would buy.
+     */
     const val ENABLED = false
 
     private var passNode: RenderNode? = null
@@ -102,11 +108,33 @@ object SharedGlassPass {
         runtimeShader.setFloatUniform(SharedGlassPassShader.COLOR, uniforms.colors.copyOf(SharedGlassPassShader.MAX_SHAPES * 4))
         runtimeShader.setFloatUniform(SharedGlassPassShader.STYLE, uniforms.styles.copyOf(SharedGlassPassShader.MAX_SHAPES * 4))
 
+        // Confine the pass to the union of the shapes. A provider-sized pass shifted
+        // every pixel of the screen by a rounding step, which showed up as a visible
+        // rectangle around the tab bar. It is also far less fill.
+        var minLeft = Float.MAX_VALUE
+        var minTop = Float.MAX_VALUE
+        var maxRight = 0f
+        var maxBottom = 0f
+        for (index in 0 until use) {
+            val shape = shapes[index]
+            if (shape.left < minLeft) minLeft = shape.left
+            if (shape.top < minTop) minTop = shape.top
+            if (shape.right > maxRight) maxRight = shape.right
+            if (shape.bottom > maxBottom) maxBottom = shape.bottom
+        }
+        val pad = 2f
+        val left = (minLeft - pad).coerceAtLeast(0f)
+        val top = (minTop - pad).coerceAtLeast(0f)
+        val passWidth = (maxRight + pad - left).coerceAtMost(width - left).toInt().coerceAtLeast(1)
+        val passHeight = (maxBottom + pad - top).coerceAtMost(height - top).toInt().coerceAtLeast(1)
+
+        runtimeShader.setFloatUniform(SharedGlassPassShader.ORIGIN, left, top)
         val node = passNode ?: RenderNode("LiquidGlassSharedPass").also { passNode = it }
-        node.setPosition(0, 0, width, height)
+        node.setPosition(left.toInt(), top.toInt(), passWidth, passHeight)
         node.setRenderEffect(RenderEffect.createRuntimeShaderEffect(runtimeShader, "content"))
-        val recording = node.beginRecording(width, height)
+        val recording = node.beginRecording(passWidth, passHeight)
         try {
+            recording.translate(-left, -top)
             recording.drawRenderNode(scene)
         } finally {
             node.endRecording()
