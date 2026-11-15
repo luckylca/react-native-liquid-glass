@@ -128,7 +128,6 @@ internal class ExpoGlassCoreModule : Module() {
         }
         Function("setSharedPassProbe") { enabled: Boolean ->
             com.newhu.liquidglass.core.SharedGlassPass.PROBE = enabled
-            android.util.Log.i("LiquidGlassProbe", "probe=" + enabled)
         }
         Function("setCaptureMode") { providerId: String, mode: String ->
             CoreLiquidGlassRegistry.setCaptureMode(providerId, mode)
