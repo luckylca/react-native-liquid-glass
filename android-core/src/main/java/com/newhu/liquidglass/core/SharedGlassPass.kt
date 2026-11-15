@@ -43,8 +43,24 @@ object SharedGlassPass {
      * surfaces (tab shell under the selection lens) can invert. Both are fixable;
      * neither is fixed.
      */
+    /**
+     * Off. The pass now genuinely reaches the screen, and that is exactly why it is off:
+     * pixels inside the pass node but outside its shapes differ from the scene by 45/255,
+     * so the node paints a rectangular band over the page. Parity inside the shapes is
+     * good (MAE 0.41, SSIM 0.997 for a plain capsule) but the band has to go first.
+     */
     @Volatile
-    var ENABLED: Boolean = true
+    var ENABLED: Boolean = false
+
+    /**
+     * Verification probe: paint the pass node with a flat colour instead of the optics.
+     *
+     * Pixel equality between the pass and the per-surface renderer proves the two are
+     * equivalent, not that the pass is what reached the screen. A colour that is not in
+     * the scene settles that in one screenshot.
+     */
+    @Volatile
+    var PROBE: Boolean = false
 
     fun setEnabled(enabled: Boolean) {
         ENABLED = enabled
@@ -72,6 +88,7 @@ object SharedGlassPass {
 
     private var passNode: RenderNode? = null
     private var shader: RuntimeShader? = null
+    private var probeLogTick = 0
     private val rect = FloatArray(4)
     private val BLUR_SLOT = ReferenceGlassUniforms.ORDER.indexOfFirst { it.second == "toggleBlurRadius" }
     private val SATURATION_SLOT = ReferenceGlassUniforms.ORDER.indexOfFirst { it.second == "saturation" }
@@ -174,7 +191,13 @@ object SharedGlassPass {
             if (radius > blurRadius) blurRadius = radius
             if (saturation > blurSaturation) blurSaturation = saturation
         }
-        val shaderEffect = RenderEffect.createRuntimeShaderEffect(runtime, "content")
+        val shaderEffect = if (PROBE) {
+            RenderEffect.createColorFilterEffect(
+                android.graphics.BlendModeColorFilter(0xFF00FF7Fu.toInt(), android.graphics.BlendMode.SRC),
+            )
+        } else {
+            RenderEffect.createRuntimeShaderEffect(runtime, "content")
+        }
         val effect = if (blurRadius > 0.01f) {
             val prep = RenderEffect.createBlurEffect(blurRadius, blurRadius, android.graphics.Shader.TileMode.CLAMP)
             RenderEffect.createChainEffect(shaderEffect, prep)
@@ -183,7 +206,11 @@ object SharedGlassPass {
         }
 
         val node = passNode ?: RenderNode("LiquidGlassSharedPass").also { passNode = it }
-        node.setPosition(left.toInt(), top.toInt(), passWidth, passHeight)
+        // setPosition takes edges, not a size: passing width/height here made the node
+        // 622x-475, an invalid node that silently drew nothing.
+        val leftPx = left.toInt()
+        val topPx = top.toInt()
+        node.setPosition(leftPx, topPx, leftPx + passWidth, topPx + passHeight)
         node.setRenderEffect(effect)
         val recording = node.beginRecording(passWidth, passHeight)
         try {
@@ -193,6 +220,17 @@ object SharedGlassPass {
             node.endRecording()
         }
         canvas.drawRenderNode(node)
+        if (PROBE && probeLogTick++ % 30 == 0) {
+            android.util.Log.i(
+                "LiquidGlassProbe",
+                "probe draw node=" + node.width + "x" + node.height + " at=" + left + "," + top +
+                    " canvas=" + width + "x" + height +
+                    " bounds=" + (0 until use).joinToString(";") { i ->
+                        val b = entries[i].bounds
+                        "" + b.left + "," + b.top + "," + b.right + "," + b.bottom
+                    },
+            )
+        }
         return true
     }
 }

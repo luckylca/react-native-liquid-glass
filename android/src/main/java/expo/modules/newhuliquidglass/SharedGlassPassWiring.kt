@@ -22,13 +22,17 @@ internal object SharedGlassPassWiring {
             view.logSharedPassSkip("no-scene")
             return false
         }
+        // Order matters and got it wrong once: the live scene has to go down first,
+        // then the pass paints the glass over it. Drawing the pass first left it
+        // underneath the scene - a flat-colour probe showed not one probe pixel on
+        // screen, which is how this was caught.
+        view.drawScreenTreeWithPassConsumersHidden(canvas)
         val drawn = SharedGlassPass.draw(canvas, view.width, view.height, view.recordedSceneNode(), entries)
         if (!drawn) {
             view.logSharedPassSkip("draw-false")
             return false
         }
         view.logSharedPassSkip("drawn=" + entries.size)
-        view.drawScreenTreeWithPassConsumersHidden(canvas)
         return true
     }
 }

@@ -8,6 +8,7 @@ interface LiquidGlassControllerNativeModule {
     setCaptureMode(providerId: string, mode: CaptureMode): void;
     prepareFrozenBackdrop(providerId: string, blurRadiusDp: number): void;
     setSharedPassEnabled?(enabled: boolean): void;
+    setSharedPassProbe?(enabled: boolean): void;
 }
 
 const nativeModule = Platform.OS === 'android'
@@ -32,6 +33,11 @@ function setCaptureMode(providerId: string | null, mode: CaptureMode) {
  */
 export function setSharedPassEnabled(enabled: boolean) {
     coreNativeModule?.setSharedPassEnabled?.(enabled);
+}
+
+/** Paints the shared pass node a flat colour so a screenshot can prove it is drawing. */
+export function setSharedPassProbe(enabled: boolean) {
+    coreNativeModule?.setSharedPassProbe?.(enabled);
 }
 
 function prepareFrozenBackdrop(providerId: string | null, blurRadiusDp: number) {
