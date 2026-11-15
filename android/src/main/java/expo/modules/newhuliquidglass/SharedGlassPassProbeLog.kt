@@ -2,7 +2,7 @@ package expo.modules.newhuliquidglass
 
 /** Throttled diagnostics for the shared-pass investigation. */
 internal object SharedGlassPassProbeLog {
-    const val DEBUG_ENABLED = true
+    const val DEBUG_ENABLED = false
     private val counters = HashMap<String, Int>()
 
     private val seen = HashSet<String>()

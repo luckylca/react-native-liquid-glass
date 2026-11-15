@@ -54,6 +54,7 @@ private const val DEFAULT_SCRIM_COLOR = 0x59FFFFFF.toInt() // white @ 35%
  * backdrop + scrim on 29–30, plain scrim + rim everywhere else.
  */
 private val passSampleAuditDone = java.util.Collections.synchronizedSet(HashSet<Int>())
+private var passSampleAuditTick = 0
 private const val PASS_SAMPLE_AUDIT = false
 
 public class GlassViewController(private val host: View) {
@@ -648,6 +649,14 @@ public class GlassViewController(private val host: View) {
             frame.relativeX = relative[0] - sharedBlurredSource.originX
             frame.relativeY = relative[1] - sharedBlurredSource.originY
             frame.backdropAlreadyBlurred = true
+            if (PASS_SAMPLE_AUDIT && passSampleAuditTick++ % 30 == 0) {
+                android.util.Log.i(
+                    "GlassPassAudit",
+                    "blur host=${host.width}x${host.height} rel=${relative[0].toInt()},${relative[1].toInt()} " +
+                        "srcOrigin=${sharedBlurredSource.originX},${sharedBlurredSource.originY} " +
+                        "src=${sharedBlurredSource.node.width}x${sharedBlurredSource.node.height}",
+                )
+            }
         }
         // CombinedBackdrop controls and explicit optical sample transforms can
         // read outside a consumer-sized crop. Use the shared provider recording

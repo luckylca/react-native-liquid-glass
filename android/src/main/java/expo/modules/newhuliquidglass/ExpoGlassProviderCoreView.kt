@@ -28,6 +28,7 @@ import java.util.IdentityHashMap
  * frame, and string concatenation per frame in a release build is real work.
  */
 private const val DEBUG_SHARED_PASS = false
+private const val DEBUG_SCROLL_WINDOW = false
 
 /** Diagnostic switch for the tab-bar investigation; keep false. */
 private const val PASS_FALLTHROUGH = false
@@ -47,6 +48,9 @@ internal class ExpoGlassProviderCoreView(
     private var scrollWindowCaptureActive = false
     private var scrollWindowBounds: Rect? = null
     private var recordedScrollOffsetY = 0
+
+    /** True while the current full-size recording carries a usable scroll stamp. */
+    private var fullRecordingScrollStampValid = false
     private var windowWasVisible = false
     private val consumerLayoutListener = View.OnLayoutChangeListener { consumer, _, _, _, _, _, _, _, _ ->
         updateConsumerBounds(consumer)
@@ -238,7 +242,9 @@ internal class ExpoGlassProviderCoreView(
     override fun recordedOriginXFor(consumer: View): Int = recorder.recordedOriginXFor(consumer)
 
     override fun recordedOriginYFor(consumer: View): Int {
-        if (!scrollWindowCaptureActive) return recorder.recordedOriginYFor(consumer)
+        if (!scrollWindowCaptureActive && !fullRecordingScrollStampValid) {
+            return recorder.recordedOriginYFor(consumer)
+        }
         return recorder.originY - (currentVerticalScrollOffsetY() - recordedScrollOffsetY)
     }
 
@@ -258,7 +264,7 @@ internal class ExpoGlassProviderCoreView(
             LiquidGlassTrace.counter("referenceBlurContentHeight", contentNode?.height?.toLong() ?: 0L)
         }
         val node = recorder.referenceBlurredNode(contentNode, radiusPx, resources.displayMetrics.density) ?: return null
-        val sourceOriginY = if (scrollWindowCaptureActive) {
+        val sourceOriginY = if (scrollWindowCaptureActive || fullRecordingScrollStampValid) {
             recorder.originY - (currentVerticalScrollOffsetY() - recordedScrollOffsetY)
         } else {
             recorder.originY
@@ -649,6 +655,11 @@ internal class ExpoGlassProviderCoreView(
                             if (recorded) {
                                 scrollWindowBounds = bounds
                                 recordedScrollOffsetY = currentVerticalScrollOffsetY()
+                                if (DEBUG_SCROLL_WINDOW) android.util.Log.i(
+                                    "GlassScrollWindow",
+                                    "record id=" + providerId + " origin=" + recorder.originX + "," + recorder.originY +
+                                        " bounds=" + bounds + " scrollY=" + recordedScrollOffsetY,
+                                )
                             }
                         }
                     } finally {
@@ -662,6 +673,11 @@ internal class ExpoGlassProviderCoreView(
                     recorder.recordOnly(width, height, drawContent = { target ->
                         withConsumersHiddenFromScene { dispatchBackdropContent(target) }
                     })
+                    // A full recording is also taken at a scroll offset; without stamping
+                    // it, the first scrolling frames sample it with no compensation and
+                    // the glass shows the load-time page under itself.
+                    recordedScrollOffsetY = currentVerticalScrollOffsetY()
+                    fullRecordingScrollStampValid = true
                     true
                 }
                 if (didRecord) {
@@ -929,6 +945,7 @@ internal class ExpoGlassProviderCoreView(
         scrollWindowCaptureActive = false
         scrollWindowBounds = null
         recordedScrollOffsetY = 0
+        fullRecordingScrollStampValid = false
     }
 
     private fun reportProviderGeometry() {
