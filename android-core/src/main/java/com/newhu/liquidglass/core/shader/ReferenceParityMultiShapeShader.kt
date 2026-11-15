@@ -89,7 +89,8 @@ internal object ReferenceParityMultiShapeShader {
                 append("\n}\n")
             }
             append("\nhalf4 main(float2 fragCoord) {\n")
-            append("    half4 result = ").append(ReferenceParityGlassShader.CONTENT).append(".eval(fragCoord);\n")
+            append("    // Only the glass itself: the live scene is already on screen underneath.\n")
+            append("    half4 result = half4(0.0);\n")
             append("    float2 world = fragCoord + ").append(PASS_ORIGIN).append(";\n")
             for (slot in 0 until MAX_SHAPES) {
                 append("    if (").append(COUNT).append(" > ").append(slot).append(") {\n")
@@ -98,7 +99,7 @@ internal object ReferenceParityMultiShapeShader {
                     .append(slot).append(".y && world.x <= rect").append(slot).append(".z && world.y <= rect")
                     .append(slot).append(".w) {\n")
                 append("            half4 layer").append(slot).append(" = shapeSample").append(slot).append("(fragCoord);\n")
-                append("            result = layer").append(slot).append(" + result * (1.0 - layer").append(slot).append(".a);\n")
+                append("            result = layer").append(slot).append(";\n")
                 append("        }\n")
                 append("    }\n")
             }

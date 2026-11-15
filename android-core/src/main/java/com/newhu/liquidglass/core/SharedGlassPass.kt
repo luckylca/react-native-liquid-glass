@@ -50,7 +50,7 @@ object SharedGlassPass {
      * good (MAE 0.41, SSIM 0.997 for a plain capsule) but the band has to go first.
      */
     @Volatile
-    var ENABLED: Boolean = false
+    var ENABLED: Boolean = true
 
     /**
      * Verification probe: paint the pass node with a flat colour instead of the optics.
