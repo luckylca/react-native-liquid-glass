@@ -52,6 +52,13 @@ internal class GlassFrame(
     var bodyRefractionAmountPx: Float = 0f,
     var contentScaleX: Float = 1f,
     var contentScaleY: Float = 1f,
+    var contentOffsetXPx: Float = 0f,
+    var contentOffsetYPx: Float = 0f,
+    /** View-layer scale applied after the backdrop shader, matching Compose graphicsLayer. */
+    var layerScaleX: Float = 1f,
+    var layerScaleY: Float = 1f,
+    var layerTranslationXPx: Float = 0f,
+    var layerTranslationYPx: Float = 0f,
     var interactionProgress: Float = 0f,
     var saturation: Float = 1f,
     var brightness: Float = 0f,
@@ -63,6 +70,14 @@ internal class GlassFrame(
     var referenceHighlightFalloff: Float = 1f,
     var referenceHighlightColor: Int = Color.WHITE,
     var referenceInteractionProfile: Int = 0,
+    var referenceToggleFraction: Float = 0f,
+    var referenceToggleTrackColorOff: Int = Color.TRANSPARENT,
+    var referenceToggleTrackColorOn: Int = Color.TRANSPARENT,
+    var referenceToggleTrackWidthPx: Float = 0f,
+    var referenceToggleTrackHeightPx: Float = 0f,
+    var referenceToggleUseSolidBackdropColor: Boolean = false,
+    var referenceToggleSolidBackdropColor: Int = Color.TRANSPARENT,
+    var referenceToggleBackdropEnabled: Boolean = false,
     var referenceOverlayColor: Int = Color.TRANSPARENT,
     var referenceOverlayAlpha: Float = 0f,
     var referenceOverlayBlackAlpha: Float = 0f,
@@ -157,6 +172,16 @@ internal class GlassViewRenderer {
     private var cachedShapeHeight = Float.NaN
     private var cachedShapeRadius = Float.NaN
     private var cachedShapeModel: GlassOpticsModel? = null
+
+    /** Rebind the cached source/effect after the host window becomes visible again. */
+    fun invalidateHostAttachment() {
+        appliedRenderEffect = null
+        recordedProviderNode = null
+        recordedLayerWidth = -1
+        recordedLayerHeight = -1
+        recordedTranslateX = Float.NaN
+        recordedTranslateY = Float.NaN
+    }
 
     fun release() {
         if (android.os.Build.VERSION.SDK_INT >= 29) {
@@ -410,10 +435,42 @@ internal class GlassViewRenderer {
             setFloatUniform(ReferenceParityGlassShader.REFRACTION_AMOUNT, frame.refractionAmountPx)
             setFloatUniform(ReferenceParityGlassShader.DEPTH_EFFECT, if (frame.referenceDepthEffect) 1f else 0f)
             setFloatUniform(ReferenceParityGlassShader.CONTENT_SCALE, frame.contentScaleX, frame.contentScaleY)
+            setFloatUniform(ReferenceParityGlassShader.CONTENT_OFFSET, frame.contentOffsetXPx, frame.contentOffsetYPx)
+            setFloatUniform(ReferenceParityGlassShader.LAYER_SCALE, frame.layerScaleX, frame.layerScaleY)
+            setFloatUniform(ReferenceParityGlassShader.LAYER_TRANSLATION, frame.layerTranslationXPx, frame.layerTranslationYPx)
+            setFloatUniform(ReferenceParityGlassShader.TOGGLE_BACKDROP_ENABLED, if (frame.referenceToggleBackdropEnabled) 1f else 0f)
+            setFloatUniform(ReferenceParityGlassShader.TOGGLE_FRACTION, frame.referenceToggleFraction)
+            setFloatUniform(
+                ReferenceParityGlassShader.TOGGLE_TRACK_COLOR_OFF,
+                Color.red(frame.referenceToggleTrackColorOff) / 255f,
+                Color.green(frame.referenceToggleTrackColorOff) / 255f,
+                Color.blue(frame.referenceToggleTrackColorOff) / 255f,
+                Color.alpha(frame.referenceToggleTrackColorOff) / 255f,
+            )
+            setFloatUniform(
+                ReferenceParityGlassShader.TOGGLE_TRACK_COLOR_ON,
+                Color.red(frame.referenceToggleTrackColorOn) / 255f,
+                Color.green(frame.referenceToggleTrackColorOn) / 255f,
+                Color.blue(frame.referenceToggleTrackColorOn) / 255f,
+                Color.alpha(frame.referenceToggleTrackColorOn) / 255f,
+            )
+            setFloatUniform(ReferenceParityGlassShader.TOGGLE_TRACK_SIZE, frame.referenceToggleTrackWidthPx, frame.referenceToggleTrackHeightPx)
+            setFloatUniform(ReferenceParityGlassShader.TOGGLE_INSET, 2f * frame.densityScale)
+            setFloatUniform(ReferenceParityGlassShader.TOGGLE_BLUR_RADIUS, frame.blurRadiusPx)
+            setFloatUniform(ReferenceParityGlassShader.TOGGLE_PRESS_PROGRESS, frame.interactionProgress)
+            setFloatUniform(ReferenceParityGlassShader.TOGGLE_USE_SOLID, if (frame.referenceToggleUseSolidBackdropColor) 1f else 0f)
+            setFloatUniform(
+                ReferenceParityGlassShader.TOGGLE_SOLID_COLOR,
+                Color.red(frame.referenceToggleSolidBackdropColor) / 255f,
+                Color.green(frame.referenceToggleSolidBackdropColor) / 255f,
+                Color.blue(frame.referenceToggleSolidBackdropColor) / 255f,
+                Color.alpha(frame.referenceToggleSolidBackdropColor) / 255f,
+            )
             setFloatUniform(ReferenceParityGlassShader.DISPERSION, frame.dispersion.coerceIn(0f, 1f))
             setFloatUniform(ReferenceParityGlassShader.SATURATION, frame.saturation)
             setFloatUniform(ReferenceParityGlassShader.BRIGHTNESS, frame.brightness)
             setFloatUniform(ReferenceParityGlassShader.CONTRAST, frame.contrast)
+            setFloatUniform(ReferenceParityGlassShader.DISPLACEMENT_ONLY, if (frame.displacementOnlyDebug) 1f else 0f)
             setFloatUniform(
                 ReferenceParityGlassShader.TINT,
                 Color.red(frame.tintColor) / 255f,
@@ -512,11 +569,18 @@ internal class GlassViewRenderer {
                 LiquidGlassPerfTelemetry.effectBuild()
             }
         setReferenceGeometry(shader, frame, insets)
+        // Upstream modulates the shadow's blur radius and offset as well as
+        // its alpha for toggle, slider, and tab-indicator interaction.
+        val shadowProgress = if (frame.referenceInteractionProfile in 1..3) {
+            frame.interactionProgress.coerceIn(0f, 1f)
+        } else {
+            1f
+        }
         shader.setFloatUniform(
             ReferenceParityGlassShader.INNER_SHADOW_PARAMS,
             frame.innerShadowStrength,
-            4f * frame.densityScale,
-            4f * frame.densityScale,
+            4f * frame.densityScale * shadowProgress,
+            4f * frame.densityScale * shadowProgress,
             0f,
         )
         parityHighlightPaint.xfermode = null
@@ -773,12 +837,21 @@ internal class GlassViewRenderer {
             val refractExtent = abs(frame.refractionAmountPx)
             val strokeExtent = frame.highlightWidthPx + 2f
             // The outer shadow is a procedural light pass: it never reads the
-            // backdrop, and it is clipped to its own footprint where it is
-            // drawn. Carrying its radius into this margin only enlarged the
-            // layer the optical shader evaluates: 70% of a 328px margin on the
-            // fixture, i.e. ~3x the shader work for not one sampled pixel.
+            // backdrop, and it is clipped to its own footprint where it is drawn.
+            // Carrying its radius into this margin only enlarged the layer the
+            // optical shader has to evaluate — on the fixture that was 70% of a
+            // 328px margin, i.e. ~3x the shader work for no sampled pixel.
             val margin = blurExtent + refractExtent + strokeExtent
-            return GlassOpticalInsets(margin, margin, margin, margin)
+            // Keep the validated optical margins unchanged. A reference effect
+            // that deliberately samples away from its glass body needs extra
+            // source pixels on that side of the layer so the child shader is
+            // not evaluated against a clipped consumer crop.
+            return GlassOpticalInsets(
+                left = margin + max(-frame.contentOffsetXPx, 0f),
+                top = margin + max(-frame.contentOffsetYPx, 0f),
+                right = margin + max(frame.contentOffsetXPx, 0f),
+                bottom = margin + max(frame.contentOffsetYPx, 0f),
+            )
         }
         if (frame.opticsModel != GlassOpticsModel.SDF_SCALE_LENS) {
             val margin = frame.blurRadiusPx * 2f + abs(frame.refractionAmountPx) +

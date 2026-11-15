@@ -16,9 +16,22 @@ export interface GlassCaptureSourceProps extends ViewProps {
 
 export interface NativeGlassSurfaceProps extends ViewProps {
     providerId: string;
+    /** Sample the provider's shared recording instead of a per-consumer crop. */
+    sharedSource?: boolean;
+    captureProbe?: boolean;
     opticsModel?: GlassOpticsModel;
     highlightStyle?: 'default' | 'ambient' | 'plain';
     interactionProfile?: 'button' | 'toggle' | 'slider' | 'tab';
+    contentScaleX?: number;
+    contentScaleY?: number;
+    sampleOffsetX?: number;
+    sampleOffsetY?: number;
+    toggleFraction?: number;
+    toggleTrackColorOff?: ColorValue;
+    toggleTrackColorOn?: ColorValue;
+    toggleTrackWidth?: number;
+    toggleTrackHeight?: number;
+    toggleSolidBackdropColor?: ColorValue;
     depthEffect?: boolean;
     brightness?: number;
     contrast?: number;
@@ -67,10 +80,13 @@ export interface NativeGlassSurfaceProps extends ViewProps {
     continuous?: boolean;
 }
 
-type NativeGlassManagerProps = Omit<NativeGlassSurfaceProps, 'tint' | 'surfaceColor' | 'highlightColor'> & {
+type NativeGlassManagerProps = Omit<NativeGlassSurfaceProps, 'tint' | 'surfaceColor' | 'highlightColor' | 'toggleTrackColorOff' | 'toggleTrackColorOn' | 'toggleSolidBackdropColor'> & {
     tint?: ReturnType<typeof processColor>;
     surfaceColor?: ReturnType<typeof processColor>;
     highlightColor?: ReturnType<typeof processColor>;
+    toggleTrackColorOff?: ReturnType<typeof processColor>;
+    toggleTrackColorOn?: ReturnType<typeof processColor>;
+    toggleSolidBackdropColor?: ReturnType<typeof processColor>;
 };
 
 export const LegacyGlassSurfaceView = LiquidGlassView as React.ComponentType<NativeGlassSurfaceProps>;
@@ -89,6 +105,9 @@ export const CoreGlassSurfaceView = CoreGlassSurfaceManager
         tint: tint != null ? processColor(tint) ?? undefined : undefined,
         surfaceColor: props.surfaceColor != null ? processColor(props.surfaceColor) ?? undefined : undefined,
         highlightColor: highlightColor != null ? processColor(highlightColor) ?? undefined : undefined,
+        toggleTrackColorOff: props.toggleTrackColorOff != null ? processColor(props.toggleTrackColorOff) ?? undefined : undefined,
+        toggleTrackColorOn: props.toggleTrackColorOn != null ? processColor(props.toggleTrackColorOn) ?? undefined : undefined,
+        toggleSolidBackdropColor: props.toggleSolidBackdropColor != null ? processColor(props.toggleSolidBackdropColor) ?? undefined : undefined,
     });
     })
     : null;

@@ -1,5 +1,5 @@
 import React from 'react';
-import type { StyleProp, ViewProps, ViewStyle } from 'react-native';
+import type { ColorValue, StyleProp, ViewProps, ViewStyle } from 'react-native';
 import type { AnimatedStyle, SharedValue } from 'react-native-reanimated';
 import type { GlassSurfaceRole } from './surfaceRendererPolicy';
 import type { GlassMaterialTokens, GlassTokens, GlassVariant } from './types';
@@ -10,6 +10,8 @@ export interface GlassRuntime {
 }
 export declare function useGlassReducedMotion(): boolean;
 export declare function useGlassAppearance(): GlassRuntime | null;
+/** Resolve the provider that represents the visible scene for a glass consumer. */
+export declare function useGlassSamplingProviderId(source?: GlassSamplingSource): string | null;
 export type GlassSamplingSource = 'routeScene' | 'themeBackdrop';
 export declare function RouteGlassCaptureScope({ children }: {
     children: React.ReactNode;
@@ -30,6 +32,10 @@ export interface GlassMaterialProviderProps {
     themeBackdrop?: React.ReactNode;
     /** Changes only when the theme backdrop image or palette itself changes. */
     themeBackdropRevision?: string;
+    /** Render descendant surfaces in place by default. Useful for fixed-scene preview galleries. */
+    inlineBackdropByDefault?: boolean;
+    /** Default sampling scene for descendants that do not select one explicitly. */
+    defaultSamplingSource?: GlassSamplingSource;
     providerId?: string;
     style?: StyleProp<ViewStyle>;
     tokens: GlassTokens;
@@ -44,7 +50,7 @@ export interface GlassAppearanceProviderProps {
     reducedMotion?: boolean;
 }
 export declare function GlassAppearanceProvider({ children, tokens, dark, reducedMotion }: GlassAppearanceProviderProps): import("react/jsx-runtime").JSX.Element;
-export declare function GlassMaterialProvider({ children, backdrop, themeBackdrop, themeBackdropRevision, providerId: providerIdProp, style, tokens, dark, reducedMotion }: GlassMaterialProviderProps): import("react/jsx-runtime").JSX.Element;
+export declare function GlassMaterialProvider({ children, backdrop, themeBackdrop, themeBackdropRevision, inlineBackdropByDefault, defaultSamplingSource, providerId: providerIdProp, style, tokens, dark, reducedMotion }: GlassMaterialProviderProps): import("react/jsx-runtime").JSX.Element;
 export interface GlassSurfaceProps {
     variant?: GlassVariant;
     /** Surface purpose used by the shared local renderer policy. */
@@ -55,6 +61,10 @@ export interface GlassSurfaceProps {
     sampling?: 'local' | 'backdrop';
     /** Select live route content for bars or the stable ThemeBackdrop for sheets. */
     samplingSource?: GlassSamplingSource;
+    /** Optional per-surface hue tint, separate from the material surface-color overlay. */
+    tintColor?: ColorValue;
+    /** Content drawn above a portaled glass body, such as a control label. */
+    portalContent?: React.ReactNode;
     /** Draw the optical backing in place beneath its ordinary route children. */
     inlineBackdrop?: boolean;
     /** Keep intrinsic content height for inline backdrops with no fixed parent height. */
@@ -67,6 +77,8 @@ export interface GlassSurfaceProps {
     continuous?: boolean;
     /** UI-thread optical morph shared with native AGSL uniforms. */
     opticalProgress?: SharedValue<number>;
+    /** Live thumb fraction for CombinedBackdrop controls such as Toggle. */
+    opticalToggleFraction?: SharedValue<number>;
     /** Controlled static progress for deterministic reference snapshots. */
     opticalProgressValue?: number;
     /** UI-thread pointer location in local dp for the reference press highlight. */

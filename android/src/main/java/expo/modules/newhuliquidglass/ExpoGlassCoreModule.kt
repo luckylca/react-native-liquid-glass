@@ -2,6 +2,7 @@ package expo.modules.newhuliquidglass
 
 import android.content.Context
 import android.content.pm.ApplicationInfo
+import android.provider.Settings
 import com.newhu.liquidglass.backdrop.CORNER_RADIUS_CAPSULE
 import com.newhu.liquidglass.telemetry.EffectiveScrollFpsProbe
 import com.newhu.liquidglass.telemetry.LiquidGlassPerfTelemetry
@@ -30,6 +31,16 @@ internal class ExpoGlassCoreModule : Module() {
             Prop("opticsModel") { view: ExpoGlassSurfaceCoreView, value: String? -> view.setOpticsModel(value) }
             Prop("highlightStyle") { view: ExpoGlassSurfaceCoreView, value: String? -> view.setHighlightStyle(value) }
             Prop("interactionProfile") { view: ExpoGlassSurfaceCoreView, value: String? -> view.setInteractionProfile(value) }
+            Prop("contentScaleX") { view: ExpoGlassSurfaceCoreView, value: Float? -> view.setContentScaleX(value) }
+            Prop("contentScaleY") { view: ExpoGlassSurfaceCoreView, value: Float? -> view.setContentScaleY(value) }
+            Prop("sampleOffsetX") { view: ExpoGlassSurfaceCoreView, value: Float? -> view.setSampleOffsetX(value) }
+            Prop("sampleOffsetY") { view: ExpoGlassSurfaceCoreView, value: Float? -> view.setSampleOffsetY(value) }
+            Prop("toggleFraction") { view: ExpoGlassSurfaceCoreView, value: Float? -> view.setToggleFraction(value) }
+            Prop("toggleTrackColorOff") { view: ExpoGlassSurfaceCoreView, value: Int? -> view.setToggleTrackColorOff(value) }
+            Prop("toggleTrackColorOn") { view: ExpoGlassSurfaceCoreView, value: Int? -> view.setToggleTrackColorOn(value) }
+            Prop("toggleTrackWidth") { view: ExpoGlassSurfaceCoreView, value: Float? -> view.setToggleTrackWidth(value) }
+            Prop("toggleTrackHeight") { view: ExpoGlassSurfaceCoreView, value: Float? -> view.setToggleTrackHeight(value) }
+            Prop("toggleSolidBackdropColor") { view: ExpoGlassSurfaceCoreView, value: Int? -> view.setToggleSolidBackdropColor(value) }
             Prop("brightness") { view: ExpoGlassSurfaceCoreView, value: Float? -> view.setBrightness(value) }
             Prop("contrast") { view: ExpoGlassSurfaceCoreView, value: Float? -> view.setContrast(value) }
             Prop("highlightFalloff") { view: ExpoGlassSurfaceCoreView, value: Float? -> view.setHighlightFalloff(value) }
@@ -48,9 +59,9 @@ internal class ExpoGlassCoreModule : Module() {
             Prop("refractionAmount") { view: ExpoGlassSurfaceCoreView, value: Float? -> view.setRefractionAmount(value) }
             Prop("depthEffect") { view: ExpoGlassSurfaceCoreView, value: Boolean? -> view.setDepthEffect(value) }
             Prop("bodyRefractionAmount") { view: ExpoGlassSurfaceCoreView, value: Float? -> view.setBodyRefractionAmount(value) }
-            Prop("interactionProgress") { view: ExpoGlassSurfaceCoreView, value: Float? -> view.setInteractionProgress(value) }
             Prop("interactionPointX") { view: ExpoGlassSurfaceCoreView, value: Float? -> view.setInteractionPointX(value) }
             Prop("interactionPointY") { view: ExpoGlassSurfaceCoreView, value: Float? -> view.setInteractionPointY(value) }
+            Prop("interactionProgress") { view: ExpoGlassSurfaceCoreView, value: Float? -> view.setInteractionProgress(value) }
             Prop("interactionVelocityX") { view: ExpoGlassSurfaceCoreView, value: Float? -> view.setInteractionVelocityX(value) }
             Prop("interactionVelocityY") { view: ExpoGlassSurfaceCoreView, value: Float? -> view.setInteractionVelocityY(value) }
             Prop("saturation") { view: ExpoGlassSurfaceCoreView, value: Float? -> view.setSaturation(value) }
@@ -73,13 +84,26 @@ internal class ExpoGlassCoreModule : Module() {
             Prop("displacementOnlyDebug") { view: ExpoGlassSurfaceCoreView, value: Boolean? -> view.setDisplacementOnlyDebug(value) }
             Prop("sdfDisplacementMapDebug") { view: ExpoGlassSurfaceCoreView, value: Boolean? -> view.setSdfDisplacementMapDebug(value) }
             Prop("continuous") { view: ExpoGlassSurfaceCoreView, value: Boolean? -> view.setContinuous(value) }
+            Prop("sharedSource") { view: ExpoGlassSurfaceCoreView, value: Boolean? -> view.setSharedSource(value) }
+            Prop("captureProbe") { view: ExpoGlassSurfaceCoreView, value: Boolean? -> view.setCaptureProbe(value) }
         }
 
         Function("setPerformanceTelemetryEnabled") { enabled: Boolean ->
             val isDebuggable = appContext.currentActivity?.applicationInfo?.let {
                 it.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
             } ?: false
-            val shouldEnable = enabled && isDebuggable
+            // Release builds used to be unable to record any engine counter, which
+            // made every in-app Release measurement silently read as zero. The
+            // explicit global opt-in keeps shipping builds inert while letting a
+            // Release measurement build report the same counters as Debug:
+            //   adb shell settings put global newhu_glass_telemetry 1
+            val measurementOptIn = run {
+                val resolver = appContext.reactContext?.contentResolver
+                    ?: appContext.currentActivity?.contentResolver
+                    ?: return@run false
+                Settings.Global.getInt(resolver, "newhu_glass_telemetry", 0) == 1
+            }
+            val shouldEnable = enabled && (isDebuggable || measurementOptIn)
             val activity = appContext.currentActivity
             EffectiveScrollInputBridge.setActivityInputObservation(activity, shouldEnable)
             LiquidGlassPerfTelemetry.setEnabled(shouldEnable)

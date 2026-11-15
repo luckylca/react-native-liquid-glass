@@ -18,6 +18,19 @@ export interface GlassMaterialTokens {
     opticsModel?: GlassOpticsModel;
     referenceHighlightStyle?: GlassReferenceHighlightStyle;
     referenceInteractionProfile?: GlassReferenceInteractionProfile;
+    /** Backdrop coordinate scale for reference effects such as a magnifier. */
+    referenceContentScaleX?: number;
+    referenceContentScaleY?: number;
+    /** Sample-centre offset in dp, independent of glass-view placement. */
+    referenceSampleOffsetX?: number;
+    referenceSampleOffsetY?: number;
+    /** CombinedBackdrop track colors used by the native toggle reference path. */
+    referenceToggleTrackColorOff?: string;
+    referenceToggleTrackColorOn?: string;
+    referenceToggleTrackWidth?: number;
+    referenceToggleTrackHeight?: number;
+    /** Optional solid CanvasBackdrop behind a toggle, such as a control card. */
+    referenceToggleSolidBackdropColor?: string;
     /** Adds the radial depth normal to the analytic lens gradient. */
     referenceDepthEffect?: boolean;
     surfaceColor?: {

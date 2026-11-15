@@ -2,6 +2,7 @@ package com.newhu.liquidglass.backdrop
 
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Matrix
 import android.os.Build
 import android.view.MotionEvent
 import android.view.View
@@ -58,6 +59,8 @@ public class GlassViewController(private val host: View) {
     private val locationSelf = IntArray(2)
     private val locationProvider = IntArray(2)
     private val relativePosition = FloatArray(2)
+    private val parentToWindow = Matrix()
+    private val layoutOriginInWindow = FloatArray(2)
     private val frame = GlassFrame()
     private var pressAmount = 0f
     private var pressX = 0f
@@ -108,6 +111,7 @@ public class GlassViewController(private val host: View) {
     private var previousRelativeX: Float? = null
     private var previousRelativeY: Float? = null
     private var previousMotionAtNanos = 0L
+    private var referenceSampleAuditLogged = false
     private var derivedMotionX = 0f
     private var derivedMotionY = 0f
     private var explicitMotionX: Float? = null
@@ -146,11 +150,38 @@ public class GlassViewController(private val host: View) {
 
     /** WebGL radial depth normal blended with the rounded-rect lens normal. */
     public var referenceDepthEffect: Boolean = false
+
+    /**
+     * Sample the provider's single shared recording instead of a per-consumer
+     * crop. Region crops are re-recorded whenever a consumer moves, so a scrolling
+     * page pays one recording per visible surface per frame; the shared recording
+     * is reused. Experimental until a visual A/B proves it equivalent.
+     */
+    public var sharedSourceSampling: Boolean = false
+
+    /**
+     * Probe: capture the provider scene into a GPU texture once per frame and
+     * discard it. Used to price the shared-texture design on device before the
+     * sampling path is rebuilt around it.
+     */
+    public var sharedSceneCaptureProbe: Boolean = false
+    private var captureProbe: com.newhu.liquidglass.backdrop.internal.SharedSceneCapture? = null
+    private var captureProbeBucket: Long = -1L
         set(value) = invalidating(field, value, GlassDirtyKind.OPTICS_DIRTY) { field = it }
 
     /** Full-body rounded-rect coordinate remapping in dp, separate from the rim bend. */
     public var bodyRefractionAmountDp: Float = 2.5f
         set(value) = invalidating(field, value, GlassDirtyKind.OPTICS_DIRTY) { field = it }
+
+    /** Backdrop-space mapping for independent lens magnification. */
+    public var referenceContentScaleX: Float = 1f
+        set(value) = invalidating(field, value.coerceIn(0.1f, 4f), GlassDirtyKind.OPTICS_DIRTY) { field = it }
+    public var referenceContentScaleY: Float = 1f
+        set(value) = invalidating(field, value.coerceIn(0.1f, 4f), GlassDirtyKind.OPTICS_DIRTY) { field = it }
+    public var referenceSampleOffsetXDp: Float = 0f
+        set(value) = invalidating(field, value.coerceIn(-2000f, 2000f), GlassDirtyKind.OPTICS_DIRTY) { field = it }
+    public var referenceSampleOffsetYDp: Float = 0f
+        set(value) = invalidating(field, value.coerceIn(-2000f, 2000f), GlassDirtyKind.OPTICS_DIRTY) { field = it }
 
     /** 0..1 animated material morph from idle to pressed/dragged optics. */
     public var interactionProgress: Float = 0f
@@ -246,6 +277,28 @@ public class GlassViewController(private val host: View) {
             host.invalidate()
         }
 
+    /** Animated thumb fraction used to place the independently scaled toggle track. */
+    public var referenceToggleFraction: Float = 0f
+        set(value) = invalidating(field, value.coerceIn(0f, 1f), GlassDirtyKind.OPTICS_DIRTY) { field = it }
+
+    @setparam:ColorInt
+    public var referenceToggleTrackColorOff: Int? = null
+        set(value) = invalidating(field, value, GlassDirtyKind.MATERIAL_DIRTY) { field = it }
+
+    @setparam:ColorInt
+    public var referenceToggleTrackColorOn: Int? = null
+        set(value) = invalidating(field, value, GlassDirtyKind.MATERIAL_DIRTY) { field = it }
+
+    public var referenceToggleTrackWidthDp: Float = 0f
+        set(value) = invalidating(field, value.coerceAtLeast(0f), GlassDirtyKind.CONSUMER_GEOMETRY_DIRTY) { field = it }
+
+    public var referenceToggleTrackHeightDp: Float = 0f
+        set(value) = invalidating(field, value.coerceAtLeast(0f), GlassDirtyKind.CONSUMER_GEOMETRY_DIRTY) { field = it }
+
+    @setparam:ColorInt
+    public var referenceToggleSolidBackdropColor: Int? = null
+        set(value) = invalidating(field, value, GlassDirtyKind.MATERIAL_DIRTY) { field = it }
+
     /** Material-specific multiplier applied to the RGBA tint alpha. */
     public var tintAlpha: Float = 1f
         set(value) = invalidating(field, value.coerceIn(0f, 1f)) { field = it }
@@ -330,6 +383,12 @@ public class GlassViewController(private val host: View) {
 
     public fun onHostAttached() {
         provider?.registerConsumer(host)
+    }
+
+    /** Rebuild host-linked RenderNode and RenderEffect state after window resume. */
+    public fun onHostBecameVisible() {
+        renderer.invalidateHostAttachment()
+        host.invalidate()
     }
 
     public fun onHostDetached() {
@@ -486,6 +545,28 @@ public class GlassViewController(private val host: View) {
         if (continuousBackdrop) provider?.requestCaptureFrame()
         val frame = buildFrame()
         val backdrop = provider
+        val needsExtendedReferenceSource = frame.opticsModel == GlassOpticsModel.REFERENCE_PARITY && (
+            frame.referenceInteractionProfile == 1 ||
+                (frame.referenceInteractionProfile == 0 && frame.interactionProgress > 0.001f) ||
+                abs(frame.contentScaleX - 1f) > 0.001f || abs(frame.contentScaleY - 1f) > 0.001f ||
+                abs(frame.contentOffsetXPx) > 0.5f || abs(frame.contentOffsetYPx) > 0.5f
+            )
+        if (LiquidGlassTrace.isEnabled() && !referenceSampleAuditLogged && needsExtendedReferenceSource && backdrop?.hasRecording == true && backdrop.contentRenderNode != null) {
+            host.getLocationInWindow(locationSelf)
+            backdrop?.sourceView?.getLocationInWindow(locationProvider)
+            android.util.Log.i(
+                "GlassSampleAudit",
+                "host=${locationSelf[0]},${locationSelf[1]} ${host.width}x${host.height} provider=${locationProvider[0]},${locationProvider[1]} " +
+                    "${backdrop?.sourceView?.width}x${backdrop?.sourceView?.height} recording=${backdrop.hasRecording} origin=${backdrop.recordedOriginXFor(host)},${backdrop.recordedOriginYFor(host)} " +
+                    "frame=${frame.relativeX},${frame.relativeY} size=${frame.widthPx}x${frame.heightPx} " +
+                    "contentScale=${frame.contentScaleX},${frame.contentScaleY} layerScale=${frame.layerScaleX},${frame.layerScaleY} " +
+                    "hostScale=${host.scaleX},${host.scaleY} pressAmount=$pressAmount progress=${frame.interactionProgress} " +
+                    "offsetPx=${frame.contentOffsetXPx},${frame.contentOffsetYPx} " +
+                    "region=${backdrop?.renderNodeFor(host)?.width}x${backdrop?.renderNodeFor(host)?.height} " +
+                    "full=${backdrop?.contentRenderNode?.width}x${backdrop?.contentRenderNode?.height}"
+            )
+            referenceSampleAuditLogged = true
+        }
         val referenceBlurRequest =
             Build.VERSION.SDK_INT >= 33 && frame.opticsModel == GlassOpticsModel.REFERENCE_PARITY
         if (LiquidGlassTrace.isEnabled()) {
@@ -508,10 +589,40 @@ public class GlassViewController(private val host: View) {
             frame.relativeY = relative[1] - sharedBlurredSource.originY
             frame.backdropAlreadyBlurred = true
         }
-        val providerNode =
-            if (sharedBlurredSource != null) sharedBlurredSource.node
-            else if (Build.VERSION.SDK_INT >= 29) backdrop?.renderNodeFor(host) else null
+        // CombinedBackdrop controls and explicit optical sample transforms can
+        // read outside a consumer-sized crop. Use the shared provider recording
+        // for those cases, with frame coordinates anchored to that node.
+        val useFullReferenceSource = sharedBlurredSource == null && (needsExtendedReferenceSource || sharedSourceSampling)
+        if (useFullReferenceSource) {
+            val relative = relativeToProvider()
+            frame.relativeX = relative[0] - (backdrop?.recordedOriginX ?: 0)
+            frame.relativeY = relative[1] - (backdrop?.recordedOriginY ?: 0)
+        }
+        val providerNode = when {
+            sharedBlurredSource != null -> sharedBlurredSource.node
+            Build.VERSION.SDK_INT < 29 -> null
+            useFullReferenceSource -> backdrop?.contentRenderNode
+            else -> backdrop?.renderNodeFor(host)
+        }
 
+        if (sharedSceneCaptureProbe && Build.VERSION.SDK_INT >= 29 && providerNode != null) {
+            val bucket = System.nanoTime() / 8_000_000L
+            if (bucket != captureProbeBucket) {
+                captureProbeBucket = bucket
+                val probe = captureProbe ?: com.newhu.liquidglass.backdrop.internal.SharedSceneCapture("probe", scale = 3)
+                    .also {
+                        captureProbe = it
+                        android.util.Log.i("LiquidGlassCapture", "probe created, node=${providerNode.width}x${providerNode.height}")
+                    }
+                probe.capture(providerNode, providerNode.width, providerNode.height)
+                if (captureProbeBucket % 120L == 0L) {
+                    android.util.Log.i(
+                        "LiquidGlassCapture",
+                        "probe captured=${probe.captured} empty=${probe.emptyCaptures} ready=${probe.isReady}",
+                    )
+                }
+            }
+        }
         val tier = GlassRenderTier.select(Build.VERSION.SDK_INT, tierOverride)
         val canSample = canvas.isHardwareAccelerated &&
             backdrop?.hasRecording == true && providerNode != null
@@ -557,9 +668,16 @@ public class GlassViewController(private val host: View) {
         frame.refractionAmountPx = refractionAmountDp * density
         frame.referenceDepthEffect = referenceDepthEffect
         frame.bodyRefractionAmountPx = bodyRefractionAmountDp * density
-        frame.contentScaleX = 1f
-        frame.contentScaleY = 1f
+        frame.contentScaleX = referenceContentScaleX
+        frame.contentScaleY = referenceContentScaleY
+        frame.contentOffsetXPx = referenceSampleOffsetXDp * density
+        frame.contentOffsetYPx = referenceSampleOffsetYDp * density
         frame.interactionProgress = maxOf(interactionProgress, pressAmount)
+        val interactionScale = interactionScale()
+        frame.layerScaleX = interactionScale.first
+        frame.layerScaleY = interactionScale.second
+        frame.layerTranslationXPx = host.translationX
+        frame.layerTranslationYPx = host.translationY
         frame.saturation = saturation
         frame.brightness = brightness
         frame.contrast = contrast
@@ -570,6 +688,16 @@ public class GlassViewController(private val host: View) {
         frame.referenceHighlightFalloff = referenceHighlightFalloff
         frame.referenceHighlightColor = referenceHighlightColor
         frame.referenceInteractionProfile = referenceInteractionProfile
+        frame.referenceToggleFraction = referenceToggleFraction
+        frame.referenceToggleTrackColorOff = referenceToggleTrackColorOff ?: Color.TRANSPARENT
+        frame.referenceToggleTrackColorOn = referenceToggleTrackColorOn ?: Color.TRANSPARENT
+        frame.referenceToggleTrackWidthPx = referenceToggleTrackWidthDp * density
+        frame.referenceToggleTrackHeightPx = referenceToggleTrackHeightDp * density
+        frame.referenceToggleUseSolidBackdropColor = referenceToggleSolidBackdropColor != null
+        frame.referenceToggleSolidBackdropColor = referenceToggleSolidBackdropColor ?: Color.TRANSPARENT
+        frame.referenceToggleBackdropEnabled = referenceInteractionProfile == 1 &&
+            referenceToggleTrackColorOff != null && referenceToggleTrackColorOn != null &&
+            referenceToggleTrackWidthDp > 0f && referenceToggleTrackHeightDp > 0f
         frame.referenceOverlayColor = Color.TRANSPARENT
         frame.referenceOverlayAlpha = 0f
         frame.referenceOverlayBlackAlpha = 0f
@@ -587,13 +715,9 @@ public class GlassViewController(private val host: View) {
             val progress = maxOf(pressAmount, interactionProgress).coerceIn(0f, 1f)
             when (referenceInteractionProfile) {
                 1, 2 -> {
-                    // The WebGL toggle/slider compresses a SECOND track-colour
-                    // backdrop, composited over the ordinary outer backdrop.
-                    // There is no combined-track source in this native bridge
-                    // yet. Compressing the ONLY sampled backdrop (especially
-                    // scaleY=0 at rest) flattens the real scene into a stripe.
-                    // Keep the outer backdrop undistorted until its separate
-                    // inner track layer can be added faithfully.
+                    // Toggle and slider backdrops remain at scene coordinates;
+                    // the reference shader composites their optional scaled
+                    // track layer independently around the current thumb.
                     frame.contentScaleX = 1f
                     frame.contentScaleY = 1f
                     frame.blurRadiusPx = blurRadiusDp * density * (1f - progress)
@@ -610,13 +734,10 @@ public class GlassViewController(private val host: View) {
                     frame.surfaceColor = Color.TRANSPARENT
                 }
                 3 -> {
-                    // BottomTabs indicator is optically idle when the user's
-                    // finger is not engaging it (WebGL indicator pass).
-                    // The existing animated interactionProgress is supplied
-                    // on the UI thread by GlassTabBar.
+                    // Keep the reference lens active at rest. The pinned
+                    // WebGL indicator always refracts its backdrop (10/-14dp);
+                    // interaction progress animates its rim and dim overlay.
                     frame.blurRadiusPx = 0f
-                    frame.refractionHeightPx *= progress
-                    frame.refractionAmountPx *= progress
                     frame.highlightAlpha = highlightAlpha * progress
                     frame.innerShadowStrength *= progress
                     frame.outerShadowAlpha *= progress
@@ -683,7 +804,10 @@ public class GlassViewController(private val host: View) {
         val previousX = relativePosition[0]
         val previousY = relativePosition[1]
         LiquidGlassPerfTelemetry.geometryLookup()
-        host.getLocationInWindow(locationSelf)
+        // Keep the consumer's layout origin separate from its own optical
+        // press matrix. The shader maps samples through that matrix itself so
+        // the sampled scene stays fixed while the glass layer grows.
+        locationInWindowWithoutHostTransform(host, locationSelf)
         LiquidGlassPerfTelemetry.geometryLookup()
         backdrop.sourceView.getLocationInWindow(locationProvider)
         relativePosition[0] = (locationSelf[0] - locationProvider[0]).toFloat()
@@ -692,6 +816,21 @@ public class GlassViewController(private val host: View) {
             if (!continuousBackdrop) backdrop.onConsumerGeometryChanged(host)
         }
         return relativePosition
+    }
+
+    private fun locationInWindowWithoutHostTransform(view: View, out: IntArray) {
+        val parent = view.parent as? View
+        if (parent == null) {
+            view.getLocationInWindow(out)
+            return
+        }
+        parentToWindow.reset()
+        parent.transformMatrixToGlobal(parentToWindow)
+        layoutOriginInWindow[0] = (view.left - parent.scrollX).toFloat()
+        layoutOriginInWindow[1] = (view.top - parent.scrollY).toFloat()
+        parentToWindow.mapPoints(layoutOriginInWindow)
+        out[0] = kotlin.math.round(layoutOriginInWindow[0]).toInt()
+        out[1] = kotlin.math.round(layoutOriginInWindow[1]).toInt()
     }
 
     private fun resolveScrimColor(): Int =
@@ -819,31 +958,45 @@ public class GlassViewController(private val host: View) {
     }
 
     private fun applyInteractionTransform() {
+        val interactionScale = interactionScale()
         if (referenceInteractionProfile == 0) {
             val width = host.width.toFloat().coerceAtLeast(1f)
             val height = host.height.toFloat().coerceAtLeast(1f)
             val minDimension = min(width, height)
-            val maxDimension = maxOf(width, height)
-            val pressScaleRatio = 4f / 48f
-            val scale = 1f + pressScaleRatio * pressAmount
-            val distance = sqrt(dragX * dragX + dragY * dragY)
-            val angle = kotlin.math.atan2(dragY, dragX)
-            val widthHeightCap = min(width / height, 1f)
-            val heightWidthCap = min(height / width, 1f)
             val safeDimension = minDimension.coerceAtLeast(1f)
             host.translationX = minDimension * kotlin.math.tanh(0.05f * dragX / safeDimension)
             host.translationY = minDimension * kotlin.math.tanh(0.05f * dragY / safeDimension)
-            host.scaleX = scale + pressScaleRatio * abs(kotlin.math.cos(angle) * distance / maxDimension) * widthHeightCap
-            host.scaleY = scale + pressScaleRatio * abs(kotlin.math.sin(angle) * distance / maxDimension) * heightWidthCap
+            host.scaleX = interactionScale.first
+            host.scaleY = interactionScale.second
         } else {
             // Toggle and slider motion is driven by their UI-thread animated
             // values; the native touch response remains a small press cue.
-            val scale = 1f + 0.025f * pressAmount
             host.translationX = 0f
             host.translationY = 0f
-            host.scaleX = scale
-            host.scaleY = scale
+            host.scaleX = interactionScale.first
+            host.scaleY = interactionScale.second
         }
+    }
+
+    /** Matches the View graphics-layer transform in applyInteractionTransform(). */
+    private fun interactionScale(): Pair<Float, Float> {
+        if (referenceInteractionProfile != 0) {
+            val scale = 1f + 0.025f * pressAmount
+            return Pair(scale, scale)
+        }
+        val width = host.width.toFloat().coerceAtLeast(1f)
+        val height = host.height.toFloat().coerceAtLeast(1f)
+        val maxDimension = maxOf(width, height)
+        val pressScaleRatio = 4f / 48f
+        val scale = 1f + pressScaleRatio * pressAmount
+        val distance = sqrt(dragX * dragX + dragY * dragY)
+        val angle = kotlin.math.atan2(dragY, dragX)
+        val widthHeightCap = min(width / height, 1f)
+        val heightWidthCap = min(height / width, 1f)
+        return Pair(
+            scale + pressScaleRatio * abs(kotlin.math.cos(angle) * distance / maxDimension) * widthHeightCap,
+            scale + pressScaleRatio * abs(kotlin.math.sin(angle) * distance / maxDimension) * heightWidthCap,
+        )
     }
 
     private fun springValue(

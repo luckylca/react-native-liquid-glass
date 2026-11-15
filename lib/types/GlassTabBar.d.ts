@@ -19,7 +19,7 @@ export interface GlassTabBarProps {
     /** Optional per-instance optical rim width. Smaller values keep center content flatter. */
     lensRefractionHeight?: number;
     accessibilityHint?: string;
-    /** Fully opaque fill behind the tab icons; the selected lens samples this local scene. */
+    /** Optional hue for the translucent tab shell; the scene remains visible through it. */
     shellBackgroundColor?: string;
     onSelect: (index: number) => void;
     /** Drag selection commits at finger-up without entering the tap/double-tap path. */

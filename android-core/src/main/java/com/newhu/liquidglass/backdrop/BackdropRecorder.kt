@@ -181,15 +181,15 @@ public class BackdropRecorder {
             )
             if (clampedCaptureBounds.width() <= 0 || clampedCaptureBounds.height() <= 0) continue
             val existing = consumerRegionBounds[consumer]
-            if (existing == clampedCaptureBounds) {
-                LiquidGlassPerfTelemetry.regionRenderNodeReuse()
-                continue
-            }
-            val bounds = Rect(clampedCaptureBounds)
             val node = consumerRegionNodes[consumer]
                 ?: RenderNode("LiquidGlassRegion-${System.identityHashCode(consumer)}").also {
                     consumerRegionNodes[consumer] = it
                 }
+            if (existing == clampedCaptureBounds && node.hasDisplayList()) {
+                LiquidGlassPerfTelemetry.regionRenderNodeReuse()
+                continue
+            }
+            val bounds = Rect(clampedCaptureBounds)
             node.setPosition(0, 0, bounds.width(), bounds.height())
             val recording = node.beginRecording(bounds.width(), bounds.height())
             try {
@@ -247,7 +247,9 @@ public class BackdropRecorder {
             if (width <= 0 || height <= 0) return null
             val key = radiusPx.toBits()
             val existing = referenceBlurEntries[key]
-            if (existing != null && existing.source === source && existing.width == width && existing.height == height) {
+            if (existing != null && existing.source === source && existing.width == width && existing.height == height &&
+                existing.node.hasDisplayList()
+            ) {
                 LiquidGlassPerfTelemetry.referenceBlurCacheHit()
                 if (tracing) LiquidGlassTrace.counter("referenceBlurCacheHit", 1L)
                 return existing.node

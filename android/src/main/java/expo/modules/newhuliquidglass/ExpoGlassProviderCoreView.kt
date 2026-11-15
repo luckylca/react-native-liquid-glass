@@ -38,6 +38,7 @@ internal class ExpoGlassProviderCoreView(
     private var scrollWindowCaptureActive = false
     private var scrollWindowBounds: Rect? = null
     private var recordedScrollOffsetY = 0
+    private var windowWasVisible = false
     private val consumerLayoutListener = View.OnLayoutChangeListener { consumer, _, _, _, _, _, _, _, _ ->
         updateConsumerBounds(consumer)
     }
@@ -256,9 +257,24 @@ internal class ExpoGlassProviderCoreView(
         return LiquidGlassBackdropRenderSource(node, recorder.originX, sourceOriginY)
     }
 
+    private var debugRegistryTick = 0
+    private fun dumpSurfaceRegistry() {
+        val sb = StringBuilder("registry n=${consumerBounds.size}")
+        for ((view, rect) in consumerBounds) {
+            sb.append(" [").append(view.javaClass.simpleName).append(' ')
+            sb.append(rect.left).append(',').append(rect.top).append(' ')
+            sb.append(rect.width()).append('x').append(rect.height()).append(']')
+        }
+        android.util.Log.i("LiquidGlassRegistry", sb.toString())
+    }
+
     override fun registerConsumer(consumer: View) {
         val hadRecording = hasRecording
         recorder.register(consumer)
+        android.util.Log.i(
+            "LiquidGlassRegistry",
+            "register ${consumer.javaClass.simpleName} id=${consumer.id} lb=${consumer.left},${consumer.top} ${consumer.width}x${consumer.height}",
+        )
         if (!consumerBounds.containsKey(consumer)) consumer.addOnLayoutChangeListener(consumerLayoutListener)
         updateConsumerBounds(consumer)
         coordinator.refreshScrollTargets()
@@ -377,6 +393,17 @@ internal class ExpoGlassProviderCoreView(
         super.onDetachedFromWindow()
     }
 
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(visibility)
+        val becameVisible = visibility == View.VISIBLE && !windowWasVisible
+        windowWasVisible = visibility == View.VISIBLE
+        if (becameVisible && isAttachedToWindow && recorder.hasConsumers && shouldCapture()) {
+            // Re-record the current source tree when Android restores the app
+            // window. Keep the configured capture mode, including pass-through.
+            requestBackdropSourceRecord()
+        }
+    }
+
     override fun onSizeChanged(width: Int, height: Int, oldWidth: Int, oldHeight: Int) {
         super.onSizeChanged(width, height, oldWidth, oldHeight)
         if (shouldCapture() && width > 0 && height > 0 &&
@@ -418,6 +445,7 @@ internal class ExpoGlassProviderCoreView(
     }
 
     override fun dispatchDraw(canvas: Canvas) {
+        if (debugRegistryTick++ % 120 == 0) dumpSurfaceRegistry()
         val tracing = LiquidGlassTrace.isEnabled()
         if (!tracing) {
             dispatchProviderChildren(canvas)
@@ -466,7 +494,7 @@ internal class ExpoGlassProviderCoreView(
                     val recordStartedNs = if (traceRecord) android.os.SystemClock.elapsedRealtimeNanos() else 0L
                     try {
                         recorder.recordWindow(width, height, bounds) { target ->
-                            dispatchBackdropContent(target)
+                            withConsumersHiddenFromScene { dispatchBackdropContent(target) }
                         }.also { recorded ->
                             if (recorded) {
                                 scrollWindowBounds = bounds
@@ -481,7 +509,9 @@ internal class ExpoGlassProviderCoreView(
                     }
                 } else {
                     resetScrollWindow()
-                    recorder.recordOnly(width, height, drawContent = ::dispatchBackdropContent)
+                    recorder.recordOnly(width, height, drawContent = { target ->
+                        withConsumersHiddenFromScene { dispatchBackdropContent(target) }
+                    })
                     true
                 }
                 if (didRecord) {
@@ -521,7 +551,31 @@ internal class ExpoGlassProviderCoreView(
             // Keep the normal RN ScrollView draw path on screen. The Glass
             // consumer samples the separately retained one-shot RenderNode.
             LiquidGlassPerfTelemetry.routeTreeTraversal()
-            dispatchPassThroughScreenTree(canvas)
+            val sharedShapes = consumerBounds.entries.mapNotNull { (view, _) ->
+                (view as? ExpoGlassSurfaceCoreView)?.sharedPassShape()
+            }
+            val sharedDrawn = com.newhu.liquidglass.core.SharedGlassPass.draw(
+                canvas,
+                width,
+                height,
+                recorder.contentNode,
+                sharedShapes,
+            )
+            android.util.Log.i("LiquidGlassShared", "oneShot id=" + providerId + " consumers=" + consumerBounds.size + " shapes=" + sharedShapes.size + " drawn=" + sharedDrawn)
+            if (sharedDrawn) {
+                for (view in consumerBounds.keys) {
+                    (view as? ExpoGlassSurfaceCoreView)?.sharedPassHandled = true
+                }
+            }
+            try {
+                dispatchPassThroughScreenTree(canvas)
+            } finally {
+                if (sharedDrawn) {
+                    for (view in consumerBounds.keys) {
+                        (view as? ExpoGlassSurfaceCoreView)?.sharedPassHandled = false
+                    }
+                }
+            }
             return
         }
         if (tracing) LiquidGlassTrace.counter("${traceProviderId()}.drawPath", 2L)
@@ -531,7 +585,22 @@ internal class ExpoGlassProviderCoreView(
             backdropDirty = false
             if (captureMode == "oneShot") oneShotCaptured = true
         }
-        val shared = recorder.drawShared(canvas, width, height, shouldRecord, ::dispatchBackdropContent)
+        val sharedShapes = consumerBounds.entries.mapNotNull { (view, _) ->
+            (view as? ExpoGlassSurfaceCoreView)?.sharedPassShape()
+        }
+        val useSharedPass = com.newhu.liquidglass.core.SharedGlassPass.ENABLED && sharedShapes.size >= com.newhu.liquidglass.core.SharedGlassPass.MIN_SHAPES
+        if (com.newhu.liquidglass.core.SharedGlassPass.ENABLED) {
+            android.util.Log.i("LiquidGlassShared", "drawShared id=" + providerId + " consumers=" + consumerBounds.size + " shapes=" + sharedShapes.size)
+        }
+        val sceneContent: (Canvas) -> Unit = if (useSharedPass) {
+            { target -> withConsumersHiddenFromScene { dispatchBackdropContent(target) } }
+        } else {
+            ::dispatchBackdropContent
+        }
+        val shared = recorder.drawShared(canvas, width, height, shouldRecord, sceneContent)
+        if (useSharedPass) {
+            com.newhu.liquidglass.core.SharedGlassPass.draw(canvas, width, height, recorder.contentNode, sharedShapes)
+        }
         if (shared && shouldRecord) {
             coordinator.sourceRecordCompleted()
             if (captureMode == "oneShot" && snapshotBlurRadiusDp > 0f) {
@@ -604,6 +673,11 @@ internal class ExpoGlassProviderCoreView(
         )
         if (consumerBounds[consumer] == next) return
         consumerBounds[consumer] = next
+        android.util.Log.i(
+            "LiquidGlassRegistry",
+            "bounds id=${consumer.id} ${next.left},${next.top} ${next.width()}x${next.height()} n=${consumerBounds.size} " +
+                "surfaceProvider=${(consumer as? ExpoGlassSurfaceCoreView)?.providerId} thisProvider=$providerId",
+        )
         reportProviderGeometry()
         if (scrollWindowCaptureActive) {
             resetScrollWindow()
@@ -627,8 +701,12 @@ internal class ExpoGlassProviderCoreView(
             if (bounds.isEmpty) bounds.set(consumer) else bounds.union(consumer)
         }
         if (bounds.isEmpty) return Rect(0, 0, width, height)
-        val margin = (128f * resources.displayMetrics.density).toInt()
-        val overscan = (384f * resources.displayMetrics.density).toInt()
+        // The recorded band only has to cover the glass that is actually on
+        // screen plus enough slack to survive a frame of scroll. 384dp of
+        // overscan recorded roughly a full screen every frame and measured as
+        // the single largest glass cost (record 0.95 -> 6.1ms per frame).
+        val margin = (64f * resources.displayMetrics.density).toInt()
+        val overscan = (96f * resources.displayMetrics.density).toInt()
         bounds.set(
             0,
             (bounds.top - margin).coerceAtLeast(0),
@@ -675,6 +753,22 @@ internal class ExpoGlassProviderCoreView(
         LiquidGlassPerfTelemetry.updateProviderGeometry(providerId, width, height, consumerBounds.values)
     }
 
+    /**
+     * A glass surface must never sample its own content. With content placed
+     * above the glass the visible copy lives in the overlay, so suppressing the
+     * consumer for the duration of the scene record removes only the invisible
+     * measuring copy - and stops the refraction from duplicating text.
+     */
+    private inline fun withConsumersHiddenFromScene(block: () -> Unit) {
+        val views = consumerBounds.keys.mapNotNull { it as? ExpoGlassSurfaceCoreView }
+        for (view in views) view.sharedPassHandled = true
+        try {
+            block()
+        } finally {
+            for (view in views) view.sharedPassHandled = false
+        }
+    }
+
     private fun traceProviderId(): String = LiquidGlassTrace.safe(providerId)
 
     private fun tracingForProvider(): Boolean = LiquidGlassTrace.isEnabled()
@@ -684,4 +778,5 @@ internal class ExpoGlassProviderCoreView(
             recorder.hasConsumers && (captureMode == "live" || captureMode == "oneShotPassThrough") && isAttachedToWindow,
         )
     }
+
 }

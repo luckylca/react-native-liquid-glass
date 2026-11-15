@@ -14,6 +14,9 @@ internal object ReferenceParityGlassShader {
     const val REFRACTION_AMOUNT = "refractionAmount"
     const val DEPTH_EFFECT = "depthEffect"
     const val CONTENT_SCALE = "contentScale"
+    const val CONTENT_OFFSET = "contentOffset"
+    const val LAYER_SCALE = "layerScale"
+    const val LAYER_TRANSLATION = "layerTranslation"
     const val DISPERSION = "dispersion"
     const val SATURATION = "saturation"
     const val BRIGHTNESS = "brightness"
@@ -21,6 +24,7 @@ internal object ReferenceParityGlassShader {
     const val TINT = "tint"
     const val TINT_ALPHA = "tintAlpha"
     const val SURFACE_COLOR = "surfaceColor"
+    const val DISPLACEMENT_ONLY = "displacementOnly"
     const val HIGHLIGHT = "parityHighlight"
     const val PRESS_GLOW = "pressGlow"
     const val HIGHLIGHT_STYLE = "highlightStyle"
@@ -28,6 +32,16 @@ internal object ReferenceParityGlassShader {
     const val HIGHLIGHT_COLOR = "highlightColor"
     const val SHADOW_PARAMS = "shadowParams"
     const val INNER_SHADOW_PARAMS = "innerShadowParams"
+    const val TOGGLE_BACKDROP_ENABLED = "toggleBackdropEnabled"
+    const val TOGGLE_FRACTION = "toggleFraction"
+    const val TOGGLE_TRACK_COLOR_OFF = "toggleTrackColorOff"
+    const val TOGGLE_TRACK_COLOR_ON = "toggleTrackColorOn"
+    const val TOGGLE_TRACK_SIZE = "toggleTrackSize"
+    const val TOGGLE_INSET = "toggleInset"
+    const val TOGGLE_BLUR_RADIUS = "toggleBlurRadius"
+    const val TOGGLE_PRESS_PROGRESS = "togglePressProgress"
+    const val TOGGLE_USE_SOLID = "toggleUseSolid"
+    const val TOGGLE_SOLID_COLOR = "toggleSolidColor"
     val G2_POINTS = (0..9).map { "g2Point$it" }
 
     val SOURCE = """
@@ -39,6 +53,9 @@ uniform float $REFRACTION_HEIGHT;
 uniform float $REFRACTION_AMOUNT;
 uniform float $DEPTH_EFFECT;
 uniform float2 $CONTENT_SCALE;
+uniform float2 $CONTENT_OFFSET;
+uniform float2 $LAYER_SCALE;
+uniform float2 $LAYER_TRANSLATION;
 uniform float $DISPERSION;
 uniform float $SATURATION;
 uniform float $BRIGHTNESS;
@@ -46,6 +63,17 @@ uniform float $CONTRAST;
 uniform float4 $TINT;
 uniform float $TINT_ALPHA;
 uniform float4 $SURFACE_COLOR;
+uniform float $DISPLACEMENT_ONLY;
+uniform float $TOGGLE_BACKDROP_ENABLED;
+uniform float $TOGGLE_FRACTION;
+uniform float4 $TOGGLE_TRACK_COLOR_OFF;
+uniform float4 $TOGGLE_TRACK_COLOR_ON;
+uniform float2 $TOGGLE_TRACK_SIZE;
+uniform float $TOGGLE_INSET;
+uniform float $TOGGLE_BLUR_RADIUS;
+uniform float $TOGGLE_PRESS_PROGRESS;
+uniform float $TOGGLE_USE_SOLID;
+uniform float4 $TOGGLE_SOLID_COLOR;
 ${G2_POINTS.mapIndexed { index, name -> "uniform float2 $name;" }.joinToString("\n")}
 
 float circleMap(float x) {
@@ -179,6 +207,39 @@ float3 applyColorControls(float3 color, float brightness, float contrast, float 
     );
 }
 
+float3 unpremultiply(float4 color) {
+    return color.a > 1e-4 ? color.rgb / color.a : float3(0.0);
+}
+
+float4 sampleToggleCombinedBackdrop(float2 sampleCoord, float2 sampleCenter, float2 layerScale) {
+    float4 source = float4($CONTENT.eval(sampleCoord));
+    if ($TOGGLE_USE_SOLID > 0.5) {
+        source = $TOGGLE_SOLID_COLOR;
+    }
+    if ($TOGGLE_BACKDROP_ENABLED < 0.5) return source;
+
+    float fraction = clamp($TOGGLE_FRACTION, 0.0, 1.0);
+    float press = clamp($TOGGLE_PRESS_PROGRESS, 0.0, 1.0);
+    float scaleX = mix(2.0 / 3.0, 0.75, press);
+    float scaleY = mix(0.0, 0.75, press);
+    float travel = max($TOGGLE_TRACK_SIZE.x - $SIZE.x - 2.0 * $TOGGLE_INSET, 0.0);
+    float centerOffsetX = ($TOGGLE_TRACK_SIZE.x - $SIZE.x) * 0.5 - $TOGGLE_INSET - travel * fraction;
+    float2 trackCenter = sampleCenter + float2(centerOffsetX * scaleX * layerScale.x, 0.0);
+    float2 trackHalfSize = $TOGGLE_TRACK_SIZE * float2(scaleX, scaleY) * layerScale * 0.5;
+    if (trackHalfSize.x < 0.5 || trackHalfSize.y < 0.5) return source;
+
+    float trackRadius = ($TOGGLE_TRACK_SIZE.y * 0.5) * min(scaleX, scaleY) * min(layerScale.x, layerScale.y);
+    float2 trackNormal;
+    float trackDistance = roundedRectSdf(sampleCoord - trackCenter, trackHalfSize, trackRadius, trackNormal);
+    float feather = max($TOGGLE_BLUR_RADIUS * max(layerScale.x, layerScale.y), 1.0);
+    float coverage = 1.0 - smoothstep(-feather, feather, trackDistance);
+    float4 trackColor = mix($TOGGLE_TRACK_COLOR_OFF, $TOGGLE_TRACK_COLOR_ON, fraction);
+    float alpha = coverage * trackColor.a;
+    float3 rgb = mix(unpremultiply(source), trackColor.rgb, alpha);
+    float outAlpha = mix(source.a, 1.0, alpha);
+    return float4(rgb * outAlpha, outAlpha);
+}
+
 float3 rgbToHsv(float3 c) {
     float maxC = max(c.r, max(c.g, c.b));
     float minC = min(c.r, min(c.g, c.b));
@@ -220,7 +281,14 @@ float3 applyHueTint(float3 destination, float3 source) {
 half4 main(float2 fragCoord) {
     float2 halfSize = $SIZE * 0.5;
     float2 local = fragCoord - $ORIGIN - halfSize;
-    float2 sampleCenter = $ORIGIN + halfSize;
+    float2 layerScale = max($LAYER_SCALE, float2(1e-4));
+    // The native View's graphics layer scales the rendered glass around its
+    // center. Its provider slice is anchored at the transformed view origin,
+    // so reconstruct the scene-space center after that transform and sample
+    // the actual scene at each transformed pixel instead of magnifying the
+    // already-composited crop.
+    float2 shapeCenter = $ORIGIN + halfSize;
+    float2 sampleCenter = $ORIGIN + halfSize + $LAYER_TRANSLATION;
     float2 contentScale = $CONTENT_SCALE;
     float2 normal;
     float sd = g2Sdf(local, halfSize, $RADIUS, normal);
@@ -251,7 +319,8 @@ half4 main(float2 fragCoord) {
     float2 offset = opticalGradient * displacement;
     // Match the reference order: compress the refracted base coordinate first,
     // then add the chromatic offsets in screen pixels.
-    float2 refractedSampleCoord = mapContentCoord(fragCoord + offset, sampleCenter, contentScale);
+    float2 layerSampleCoord = sampleCenter + (fragCoord - shapeCenter + offset) * layerScale;
+    float2 refractedSampleCoord = mapContentCoord(layerSampleCoord, sampleCenter, contentScale) + $CONTENT_OFFSET;
     // Catalog materials pass a negative amount (the WebGL geometry builder
     // already folds the Compose sign into that value). The direction is
     // encoded by the signed offset, while dispersion is active for either
@@ -260,24 +329,35 @@ half4 main(float2 fragCoord) {
     // (uChromaticAberration > 0.5), not as a continuously scaled strength.
     if ($DISPERSION > 0.5 && abs(displacement) > 0.001) {
         float intensity = (local.x * local.y) / max(halfSize.x * halfSize.y, 1e-4);
-        float2 dispersed = offset * intensity;
-        float4 red = float4($CONTENT.eval(refractedSampleCoord + dispersed));
-        float4 orange = float4($CONTENT.eval(refractedSampleCoord + dispersed * (2.0 / 3.0)));
-        float4 yellow = float4($CONTENT.eval(refractedSampleCoord + dispersed * (1.0 / 3.0)));
-        float4 green = float4($CONTENT.eval(refractedSampleCoord));
-        float4 cyan = float4($CONTENT.eval(refractedSampleCoord - dispersed * (1.0 / 3.0)));
-        float4 blue = float4($CONTENT.eval(refractedSampleCoord - dispersed * (2.0 / 3.0)));
-        float4 purple = float4($CONTENT.eval(refractedSampleCoord - dispersed));
+        float2 dispersed = offset * layerScale * intensity;
+        float4 red = sampleToggleCombinedBackdrop(refractedSampleCoord + dispersed, sampleCenter, layerScale);
+        float4 orange = sampleToggleCombinedBackdrop(refractedSampleCoord + dispersed * (2.0 / 3.0), sampleCenter, layerScale);
+        float4 yellow = sampleToggleCombinedBackdrop(refractedSampleCoord + dispersed * (1.0 / 3.0), sampleCenter, layerScale);
+        float4 green = sampleToggleCombinedBackdrop(refractedSampleCoord, sampleCenter, layerScale);
+        float4 cyan = sampleToggleCombinedBackdrop(refractedSampleCoord - dispersed * (1.0 / 3.0), sampleCenter, layerScale);
+        float4 blue = sampleToggleCombinedBackdrop(refractedSampleCoord - dispersed * (2.0 / 3.0), sampleCenter, layerScale);
+        float4 purple = sampleToggleCombinedBackdrop(refractedSampleCoord - dispersed, sampleCenter, layerScale);
+        float3 redRgb = unpremultiply(red);
+        float3 orangeRgb = unpremultiply(orange);
+        float3 yellowRgb = unpremultiply(yellow);
+        float3 greenRgb = unpremultiply(green);
+        float3 cyanRgb = unpremultiply(cyan);
+        float3 blueRgb = unpremultiply(blue);
+        float3 purpleRgb = unpremultiply(purple);
         float3 rgb = float3(
-            red.r / 3.5 + orange.r / 3.5 + yellow.r / 3.5 + purple.r / 7.0,
-            orange.g / 7.0 + yellow.g / 3.5 + green.g / 3.5 + cyan.g / 3.5,
-            cyan.b / 3.0 + blue.b / 3.0 + purple.b / 3.0
+            redRgb.r / 3.5 + orangeRgb.r / 3.5 + yellowRgb.r / 3.5 + purpleRgb.r / 7.0,
+            orangeRgb.g / 7.0 + yellowRgb.g / 3.5 + greenRgb.g / 3.5 + cyanRgb.g / 3.5,
+            cyanRgb.b / 3.0 + blueRgb.b / 3.0 + purpleRgb.b / 3.0
         );
         float alpha = (red.a + orange.a + yellow.a + green.a + cyan.a + blue.a + purple.a) / 7.0;
         sampled = float4(applyColorControls(rgb, $BRIGHTNESS, $CONTRAST, $SATURATION), alpha);
     } else {
-        float4 source = float4($CONTENT.eval(refractedSampleCoord));
-        sampled = float4(applyColorControls(source.rgb, $BRIGHTNESS, $CONTRAST, $SATURATION), source.a);
+        float4 source = sampleToggleCombinedBackdrop(refractedSampleCoord, sampleCenter, layerScale);
+        sampled = float4(applyColorControls(unpremultiply(source), $BRIGHTNESS, $CONTRAST, $SATURATION), source.a);
+    }
+
+    if ($DISPLACEMENT_ONLY > 0.5) {
+        return half4(sampled.rgb * coverage, coverage);
     }
 
     float3 color = sampled.rgb;
@@ -287,12 +367,19 @@ half4 main(float2 fragCoord) {
         color = mix(color, applyHueTint(color, tint.rgb), tint.a);
         color = mix(color, tint.rgb, 0.75 * tint.a);
     }
-    color = mix(color, $SURFACE_COLOR.rgb, clamp($SURFACE_COLOR.a, 0.0, 1.0));
-    return half4(color * coverage, sampled.a * coverage);
+    float sampledAlpha = clamp(sampled.a, 0.0, 1.0);
+    float surfaceAlpha = clamp($SURFACE_COLOR.a, 0.0, 1.0);
+    // Compose the post-HueBlend surface overlay with the sampled premultiplied
+    // backdrop using SrcOver. Color controls above operate on straight RGB;
+    // convert back to premultiplied output here. Keeping sample alpha separate
+    // avoids washing a tinted surface through the RenderNode's translucency.
+    float3 premultipliedColor = color * sampledAlpha * (1.0 - surfaceAlpha) + $SURFACE_COLOR.rgb * surfaceAlpha;
+    float outputAlpha = surfaceAlpha + sampledAlpha * (1.0 - surfaceAlpha);
+    return half4(premultipliedColor * coverage, outputAlpha * coverage);
 }
 """.trimIndent()
 
-    val INTERACTIVE_OVERLAY_SOURCE = SOURCE.substringBefore("half4 main(float2 fragCoord)") + """
+    val INTERACTIVE_OVERLAY_SOURCE = SOURCE.substringBefore("float4 sampleToggleCombinedBackdrop") + """
 uniform float4 interactiveOverlay;
 half4 main(float2 fragCoord) {
     float2 halfSize = $SIZE * 0.5;
@@ -304,7 +391,7 @@ half4 main(float2 fragCoord) {
 }
 """.trimIndent()
 
-    val HIGHLIGHT_SOURCE = SOURCE.substringBefore("half4 main(float2 fragCoord)") + """
+    val HIGHLIGHT_SOURCE = SOURCE.substringBefore("float4 sampleToggleCombinedBackdrop") + """
 uniform float4 $HIGHLIGHT;
 uniform float $HIGHLIGHT_STYLE;
 uniform float $HIGHLIGHT_FALLOFF;
@@ -345,7 +432,7 @@ half4 main(float2 fragCoord) {
 """.trimIndent()
 
     /** InteractiveHighlight's additive flat wash and pointer-following glow. */
-    val PRESS_GLOW_SOURCE = SOURCE.substringBefore("half4 main(float2 fragCoord)") + """
+    val PRESS_GLOW_SOURCE = SOURCE.substringBefore("float4 sampleToggleCombinedBackdrop") + """
 uniform float4 $PRESS_GLOW;
 half4 main(float2 fragCoord) {
     float2 halfSize = $SIZE * 0.5;
@@ -362,7 +449,7 @@ half4 main(float2 fragCoord) {
 }
 """.trimIndent()
 
-    val OUTER_SHADOW_SOURCE = SOURCE.substringBefore("half4 main(float2 fragCoord)") + """
+    val OUTER_SHADOW_SOURCE = SOURCE.substringBefore("float4 sampleToggleCombinedBackdrop") + """
 uniform float4 $SHADOW_PARAMS;
 half4 main(float2 fragCoord) {
     float2 halfSize = $SIZE * 0.5;
@@ -377,7 +464,7 @@ half4 main(float2 fragCoord) {
 }
 """.trimIndent()
 
-    val INNER_SHADOW_SOURCE = SOURCE.substringBefore("half4 main(float2 fragCoord)") + """
+    val INNER_SHADOW_SOURCE = SOURCE.substringBefore("float4 sampleToggleCombinedBackdrop") + """
 uniform float4 $INNER_SHADOW_PARAMS;
 half4 main(float2 fragCoord) {
     float2 halfSize = $SIZE * 0.5;

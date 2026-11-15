@@ -14,6 +14,16 @@ export interface NativeGlassSurfaceProps extends ViewProps {
     opticsModel?: GlassOpticsModel;
     highlightStyle?: 'default' | 'ambient' | 'plain';
     interactionProfile?: 'button' | 'toggle' | 'slider' | 'tab';
+    contentScaleX?: number;
+    contentScaleY?: number;
+    sampleOffsetX?: number;
+    sampleOffsetY?: number;
+    toggleFraction?: number;
+    toggleTrackColorOff?: ColorValue;
+    toggleTrackColorOn?: ColorValue;
+    toggleTrackWidth?: number;
+    toggleTrackHeight?: number;
+    toggleSolidBackdropColor?: ColorValue;
     depthEffect?: boolean;
     brightness?: number;
     contrast?: number;
