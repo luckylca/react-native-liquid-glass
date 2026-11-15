@@ -7,6 +7,7 @@ type CaptureMode = 'oneShot' | 'frozen' | 'live';
 interface LiquidGlassControllerNativeModule {
     setCaptureMode(providerId: string, mode: CaptureMode): void;
     prepareFrozenBackdrop(providerId: string, blurRadiusDp: number): void;
+    setSharedPassEnabled?(enabled: boolean): void;
 }
 
 const nativeModule = Platform.OS === 'android'
@@ -20,6 +21,17 @@ function setCaptureMode(providerId: string | null, mode: CaptureMode) {
     if (!providerId) return;
     const module = getGlassNativeEngine() === 'core' ? coreNativeModule : nativeModule;
     module?.setCaptureMode(providerId, mode);
+}
+
+/**
+ * Switches the shared multi-shape glass pass on or off at runtime.
+ *
+ * Exists so one build can capture both paths on an identical scene: any visual
+ * comparison between the per-surface renderer and the pass is worthless if the
+ * content behind the glass changed between the two captures.
+ */
+export function setSharedPassEnabled(enabled: boolean) {
+    coreNativeModule?.setSharedPassEnabled?.(enabled);
 }
 
 function prepareFrozenBackdrop(providerId: string | null, blurRadiusDp: number) {

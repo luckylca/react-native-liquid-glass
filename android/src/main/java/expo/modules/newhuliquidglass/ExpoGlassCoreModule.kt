@@ -123,6 +123,9 @@ internal class ExpoGlassCoreModule : Module() {
         AsyncFunction("getPerformanceStats") {
             LiquidGlassPerfTelemetry.snapshot() + EffectiveScrollFpsProbe.snapshot()
         }
+        Function("setSharedPassEnabled") { enabled: Boolean ->
+            com.newhu.liquidglass.core.SharedGlassPass.setEnabled(enabled)
+        }
         Function("setCaptureMode") { providerId: String, mode: String ->
             CoreLiquidGlassRegistry.setCaptureMode(providerId, mode)
         }

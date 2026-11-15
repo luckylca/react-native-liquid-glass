@@ -2,7 +2,7 @@ export { GlassAppearanceProvider, GlassMaterialProvider, GlassOverlay, GlassSurf
 export { useGlassPressMotion } from './useGlassPressMotion';
 export type { GlassPressMotion } from './useGlassPressMotion';
 export type { GlassAppearanceProviderProps, GlassMaterialProviderProps, GlassSamplingSource, GlassSurfaceProps } from './GlassSurface';
-export { glassController } from './glassController';
+export { glassController, setSharedPassEnabled } from './glassController';
 export { getGlassNativeEngine, setGlassNativeEngine } from './glassNativeEngine';
 export type { GlassNativeEngine } from './glassNativeEngine';
 export { getGlassRuntime, setGlassRuntime } from './glassRuntime';

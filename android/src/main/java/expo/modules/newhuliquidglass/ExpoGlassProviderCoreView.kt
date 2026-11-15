@@ -446,6 +446,13 @@ internal class ExpoGlassProviderCoreView(
 
     override fun dispatchDraw(canvas: Canvas) {
         com.newhu.liquidglass.core.SharedGlassPass.validateMultiShapeShader()
+        if (debugRegistryTick % 60 == 0) {
+            android.util.Log.i(
+                "LiquidGlassPath",
+                "id=" + providerId + " mode=" + captureMode + " consumers=" + consumerBounds.size +
+                    " pass=" + com.newhu.liquidglass.core.SharedGlassPass.ENABLED,
+            )
+        }
         if (debugRegistryTick++ % 120 == 0) dumpSurfaceRegistry()
         val tracing = LiquidGlassTrace.isEnabled()
         if (!tracing) {

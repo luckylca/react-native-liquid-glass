@@ -43,7 +43,13 @@ object SharedGlassPass {
      * surfaces (tab shell under the selection lens) can invert. Both are fixable;
      * neither is fixed.
      */
-    const val ENABLED = true
+    @Volatile
+    var ENABLED: Boolean = true
+
+    fun setEnabled(enabled: Boolean) {
+        ENABLED = enabled
+        android.util.Log.i("LiquidGlassShared", "shared pass enabled=" + enabled)
+    }
 
     /**
      * One shape is not worth a pass: the pass covers the union of its shapes and
