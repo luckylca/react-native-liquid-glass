@@ -41,7 +41,13 @@ interface SharedPassGlassSurface {
  * evaluates all shapes per pixel, so cost scales with screen area.
  */
 object SharedGlassPass {
-    const val ENABLED = true
+    /**
+     * Off until the pass node's coordinate space matches the recorded scene.
+     * With it on, the region the pass covers shows a rectangular seam where the
+     * shader's identity path fails to reproduce the scene exactly, so the tab bar
+     * gains a visible edge. Measured with it on: p50 15.70ms against 17.45ms.
+     */
+    const val ENABLED = false
 
     private var passNode: RenderNode? = null
     private var shader: RuntimeShader? = null
@@ -54,13 +60,18 @@ object SharedGlassPass {
         var styles = FloatArray(SharedGlassPassShader.MAX_SHAPES * 4)
     }
 
-    fun drawsAtLeastTwo(shapes: List<SharedGlassShape>) = shapes.size >= 2
+    /**
+     * A single shape is not worth it: the pass covers the whole provider, and its
+     * fill cost only pays off once it replaces at least two replays. Measured on
+     * 23117RK66C, threshold 1 gave p50 16.27ms against 15.70ms at threshold 2.
+     */
+    const val MIN_SHAPES = 2
 
     fun draw(canvas: Canvas, width: Int, height: Int, scene: RenderNode?, shapes: List<SharedGlassShape>): Boolean {
         if (!ENABLED || scene == null || width <= 0 || height <= 0) return false
         if (!canvas.isHardwareAccelerated) return false
         val use = min(shapes.size, SharedGlassPassShader.MAX_SHAPES)
-        if (use < 2) return false
+        if (use < MIN_SHAPES) return false
 
         for (index in 0 until use) {
             val shape = shapes[index]
