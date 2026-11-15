@@ -585,6 +585,7 @@ internal class ExpoGlassProviderCoreView(
             backdropDirty = false
             if (captureMode == "oneShot") oneShotCaptured = true
         }
+        com.newhu.liquidglass.core.SharedGlassPass.validateMultiShapeShader()
         val sharedShapes = consumerBounds.entries.mapNotNull { (view, _) ->
             (view as? ExpoGlassSurfaceCoreView)?.sharedPassShape()
         }

@@ -66,6 +66,34 @@ object SharedGlassPass {
         var styles = FloatArray(SharedGlassPassShader.MAX_SHAPES * 4)
     }
 
+    private var validated = false
+
+    /**
+     * Builds the generated multi-shape reference shader once and links it, so a
+     * compile failure surfaces in logcat instead of at the first frame needing it.
+     */
+    fun validateMultiShapeShader() {
+        if (validated) return
+        validated = true
+        try {
+            val source = com.newhu.liquidglass.core.shader.ReferenceParityMultiShapeShader.SOURCE
+            val shader = RuntimeShader(source)
+            RenderEffect.createRuntimeShaderEffect(shader, "content")
+            android.util.Log.i(
+                "LiquidGlassShared",
+                "multi-shape reference shader linked: chars=" + source.length +
+                    " uniforms=" + com.newhu.liquidglass.core.shader.ReferenceParityMultiShapeShader.uniformNames.size,
+            )
+        } catch (error: Throwable) {
+            val generated = com.newhu.liquidglass.core.shader.ReferenceParityMultiShapeShader.SOURCE
+            val lines = generated.lines()
+            for (index in 195 until minOf(206, lines.size)) {
+                android.util.Log.e("LiquidGlassShared", (index + 1).toString() + ": " + lines[index])
+            }
+            android.util.Log.e("LiquidGlassShared", "multi-shape reference shader failed", error)
+        }
+    }
+
     /**
      * A single shape is not worth it: the pass covers the whole provider, and its
      * fill cost only pays off once it replaces at least two replays. Measured on
