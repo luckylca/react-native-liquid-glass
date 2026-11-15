@@ -500,6 +500,13 @@ internal class ExpoGlassProviderCoreView(
             sharedPassWanted()
 
     internal fun setPassConsumersHidden(hidden: Boolean) {
+        if (hidden && SharedGlassPassProbeLog.DEBUG_ENABLED) {
+            SharedGlassPassProbeLog.log(
+                "hide id=" + providerId + " consumers=" + consumerBounds.keys.joinToString(",") { view ->
+                    (view as? ExpoGlassSurfaceCoreView)?.let { it.providerId + "@" + it.width + "x" + it.height } ?: view.toString()
+                },
+            )
+        }
         for (view in consumerBounds.keys) {
             (view as? ExpoGlassSurfaceCoreView)?.sharedPassHandled = hidden
         }
@@ -577,6 +584,13 @@ internal class ExpoGlassProviderCoreView(
         LiquidGlassPerfTelemetry.routeDraw()
         // Clear the previous frame's suppression first: if this frame does not run a
         // pass, the surfaces must draw normally.
+        SharedGlassPassProbeLog.tick(
+            "provider",
+            providerId,
+            "mode=" + captureMode + " consumers=" + consumerBounds.size +
+                " children=" + childCount + " pass=" +
+                com.newhu.liquidglass.core.SharedGlassPass.ENABLED,
+        )
         setPassConsumersHidden(false)
         // Try the shared pass before anything that depends on the recorder's own
         // consumer bookkeeping. A surface can be known to this provider (it is in

@@ -1,15 +1,23 @@
 package expo.modules.newhuliquidglass
 
-/** Throttled diagnostic: which surfaces are being kept out of the way, and by what. */
+/** Throttled diagnostics for the shared-pass investigation. */
 internal object SharedGlassPassProbeLog {
-    private var tick = 0
+    const val DEBUG_ENABLED = false
+    private val counters = HashMap<String, Int>()
 
-    fun tick(id: String, reason: String): Boolean {
-        if (!DEBUG_SURFACE_SUPPRESSION) return false
-        if (tick++ % 90 != 0) return false
-        android.util.Log.i("LiquidGlassSuppress", "skip id=$id reason=$reason")
-        return false
+    fun tick(key: String, id: String, reason: String) {
+        if (!DEBUG_ENABLED) return
+        val next = (counters[key] ?: 0) + 1
+        counters[key] = next
+        if (next % 120 != 0) return
+        android.util.Log.i("LiquidGlassSuppress", "$key id=$id $reason")
+    }
+
+    fun log(message: String) {
+        if (!DEBUG_ENABLED) return
+        val next = (counters["log"] ?: 0) + 1
+        counters["log"] = next
+        if (next % 60 != 1) return
+        android.util.Log.i("LiquidGlassSuppress", message)
     }
 }
-
-private const val DEBUG_SURFACE_SUPPRESSION = false

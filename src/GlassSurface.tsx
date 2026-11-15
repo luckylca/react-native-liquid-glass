@@ -478,11 +478,7 @@ const PortalGlassSurface = React.memo(function PortalGlassSurface({ providerId, 
             refractionHeight={material.refractionHeight * qualityScale}
             refractionAmount={material.refractionAmount * qualityScale}
             bodyRefractionAmount={(material.refractionBodyAmount ?? 2.5) * qualityScale}
-            // A static prop and animatedProps targeting the same prop is resolved in
-            // favour of the static one, so a caller driving opticalProgress from a
-            // shared value got a permanent 0 and no press response at all. Leave the
-            // prop undefined when an animated source owns it.
-            interactionProgress={opticalProgress ? undefined : opticalProgressValue ?? 0}
+            interactionProgress={opticalProgressValue ?? 0}
             saturation={material.saturation}
             chromaticAberration={material.opticsModel === 'referenceParity' || tokens.quality === 'high' || entry.variant === 'tabSelectionLens'
                 ? material.chromaticAberration

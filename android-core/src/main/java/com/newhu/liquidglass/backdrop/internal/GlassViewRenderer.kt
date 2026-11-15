@@ -108,8 +108,6 @@ internal class GlassFrame(
  * `GlassPainter` tier behavior with [RenderNode]/[RenderEffect] primitives and
  * the shared AGSL program from `liquidglass-core`.
  */
-private var PRESS_LOG_TICK = 0
-
 internal class GlassViewRenderer {
 
     private var glassNode: RenderNode? = null
@@ -347,14 +345,6 @@ internal class GlassViewRenderer {
 
     @RequiresApi(33)
     private fun buildShaderEffect(frame: GlassFrame, insets: GlassOpticalInsets): RenderEffect {
-        if (PRESS_LOG_TICK++ % 60 == 0) {
-            android.util.Log.i(
-                "LiquidGlassPress",
-                "model=" + frame.opticsModel + " progress=" + frame.interactionProgress +
-                    " body=" + frame.bodyRefractionAmountPx + " refr=" + frame.refractionAmountPx +
-                    " profile=" + frame.referenceInteractionProfile,
-            )
-        }
         if (frame.opticsModel == GlassOpticsModel.SDF_SCALE_LENS) {
             return buildSdfScaleLensEffect(frame, insets)
         }
@@ -387,13 +377,6 @@ internal class GlassViewRenderer {
             setFloatUniform(GlassUniforms.REFRACTION_AMOUNT, frame.refractionAmountPx)
             setFloatUniform(GlassUniforms.BODY_REFRACTION_AMOUNT, frame.bodyRefractionAmountPx)
             setFloatUniform(GlassUniforms.INTERACTION_PROGRESS, frame.interactionProgress)
-            if (PRESS_LOG_TICK++ % 60 == 0) {
-                android.util.Log.i(
-                    "LiquidGlassPress",
-                    "progress=" + frame.interactionProgress + " optics=" + frame.opticsModel +
-                        " body=" + frame.bodyRefractionAmountPx + " refr=" + frame.refractionAmountPx,
-                )
-            }
             setFloatUniform(GlassUniforms.CHROMATIC_ABERRATION, frame.chromaticAberration)
             setFloatUniform(
                 GlassUniforms.TINT,
