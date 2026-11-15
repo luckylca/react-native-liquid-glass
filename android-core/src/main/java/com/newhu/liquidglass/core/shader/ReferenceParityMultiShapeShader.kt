@@ -16,16 +16,22 @@ internal object ReferenceParityMultiShapeShader {
     const val COUNT = "uShapeCount"
     const val RECTS = "uShapeRect"
     const val PASS_ORIGIN = "uPassOrigin"
+    const val PARAMETERS = "shapeParams"
 
     private val DECLARATION = Regex("""uniform\s+(shader|float2|float|float4)\s+(\w+);""")
 
-    /** Uniform names in declaration order, as they appear in the generated source. */
-    val uniformNames: List<String> by lazy {
+    /** Per-surface parameters in declaration order, as (type, name). */
+    val uniforms: List<Pair<String, String>> by lazy {
         DECLARATION.findAll(ReferenceParityGlassShader.SOURCE)
-            .map { it.groupValues[2] }
-            .filter { it != ReferenceParityGlassShader.CONTENT }
+            .map { it.groupValues[1] to it.groupValues[2] }
+            .filter { it.first != "shader" }
             .toList()
     }
+
+    val uniformNames: List<String> by lazy { uniforms.map { it.second } }
+
+    /** Pixels per shape in the parameter texture: one uniform per pixel. */
+    val SLOTS: Int by lazy { uniforms.size }
 
     val SOURCE: String by lazy { build() }
 
@@ -33,38 +39,39 @@ internal object ReferenceParityMultiShapeShader {
         val source = ReferenceParityGlassShader.SOURCE
         val mainMarker = source.lastIndexOf("half4 main(float2")
         require(mainMarker > 0) { "reference shader has no main" }
-        val head = source.substring(0, mainMarker)
+        val head = DECLARATION.replace(source.substring(0, mainMarker), "")
         val afterMain = source.substring(mainMarker)
-        val bodyStart = afterMain.indexOf('{') + 1
-        val body = afterMain.substring(bodyStart, afterMain.lastIndexOf('}'))
-
-        val arrays = StringBuilder()
-        for (name in uniformNames) {
-            val type = DECLARATION.findAll(head)
-                .firstOrNull { it.groupValues[2] == name }
-                ?.groupValues?.get(1) ?: "float"
-            arrays.append("uniform $type $name[$MAX_SHAPES];\n")
-        }
-        arrays.append("int gShapeIndex = 0;\n")
-
-        // Helpers above main read per-surface uniforms directly, so they index the
-        // same way the body does.
-        // All declarations are re-emitted as arrays below, including `content`,
-        // which stays a single scene binding.
-        val helpers = DECLARATION.replace(head, "")
-        val rewrittenHelpers = indexUniforms(helpers)
-        val rewrittenBody = indexUniforms(body, wrapInFunction = true)
+        val body = afterMain.substring(afterMain.indexOf('{') + 1, afterMain.lastIndexOf('}'))
 
         return buildString {
             append("uniform shader ").append(ReferenceParityGlassShader.CONTENT).append(";\n")
-            append(arrays)
+            append("uniform shader ").append(PARAMETERS).append(";\n")
             append("uniform float2 ").append(PASS_ORIGIN).append(";\n")
             append("uniform int ").append(COUNT).append(";\n")
             append("uniform float4 ").append(RECTS).append('[').append(MAX_SHAPES).append("];\n\n")
-            append(rewrittenHelpers)
+            // Every per-surface uniform becomes a plain global. AGSL will not index
+            // uniform arrays dynamically, but it does allow dynamic sampling of a
+            // shader uniform, so the values arrive from a parameter texture and are
+            // written into these globals once per shape.
+            for ((type, name) in uniforms) {
+                append("$type ").append(name).append(if (type == "float") " = 0.0;\n" else if (type == "float2") " = float2(0.0);\n" else " = float4(0.0);\n")
+            }
+            append('\n')
+            append(head)
             append("\nhalf4 shapeSample(float2 fragCoord, int shapeIndex) {\n")
-            append("    gShapeIndex = shapeIndex;\n")
-            append(rewrittenBody)
+            for ((index, uniform) in uniforms.withIndex()) {
+                val (type, name) = uniform
+                append("    half4 slot").append(index).append(" = ").append(PARAMETERS)
+                    .append(".eval(float2(float(shapeIndex) * ").append(SLOTS).append(".0 + ")
+                    .append(index).append(".0 + 0.5, 0.5));\n")
+                val value = when (type) {
+                    "float" -> "float(slot" + index + ".r)"
+                    "float2" -> "float2(slot" + index + ".rg)"
+                    else -> "float4(slot" + index + ")"
+                }
+                append("    ").append(name).append(" = ").append(value).append(";\n")
+            }
+            append(body)
             append("\n}\n\n")
             append("half4 main(float2 fragCoord) {\n")
             append("    half4 result = ").append(ReferenceParityGlassShader.CONTENT).append(".eval(fragCoord);\n")
@@ -79,96 +86,5 @@ internal object ReferenceParityMultiShapeShader {
             append("    return result;\n")
             append("}\n")
         }
-    }
-
-    private val FUNCTION = Regex("""\w+\s+\w+\s*\(([^)]*)\)\s*\{""")
-
-    private val DECLARED = Regex("""\b(?:float|float2|float3|float4|half|half4|int|bool)\s+(\w+)\s*(?=[=;,)\\n])""")
-
-    private fun indexUniforms(text: String, wrapInFunction: Boolean = false): String {
-        // The main body arrives without its signature, so give it a synthetic one:
-        // its local declarations must be seen as shadowing exactly as they are
-        // inside a real function.
-        val working = if (wrapInFunction) "void glassBody() {\n" + text + "\n}" else text
-        // An identifier names a uniform only when nothing local shadows it.
-        // Function parameters and local declarations both shadow - `layerScale`
-        // and `brightness` are parameters, `layerScale` is also declared inside
-        // the body. Everything not shadowed takes the shape index.
-        val spans = ArrayList<IntRange>()
-        var function = FUNCTION.find(working)
-        while (function != null) {
-            val bodyEnd = matchBrace(working, function.range.last)
-            if (bodyEnd > function.range.last) {
-                spans.add(function.range.first..bodyEnd)
-                function = FUNCTION.find(working, bodyEnd + 1)
-            } else {
-                function = FUNCTION.find(working, function.range.last + 1)
-            }
-        }
-
-        data class Shadow(val name: String, val start: Int, val end: Int)
-        val shadows = ArrayList<Shadow>()
-        var declaration = DECLARED.find(working)
-        while (declaration != null) {
-            val span = spans.firstOrNull { it.contains(declaration!!.range.first) }
-            if (span != null) {
-                // The declared name and everything after the declaration are
-                // shadowed. The initialiser between them is not: `float2 layerScale =
-                // max(layerScale, ...)` reads the uniform on the right-hand side.
-                shadows.add(
-                    Shadow(declaration.groupValues[1], declaration.range.first, declaration.range.last),
-                )
-                shadows.add(
-                    Shadow(
-                        declaration.groupValues[1],
-                        declarationEnd(working, declaration.range.last),
-                        span.last,
-                    ),
-                )
-            }
-            declaration = DECLARED.find(working, declaration.range.last + 1)
-        }
-
-        fun shadowed(name: String, position: Int): Boolean =
-            shadows.any { it.name == name && position >= it.start && position <= it.end }
-
-        // One pass over the original text: replacing name by name would shift the
-        // offsets the shadow table was built from.
-        val pattern = Regex(uniformNames.joinToString("|") { "\\b$it\\b" })
-        val out = pattern.replace(working) { match ->
-            if (shadowed(match.value, match.range.first)) match.value else match.value + "[gShapeIndex]"
-        }
-        return if (wrapInFunction) out.removePrefix("void glassBody() {\n").removeSuffix("\n}") else out
-    }
-
-    /** Index of the `;`, `,` or `)` that ends a declaration, outside nested parens. */
-    private fun declarationEnd(text: String, from: Int): Int {
-        var depth = 0
-        var index = from
-        while (index < text.length) {
-            when (text[index]) {
-                '(', '[' -> depth++
-                ')', ']' -> if (depth == 0) return index else depth--
-                ';', ',' -> if (depth == 0) return index + 1
-            }
-            index++
-        }
-        return text.length
-    }
-
-    private fun matchBrace(text: String, openIndex: Int): Int {
-        var depth = 0
-        var index = openIndex
-        while (index < text.length) {
-            when (text[index]) {
-                '{' -> depth++
-                '}' -> {
-                    depth--
-                    if (depth == 0) return index
-                }
-            }
-            index++
-        }
-        return -1
     }
 }

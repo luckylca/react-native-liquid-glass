@@ -539,6 +539,12 @@ public class GlassViewController(private val host: View) {
     }
 
     /** Draws the glass into [canvas]; call before the host's children draw. */
+    internal fun sharedPassFrame(): Pair<GlassFrame, com.newhu.liquidglass.core.GlassOpticalInsets>? {
+        val frame = renderer.lastFrame ?: return null
+        val insets = renderer.lastInsets ?: return null
+        return frame to insets
+    }
+
     public fun draw(canvas: Canvas) {
         if (host.width < 1 || host.height < 1) return
         LiquidGlassPerfTelemetry.consumerDraw()

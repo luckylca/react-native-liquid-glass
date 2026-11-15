@@ -445,6 +445,7 @@ internal class ExpoGlassProviderCoreView(
     }
 
     override fun dispatchDraw(canvas: Canvas) {
+        com.newhu.liquidglass.core.SharedGlassPass.validateMultiShapeShader()
         if (debugRegistryTick++ % 120 == 0) dumpSurfaceRegistry()
         val tracing = LiquidGlassTrace.isEnabled()
         if (!tracing) {
@@ -585,7 +586,6 @@ internal class ExpoGlassProviderCoreView(
             backdropDirty = false
             if (captureMode == "oneShot") oneShotCaptured = true
         }
-        com.newhu.liquidglass.core.SharedGlassPass.validateMultiShapeShader()
         val sharedShapes = consumerBounds.entries.mapNotNull { (view, _) ->
             (view as? ExpoGlassSurfaceCoreView)?.sharedPassShape()
         }

@@ -232,6 +232,10 @@ internal class GlassViewRenderer {
 
     /** SHADER (33+) and BLUR (31+) tiers: backdrop slice + RenderEffect. */
     @RequiresApi(31)
+    /** Last frame handed to the optical path, for the shared multi-shape pass. */
+    internal var lastFrame: GlassFrame? = null
+    internal var lastInsets: GlassOpticalInsets? = null
+
     fun drawEffectGlass(
         canvas: Canvas,
         providerNode: RenderNode,
@@ -239,6 +243,10 @@ internal class GlassViewRenderer {
         useShader: Boolean,
     ) {
         val insets = opticalInsets(frame)
+        // Kept for the shared multi-shape pass, which needs the same per-surface
+        // values the per-surface renderer sets as uniforms.
+        lastFrame = frame
+        lastInsets = insets
         val layerWidth = kotlin.math.ceil(frame.widthPx + insets.left + insets.right).toInt()
         val layerHeight = kotlin.math.ceil(frame.heightPx + insets.top + insets.bottom).toInt()
         if (layerWidth <= 0 || layerHeight <= 0) return
