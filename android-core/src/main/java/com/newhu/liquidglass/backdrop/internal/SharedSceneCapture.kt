@@ -38,13 +38,17 @@ import androidx.annotation.RequiresApi
  * rebuilt around it.
  */
 @RequiresApi(Build.VERSION_CODES.Q)
-internal class SharedSceneCapture(private val name: String) {
+internal class SharedSceneCapture(
+    private val name: String,
+    private val scale: Int = 1,
+) {
     private var reader: ImageReader? = null
     private var renderer: HardwareRenderer? = null
     private var surface: Surface? = null
     private var width = 0
     private var height = 0
     private var pendingImage: Image? = null
+    private var wrapperNode: RenderNode? = null
 
     var captured: Int = 0
         private set
@@ -95,11 +99,22 @@ internal class SharedSceneCapture(private val name: String) {
      * must keep using the RenderNode sampling path.
      */
     fun capture(node: RenderNode, widthPx: Int, heightPx: Int): BitmapShader? {
-        if (!ensureSize(widthPx, heightPx)) return null
+        if (!ensureSize(widthPx / scale, heightPx / scale)) return null
         val hardwareRenderer = renderer ?: return null
         val imageReader = reader ?: return null
         return try {
-            hardwareRenderer.setContentRoot(node)
+            // A full-resolution page capture is 3.6Mpx and costs ~13ms per frame.
+            // Record the scene into a wrapper that scales it down, so the capture
+            // surface stays small. Undo the scale when the texture is sampled.
+            val wrapper = wrapperNode ?: RenderNode("LiquidGlassSceneWrap").also { wrapperNode = it }
+            val scaledWidth = (widthPx / scale).coerceAtLeast(1)
+            val scaledHeight = (heightPx / scale).coerceAtLeast(1)
+            wrapper.setPosition(0, 0, scaledWidth, scaledHeight)
+            val recording = wrapper.beginRecording(scaledWidth, scaledHeight)
+            recording.scale(1f / scale, 1f / scale)
+            recording.drawRenderNode(node)
+            wrapper.endRecording()
+            hardwareRenderer.setContentRoot(wrapper)
             // Blocking on present cost ~40ms of UI-thread time per frame in the
             // probe (p50 cadence 8.3 -> 46.7ms). Draw without waiting and take
             // whatever the last completed buffer is; the glass then samples a
@@ -139,6 +154,7 @@ internal class SharedSceneCapture(private val name: String) {
         reader = null
         width = 0
         height = 0
+        wrapperNode = null
     }
 
     private companion object {
