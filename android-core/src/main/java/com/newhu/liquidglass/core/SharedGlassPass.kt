@@ -1,0 +1,106 @@
+package com.newhu.liquidglass.core
+
+import android.graphics.Canvas
+import android.graphics.RenderEffect
+import android.graphics.RenderNode
+import android.graphics.RuntimeShader
+import kotlin.math.min
+
+/** One rounded-rectangle glass shape, in provider pixel coordinates. */
+data class SharedGlassShape(
+    val left: Float,
+    val top: Float,
+    val right: Float,
+    val bottom: Float,
+    val radiusPx: Float,
+    val refractionHeightPx: Float,
+    val refractionAmountPx: Float,
+    val dispersion: Float,
+    val surfaceRed: Float,
+    val surfaceGreen: Float,
+    val surfaceBlue: Float,
+    val tintAlpha: Float,
+    val highlightAlpha: Float,
+    val highlightWidthPx: Float,
+    val saturation: Float,
+)
+
+/** Implemented by glass surfaces that can be composited by the shared pass. */
+interface SharedPassGlassSurface {
+    /** Null when this surface must keep the exact per-surface renderer. */
+    fun sharedPassShape(): SharedGlassShape?
+}
+
+/**
+ * Draws every eligible glass shape with a single RuntimeShader pass over one
+ * recorded scene.
+ *
+ * Cost model that motivated this: each consumer used to replay the provider
+ * display list through its own effect, so glass cost scaled with page size times
+ * surface count. Here the scene is drawn once into the pass node and the shader
+ * evaluates all shapes per pixel, so cost scales with screen area.
+ */
+object SharedGlassPass {
+    const val ENABLED = true
+
+    private var passNode: RenderNode? = null
+    private var shader: RuntimeShader? = null
+    private var uniforms = UniformBuffer()
+
+    private class UniformBuffer {
+        var rects = FloatArray(SharedGlassPassShader.MAX_SHAPES * 4)
+        var params = FloatArray(SharedGlassPassShader.MAX_SHAPES * 4)
+        var colors = FloatArray(SharedGlassPassShader.MAX_SHAPES * 4)
+        var styles = FloatArray(SharedGlassPassShader.MAX_SHAPES * 4)
+    }
+
+    fun drawsAtLeastTwo(shapes: List<SharedGlassShape>) = shapes.size >= 2
+
+    fun draw(canvas: Canvas, width: Int, height: Int, scene: RenderNode?, shapes: List<SharedGlassShape>): Boolean {
+        if (!ENABLED || scene == null || width <= 0 || height <= 0) return false
+        if (!canvas.isHardwareAccelerated) return false
+        val use = min(shapes.size, SharedGlassPassShader.MAX_SHAPES)
+        if (use < 2) return false
+
+        for (index in 0 until use) {
+            val shape = shapes[index]
+            val base = index * 4
+            uniforms.rects[base] = shape.left
+            uniforms.rects[base + 1] = shape.top
+            uniforms.rects[base + 2] = shape.right - shape.left
+            uniforms.rects[base + 3] = shape.bottom - shape.top
+            uniforms.params[base] = shape.radiusPx
+            uniforms.params[base + 1] = shape.refractionHeightPx
+            uniforms.params[base + 2] = shape.refractionAmountPx
+            uniforms.params[base + 3] = shape.dispersion
+            uniforms.colors[base] = shape.surfaceRed
+            uniforms.colors[base + 1] = shape.surfaceGreen
+            uniforms.colors[base + 2] = shape.surfaceBlue
+            uniforms.colors[base + 3] = shape.tintAlpha
+            uniforms.styles[base] = shape.highlightAlpha
+            uniforms.styles[base + 1] = shape.highlightWidthPx
+            uniforms.styles[base + 2] = shape.saturation
+            uniforms.styles[base + 3] = 0f
+        }
+
+        val runtimeShader = shader ?: RuntimeShader(SharedGlassPassShader.SOURCE).also { shader = it }
+        runtimeShader.setFloatUniform(SharedGlassPassShader.SIZE, width.toFloat(), height.toFloat())
+        runtimeShader.setIntUniform(SharedGlassPassShader.COUNT, use)
+        runtimeShader.setFloatUniform(SharedGlassPassShader.RECT, uniforms.rects.copyOf(SharedGlassPassShader.MAX_SHAPES * 4))
+        runtimeShader.setFloatUniform(SharedGlassPassShader.PARAMS, uniforms.params.copyOf(SharedGlassPassShader.MAX_SHAPES * 4))
+        runtimeShader.setFloatUniform(SharedGlassPassShader.COLOR, uniforms.colors.copyOf(SharedGlassPassShader.MAX_SHAPES * 4))
+        runtimeShader.setFloatUniform(SharedGlassPassShader.STYLE, uniforms.styles.copyOf(SharedGlassPassShader.MAX_SHAPES * 4))
+
+        val node = passNode ?: RenderNode("LiquidGlassSharedPass").also { passNode = it }
+        node.setPosition(0, 0, width, height)
+        node.setRenderEffect(RenderEffect.createRuntimeShaderEffect(runtimeShader, "content"))
+        val recording = node.beginRecording(width, height)
+        try {
+            recording.drawRenderNode(scene)
+        } finally {
+            node.endRecording()
+        }
+        canvas.drawRenderNode(node)
+        return true
+    }
+}
