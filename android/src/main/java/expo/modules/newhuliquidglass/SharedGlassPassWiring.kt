@@ -14,10 +14,20 @@ import com.newhu.liquidglass.core.SharedGlassPass
 internal object SharedGlassPassWiring {
     fun drawOnce(view: ExpoGlassProviderCoreView, canvas: Canvas): Boolean {
         val entries = view.sharedPassEntries()
-        if (entries.size < SharedGlassPass.MIN_SHAPES) return false
-        if (!view.ensureSharedPassScene()) return false
+        if (entries.size < SharedGlassPass.MIN_SHAPES) {
+            view.logSharedPassSkip("entries=" + entries.size)
+            return false
+        }
+        if (!view.ensureSharedPassScene()) {
+            view.logSharedPassSkip("no-scene")
+            return false
+        }
         val drawn = SharedGlassPass.draw(canvas, view.width, view.height, view.recordedSceneNode(), entries)
-        if (!drawn) return false
+        if (!drawn) {
+            view.logSharedPassSkip("draw-false")
+            return false
+        }
+        view.logSharedPassSkip("drawn=" + entries.size)
         view.drawScreenTreeWithPassConsumersHidden(canvas)
         return true
     }

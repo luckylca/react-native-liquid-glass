@@ -834,7 +834,7 @@ internal class GlassViewRenderer {
         return effect
     }
 
-    private fun opticalInsets(frame: GlassFrame): GlassOpticalInsets {
+    internal fun opticalInsets(frame: GlassFrame): GlassOpticalInsets {
         if (frame.opticsModel == GlassOpticsModel.REFERENCE_PARITY) {
             // The native RuntimeShader chain samples an expanded backdrop
             // RenderNode. Do not contract these margins without a proven

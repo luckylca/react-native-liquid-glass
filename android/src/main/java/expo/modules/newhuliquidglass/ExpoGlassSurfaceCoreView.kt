@@ -71,6 +71,7 @@ internal class ExpoGlassSurfaceCoreView(
     fun sharedPassEntry(): com.newhu.liquidglass.core.SharedGlassEntry? {
         if (!com.newhu.liquidglass.core.SharedGlassPass.ENABLED) return null
         if (width <= 0 || height <= 0) return null
+        glass.refreshSharedPassSnapshot()
         if (!glass.sharedPassValues(sharedPassValuesBuffer)) return null
         val location = IntArray(2)
         getLocationInWindow(location)
@@ -86,7 +87,13 @@ internal class ExpoGlassSurfaceCoreView(
         )
     }
 
+    override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
+        super.onLayout(changed, left, top, right, bottom)
+        glass.refreshSharedPassSnapshot()
+    }
+
     override fun onDraw(canvas: Canvas) {
+        glass.refreshSharedPassSnapshot()
         // Portal-hosted glass views can stay mounted while their settings/feed
         // rows have scrolled fully beyond the visible Canvas clip. An opaque
         // empty intersection cannot contribute pixels, so avoid building and

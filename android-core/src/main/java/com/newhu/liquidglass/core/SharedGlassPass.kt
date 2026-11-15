@@ -56,6 +56,12 @@ object SharedGlassPass {
      * only pays off once it replaces at least two replays. Measured on 23117RK66C,
      * threshold 1 gave p50 16.27ms against 15.70ms at threshold 2.
      */
+    /**
+     * Two shapes, not one. A single-consumer page can be served by the per-surface
+     * renderer at the same cost, and the one-surface case exposes a defect this pass
+     * has not solved: the consumer's own content layer is drawn by the screen tree and
+     * also sampled by the pass, so it appears twice. Measured on the Home search bar.
+     */
     const val MIN_SHAPES = 2
 
     private val SLOTS = ReferenceGlassUniforms.SLOTS

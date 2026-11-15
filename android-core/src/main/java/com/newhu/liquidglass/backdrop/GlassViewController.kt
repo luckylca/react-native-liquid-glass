@@ -540,7 +540,34 @@ public class GlassViewController(private val host: View) {
 
     /** Draws the glass into [canvas]; call before the host's children draw. */
     /** Packs this surface's reference parameters for the shared multi-shape pass. */
+    private val sharedPassSnapshot = FloatArray(com.newhu.liquidglass.core.SharedGlassPass.VALUE_COUNT)
+    private var sharedPassSnapshotReady = false
+
+    /**
+     * Recomputes this surface's shared-pass parameters without drawing anything.
+     *
+     * The pass needs the numbers before the surface has ever painted: on a page that
+     * draws once, waiting for a draw means the first - and only - pass attempt finds
+     * nothing and the page falls back to per-surface rendering for good.
+     */
+    fun refreshSharedPassSnapshot() {
+        if (!com.newhu.liquidglass.core.SharedGlassPass.ENABLED) return
+        if (host.width <= 0 || host.height <= 0) return
+        val built = buildFrame()
+        if (built.widthPx <= 0f || built.heightPx <= 0f) return
+        com.newhu.liquidglass.core.shader.ReferenceGlassUniforms.fill(
+            built,
+            renderer.opticalInsets(built),
+            sharedPassSnapshot,
+        )
+        sharedPassSnapshotReady = true
+    }
+
     fun sharedPassValues(out: FloatArray): Boolean {
+        if (sharedPassSnapshotReady) {
+            sharedPassSnapshot.copyInto(out)
+            return true
+        }
         val frame = renderer.lastFrame ?: return false
         val insets = renderer.lastInsets ?: return false
         com.newhu.liquidglass.core.shader.ReferenceGlassUniforms.fill(frame, insets, out)

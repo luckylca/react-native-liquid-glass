@@ -444,6 +444,13 @@ internal class ExpoGlassProviderCoreView(
         }
     }
 
+    private var sharedPassLogTick = 0
+
+    internal fun logSharedPassSkip(reason: String) {
+        if (sharedPassLogTick++ % 60 != 0) return
+        android.util.Log.i("LiquidGlassShared", "pass " + reason + " id=" + providerId + " consumers=" + consumerBounds.size)
+    }
+
     internal fun sharedPassEntries(): List<com.newhu.liquidglass.core.SharedGlassEntry> =
         consumerBounds.keys
             .sortedBy { view ->
