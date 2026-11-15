@@ -463,6 +463,10 @@ internal class ExpoGlassProviderCoreView(
 
     internal fun sharedPassEntries(): List<com.newhu.liquidglass.core.SharedGlassEntry> =
         consumerBounds.keys
+            // A pass composites this provider's own recorded scene. Surfaces that sample
+            // a *different* provider's scene (the tab bar reads routeScene) would be
+            // painted with this provider's empty scene - transparent glass over the bar.
+            .filter { view -> (view as? ExpoGlassSurfaceCoreView)?.glass?.provider === this }
             .sortedBy { view ->
                 var depth = 0
                 var parent = view.parent
@@ -492,6 +496,21 @@ internal class ExpoGlassProviderCoreView(
      */
     /** The surfaces this provider is about to composite in one pass. */
     internal fun passConsumerViews(): List<android.view.View> = consumerBounds.keys.toList()
+
+    /** Surfaces whose bounds the last pass node actually covered. */
+    internal fun passCoveredViews(): List<android.view.View> {
+        val rect = com.newhu.liquidglass.core.SharedGlassPass.lastPassRect
+        return passConsumerViews().filter { candidate ->
+            if (candidate.width <= 0 || candidate.height <= 0) return@filter false
+            val location = IntArray(2)
+            candidate.getLocationInWindow(location)
+            val left = location[0].toFloat()
+            val top = location[1].toFloat()
+            left >= rect.left - 1f && top >= rect.top - 1f &&
+                left + candidate.width <= rect.right + 1f &&
+                top + candidate.height <= rect.bottom + 1f
+        }
+    }
 
     /** True when this surface should wait for the provider's pass instead of drawing. */
     internal fun passCovers(view: android.view.View): Boolean =
@@ -527,8 +546,17 @@ internal class ExpoGlassProviderCoreView(
 
     private fun sharedPassWanted(): Boolean =
         com.newhu.liquidglass.core.SharedGlassPass.ENABLED &&
-            (captureMode == "oneShotPassThrough" || captureMode == "live") &&
-            consumerBounds.isNotEmpty()
+            // Route-content providers only. A provider whose subtree does not contain the
+            // backdrop content (the tab bar's provider, mode "static") records an empty
+            // scene, and a pass on top of it paints transparent glass over the bar.
+            captureMode == "oneShotPassThrough" &&
+            consumerBounds.isNotEmpty() &&
+            // During scroll the scene is a *windowed* recording whose origin and live
+            // scroll delta the per-surface sampling chain compensates for; the pass's
+            // per-shape snapshot chain does not, and the glass showed page content from
+            // ~1180px away. Until that chain carries the window origin, the pass yields
+            // to per-surface rendering while a scroll window is active.
+            !scrollWindowCaptureActive
 
     private var pathTick = 0
 
@@ -592,18 +620,9 @@ internal class ExpoGlassProviderCoreView(
                 com.newhu.liquidglass.core.SharedGlassPass.ENABLED,
         )
         setPassConsumersHidden(false)
-        // Try the shared pass before anything that depends on the recorder's own
-        // consumer bookkeeping. A surface can be known to this provider (it is in
-        // consumerBounds) while the recorder has not adopted it yet, and the pass only
-        // needs the geometry and the recorded scene.
-        if (com.newhu.liquidglass.core.SharedGlassPass.ENABLED &&
-            consumerBounds.isNotEmpty() &&
-            SharedGlassPassWiring.drawOnce(this, canvas)
-        ) {
-            // Hypothesis test: falling through instead of returning tells whether the
-            // early return is what costs the tab bar. Revert to `return` afterwards.
-            if (!PASS_FALLTHROUGH) return
-        }
+        // The pass lives inside the oneShotPassThrough branch below: it must run after
+        // the normal recording bookkeeping (regions, blurred sources), not instead of
+        // it. Short-circuiting here starved every consumer that samples this scene.
         if (!recorder.hasConsumers) {
             if (tracing) LiquidGlassTrace.counter("${traceProviderId()}.drawPath", 0L)
             LiquidGlassPerfTelemetry.routeTreeTraversal()
@@ -682,38 +701,42 @@ internal class ExpoGlassProviderCoreView(
             // Keep the normal RN ScrollView draw path on screen. The Glass
             // consumer samples the separately retained one-shot RenderNode.
             LiquidGlassPerfTelemetry.routeTreeTraversal()
-            val sharedShapes = consumerBounds.keys.mapNotNull { view ->
-                (view as? ExpoGlassSurfaceCoreView)?.sharedPassEntry()
-            }
-            val sharedDrawn = com.newhu.liquidglass.core.SharedGlassPass.draw(
-                canvas,
-                width,
-                height,
-                recorder.contentNode,
-                sharedShapes,
-            )
-            if (DEBUG_SHARED_PASS && sharedShapes.isNotEmpty()) {
-                android.util.Log.i(
-                    "LiquidGlassShared",
-                    "oneShot id=" + providerId + " consumers=" + consumerBounds.size +
-                        " shapes=" + sharedShapes.size + " drawn=" + sharedDrawn +
-                        " tick=" + debugRegistryTick,
-                )
-            }
-            if (sharedDrawn) {
-                for (view in consumerBounds.keys) {
-                    (view as? ExpoGlassSurfaceCoreView)?.sharedPassHandled = true
-                }
-            }
-            try {
-                dispatchPassThroughScreenTree(canvas)
-            } finally {
-                if (sharedDrawn) {
-                    for (view in consumerBounds.keys) {
-                        (view as? ExpoGlassSurfaceCoreView)?.sharedPassHandled = false
+            if (sharedPassWanted()) {
+                val sharedShapes = sharedPassEntries()
+                if (sharedShapes.size >= com.newhu.liquidglass.core.SharedGlassPass.MIN_SHAPES &&
+                    recorder.hasRecording
+                ) {
+                    setPassConsumersHidden(true)
+                    dispatchPassThroughScreenTree(canvas)
+                    val sharedDrawn = com.newhu.liquidglass.core.SharedGlassPass.draw(
+                        canvas,
+                        width,
+                        height,
+                        recorder.contentNode,
+                        sharedShapes,
+                        recorder.originX,
+                        recorder.originY,
+                        if (scrollWindowCaptureActive)
+                            currentVerticalScrollOffsetY() - recordedScrollOffsetY
+                        else 0,
+                    )
+                    if (sharedDrawn) {
+                        PassSurfaceSuppression.arm(passCoveredViews())
+                        if (DEBUG_SHARED_PASS) android.util.Log.i(
+                            "LiquidGlassShared",
+                            "oneShot id=" + providerId + " consumers=" + consumerBounds.size +
+                                " shapes=" + sharedShapes.size + " drawn=true",
+                        )
+                        return
                     }
+                    // Rare (first-time shader link failure). Redraw with consumers
+                    // visible rather than leave a frame without glass.
+                    setPassConsumersHidden(false)
+                    dispatchPassThroughScreenTree(canvas)
+                    return
                 }
             }
+            dispatchPassThroughScreenTree(canvas)
             return
         }
         if (tracing) LiquidGlassTrace.counter("${traceProviderId()}.drawPath", 2L)

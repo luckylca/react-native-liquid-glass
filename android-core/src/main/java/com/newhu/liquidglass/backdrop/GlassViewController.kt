@@ -53,6 +53,9 @@ private const val DEFAULT_SCRIM_COLOR = 0x59FFFFFF.toInt() // white @ 35%
  * artifact: full AGSL refraction on API 33+, frosted blur on 31–32, clipped
  * backdrop + scrim on 29–30, plain scrim + rim everywhere else.
  */
+private val passSampleAuditDone = java.util.Collections.synchronizedSet(HashSet<Int>())
+private const val PASS_SAMPLE_AUDIT = false
+
 public class GlassViewController(private val host: View) {
 
     private val renderer = GlassViewRenderer()
@@ -586,6 +589,18 @@ public class GlassViewController(private val host: View) {
 
     public fun draw(canvas: Canvas) {
         if (host.width < 1 || host.height < 1) return
+        if (PASS_SAMPLE_AUDIT && passSampleAuditDone.add(System.identityHashCode(host))) {
+            host.getLocationInWindow(locationSelf)
+            android.util.Log.i(
+                "GlassPassAudit",
+                "host=${locationSelf[0]},${locationSelf[1]} ${host.width}x${host.height}" +
+                    " provider=${provider != null} recording=${provider?.hasRecording}" +
+                    " scene=${provider?.contentRenderNode?.width}x${provider?.contentRenderNode?.height}" +
+                    " region=${provider?.renderNodeFor(host)?.width}x${provider?.renderNodeFor(host)?.height}" +
+                    " origin=${provider?.recordedOriginXFor(host)},${provider?.recordedOriginYFor(host)}" +
+                    " pass=${com.newhu.liquidglass.core.SharedGlassPass.ENABLED}",
+            )
+        }
         LiquidGlassPerfTelemetry.consumerDraw()
         if (continuousBackdrop) provider?.requestCaptureFrame()
         val frame = buildFrame()

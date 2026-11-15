@@ -150,7 +150,16 @@ object SharedGlassPass {
         }
     }
 
-    fun draw(canvas: Canvas, width: Int, height: Int, scene: RenderNode?, entries: List<SharedGlassEntry>): Boolean {
+    fun draw(
+        canvas: Canvas,
+        width: Int,
+        height: Int,
+        scene: RenderNode?,
+        entries: List<SharedGlassEntry>,
+        sceneOriginX: Int = 0,
+        sceneOriginY: Int = 0,
+        scrollDeltaY: Int = 0,
+    ): Boolean {
         if (!ENABLED || scene == null || width <= 0 || height <= 0) return false
         if (!canvas.isHardwareAccelerated) return false
         val use = min(entries.size, MAX_SHAPES)
@@ -259,7 +268,16 @@ object SharedGlassPass {
         node.setRenderEffect(effect)
         val recording = node.beginRecording(passWidth, passHeight)
         try {
-            recording.translate(-left, -top)
+            // The scene node's (0,0) is provider point (sceneOriginX, sceneOriginY) when it
+            // came from a scroll-window recording; translating by -left,-top alone shifts
+            // the sampled content by exactly that origin and shows up as a doubled image
+            // inside the glass while scrolling. The recording also lags the live scroll
+            // by scrollDeltaY; the per-surface path compensates the sample origin the same
+            // way (recordedOriginY - delta), so the scene is shifted up by the delta here.
+            recording.translate(
+                sceneOriginX - left,
+                sceneOriginY - top - scrollDeltaY.toFloat(),
+            )
             recording.drawRenderNode(scene)
         } finally {
             node.endRecording()

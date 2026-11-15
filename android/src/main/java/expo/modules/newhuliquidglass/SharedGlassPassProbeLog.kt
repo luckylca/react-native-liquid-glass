@@ -2,14 +2,14 @@ package expo.modules.newhuliquidglass
 
 /** Throttled diagnostics for the shared-pass investigation. */
 internal object SharedGlassPassProbeLog {
-    const val DEBUG_ENABLED = false
+    const val DEBUG_ENABLED = true
     private val counters = HashMap<String, Int>()
+
+    private val seen = HashSet<String>()
 
     fun tick(key: String, id: String, reason: String) {
         if (!DEBUG_ENABLED) return
-        val next = (counters[key] ?: 0) + 1
-        counters[key] = next
-        if (next % 120 != 0) return
+        if (!seen.add(key + reason)) return
         android.util.Log.i("LiquidGlassSuppress", "$key id=$id $reason")
     }
 

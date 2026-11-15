@@ -93,6 +93,12 @@ internal class ExpoGlassSurfaceCoreView(
         glass.refreshSharedPassSnapshot()
     }
 
+    private fun branch(): String {
+        val loc = IntArray(2)
+        getLocationInWindow(loc)
+        return "at=" + loc[0] + "," + loc[1] + " " + width + "x" + height + " "
+    }
+
     override fun onDraw(canvas: Canvas) {
         glass.refreshSharedPassSnapshot()
         // Portal-hosted glass views can stay mounted while their settings/feed
@@ -111,7 +117,7 @@ internal class ExpoGlassSurfaceCoreView(
         }
         // A pass that has painted owns those pixels for the rest of the frame.
         if (sharedPassHandled || PassSurfaceSuppression.isSuppressed(this)) {
-            SharedGlassPassProbeLog.tick("skip", providerId, if (sharedPassHandled) "handled" else "suppressed")
+            SharedGlassPassProbeLog.tick("skip", providerId, branch() + (if (sharedPassHandled) "handled" else "suppressed"))
             return
         }
         // Nothing has painted this surface's pixels yet. Ask the provider to run its pass
@@ -119,11 +125,11 @@ internal class ExpoGlassSurfaceCoreView(
         // invalidates and redraws, and its own glass wins every frame after that.
         val passProvider = glass.provider as? ExpoGlassProviderCoreView
         if (passProvider != null && passProvider.passCovers(this)) {
-            SharedGlassPassProbeLog.tick("wait", providerId, "waiting for pass")
+            SharedGlassPassProbeLog.tick("wait", providerId, branch() + "waiting for pass")
             passProvider.invalidate()
             return
         }
-        SharedGlassPassProbeLog.tick("draw", providerId, "own renderer")
+        SharedGlassPassProbeLog.tick("draw", providerId, branch() + "own renderer")
         if (width <= 0 || height <= 0 ||
             canvas.quickReject(
                 -overhangPx, -overhangPx,
