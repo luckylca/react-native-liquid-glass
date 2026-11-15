@@ -772,8 +772,12 @@ internal class GlassViewRenderer {
             val blurExtent = frame.blurRadiusPx * 3f
             val refractExtent = abs(frame.refractionAmountPx)
             val strokeExtent = frame.highlightWidthPx + 2f
-            val shadowExtent = frame.outerShadowRadiusPx * 3f + abs(frame.outerShadowOffsetYPx)
-            val margin = blurExtent + refractExtent + strokeExtent + shadowExtent
+            // The outer shadow is a procedural light pass: it never reads the
+            // backdrop, and it is clipped to its own footprint where it is
+            // drawn. Carrying its radius into this margin only enlarged the
+            // layer the optical shader evaluates: 70% of a 328px margin on the
+            // fixture, i.e. ~3x the shader work for not one sampled pixel.
+            val margin = blurExtent + refractExtent + strokeExtent
             return GlassOpticalInsets(margin, margin, margin, margin)
         }
         if (frame.opticsModel != GlassOpticsModel.SDF_SCALE_LENS) {
