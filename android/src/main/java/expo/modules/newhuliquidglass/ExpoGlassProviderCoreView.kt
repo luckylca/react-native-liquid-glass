@@ -23,6 +23,12 @@ import expo.modules.kotlin.AppContext
 import expo.modules.kotlin.views.ExpoView
 import java.util.IdentityHashMap
 
+/**
+ * Set to true only while investigating the shared pass. Everything it guards runs per
+ * frame, and string concatenation per frame in a release build is real work.
+ */
+private const val DEBUG_SHARED_PASS = false
+
 internal class ExpoGlassProviderCoreView(
     context: Context,
     appContext: AppContext,
@@ -265,13 +271,13 @@ internal class ExpoGlassProviderCoreView(
             sb.append(rect.left).append(',').append(rect.top).append(' ')
             sb.append(rect.width()).append('x').append(rect.height()).append(']')
         }
-        android.util.Log.i("LiquidGlassRegistry", sb.toString())
+        if (DEBUG_SHARED_PASS) android.util.Log.i("LiquidGlassRegistry", sb.toString())
     }
 
     override fun registerConsumer(consumer: View) {
         val hadRecording = hasRecording
         recorder.register(consumer)
-        android.util.Log.i(
+        if (DEBUG_SHARED_PASS) android.util.Log.i(
             "LiquidGlassRegistry",
             "register ${consumer.javaClass.simpleName} id=${consumer.id} lb=${consumer.left},${consumer.top} ${consumer.width}x${consumer.height}",
         )
@@ -447,6 +453,7 @@ internal class ExpoGlassProviderCoreView(
     private var sharedPassLogTick = 0
 
     internal fun logSharedPassSkip(reason: String) {
+        if (!DEBUG_SHARED_PASS) return
         if (sharedPassLogTick++ % 60 != 0) return
         android.util.Log.i("LiquidGlassShared", "pass " + reason + " id=" + providerId + " consumers=" + consumerBounds.size)
     }
@@ -497,7 +504,7 @@ internal class ExpoGlassProviderCoreView(
 
     override fun dispatchDraw(canvas: Canvas) {
         com.newhu.liquidglass.core.SharedGlassPass.validateMultiShapeShader()
-        if (pathTick++ < 6 || pathTick % 120 == 0) {
+        if (DEBUG_SHARED_PASS && (pathTick++ < 6 || pathTick % 120 == 0)) {
             android.util.Log.i(
                 "LiquidGlassPath",
                 "tick=" + pathTick + " id=" + providerId + " mode=" + captureMode +
@@ -506,14 +513,15 @@ internal class ExpoGlassProviderCoreView(
                     " tracing=" + LiquidGlassTrace.isEnabled(),
             )
         }
-        if (debugRegistryTick % 60 == 0) {
+        if (DEBUG_SHARED_PASS && debugRegistryTick % 60 == 0) {
             android.util.Log.i(
                 "LiquidGlassPath",
                 "id=" + providerId + " mode=" + captureMode + " consumers=" + consumerBounds.size +
                     " pass=" + com.newhu.liquidglass.core.SharedGlassPass.ENABLED,
             )
         }
-        if (debugRegistryTick++ % 120 == 0) dumpSurfaceRegistry()
+        debugRegistryTick++
+        if (DEBUG_SHARED_PASS && debugRegistryTick % 120 == 0) dumpSurfaceRegistry()
         val tracing = LiquidGlassTrace.isEnabled()
         // The shared glass pass must not depend on tracing being on: it used to sit
         // behind this early return, so the pass only ever ran while a performance
@@ -642,7 +650,7 @@ internal class ExpoGlassProviderCoreView(
                 recorder.contentNode,
                 sharedShapes,
             )
-            if (sharedShapes.isNotEmpty() || debugRegistryTick % 30 == 0) {
+            if (DEBUG_SHARED_PASS && sharedShapes.isNotEmpty()) {
                 android.util.Log.i(
                     "LiquidGlassShared",
                     "oneShot id=" + providerId + " consumers=" + consumerBounds.size +
@@ -688,7 +696,9 @@ internal class ExpoGlassProviderCoreView(
             .mapNotNull { view -> (view as? ExpoGlassSurfaceCoreView)?.sharedPassEntry() }
         val useSharedPass = com.newhu.liquidglass.core.SharedGlassPass.ENABLED && sharedShapes.size >= com.newhu.liquidglass.core.SharedGlassPass.MIN_SHAPES
         if (com.newhu.liquidglass.core.SharedGlassPass.ENABLED) {
-            android.util.Log.i("LiquidGlassShared", "drawShared id=" + providerId + " consumers=" + consumerBounds.size + " shapes=" + sharedShapes.size)
+            if (DEBUG_SHARED_PASS) {
+                android.util.Log.i("LiquidGlassShared", "drawShared id=" + providerId + " consumers=" + consumerBounds.size + " shapes=" + sharedShapes.size)
+            }
         }
         val sceneContent: (Canvas) -> Unit = if (useSharedPass) {
             { target -> withConsumersHiddenFromScene { dispatchBackdropContent(target) } }
@@ -780,7 +790,7 @@ internal class ExpoGlassProviderCoreView(
         )
         if (consumerBounds[consumer] == next) return
         consumerBounds[consumer] = next
-        android.util.Log.i(
+        if (DEBUG_SHARED_PASS) android.util.Log.i(
             "LiquidGlassRegistry",
             "bounds id=${consumer.id} ${next.left},${next.top} ${next.width()}x${next.height()} n=${consumerBounds.size} " +
                 "surfaceProvider=${(consumer as? ExpoGlassSurfaceCoreView)?.providerId} thisProvider=$providerId",

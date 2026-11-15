@@ -213,10 +213,8 @@ internal class ExpoGlassSurfaceCoreView(
     fun setContinuous(value: Boolean?) { glass.continuousBackdrop = value ?: false }
     fun setSharedSource(value: Boolean?) {
         glass.sharedSourceSampling = value ?: false
-        android.util.Log.i("LiquidGlassCapture", "prop sharedSource=$value")
     }
     fun setCaptureProbe(value: Boolean?) {
         glass.sharedSceneCaptureProbe = value ?: false
-        android.util.Log.i("LiquidGlassCapture", "prop captureProbe=$value")
     }
 }

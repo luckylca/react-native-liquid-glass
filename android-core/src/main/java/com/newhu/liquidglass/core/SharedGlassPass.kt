@@ -220,7 +220,7 @@ object SharedGlassPass {
             node.endRecording()
         }
         canvas.drawRenderNode(node)
-        if (PROBE && probeLogTick++ % 30 == 0) {
+        if (PROBE && probeLogTick++ % 120 == 0) {
             android.util.Log.i(
                 "LiquidGlassProbe",
                 "probe draw node=" + node.width + "x" + node.height + " at=" + left + "," + top +
