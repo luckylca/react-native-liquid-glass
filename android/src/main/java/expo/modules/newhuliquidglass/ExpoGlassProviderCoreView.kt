@@ -487,6 +487,15 @@ internal class ExpoGlassProviderCoreView(
      * after the pass has drawn: releasing it right after the tree let the per-surface
      * glass paint over the pass node, so the pass was paid for and never seen.
      */
+    /** The surfaces this provider is about to composite in one pass. */
+    internal fun passConsumerViews(): List<android.view.View> = consumerBounds.keys.toList()
+
+    /** True when this surface should wait for the provider's pass instead of drawing. */
+    internal fun passCovers(view: android.view.View): Boolean =
+        com.newhu.liquidglass.core.SharedGlassPass.ENABLED &&
+            consumerBounds.containsKey(view) &&
+            sharedPassWanted()
+
     internal fun setPassConsumersHidden(hidden: Boolean) {
         for (view in consumerBounds.keys) {
             (view as? ExpoGlassSurfaceCoreView)?.sharedPassHandled = hidden

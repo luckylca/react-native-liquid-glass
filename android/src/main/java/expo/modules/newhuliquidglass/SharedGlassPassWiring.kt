@@ -31,9 +31,10 @@ internal object SharedGlassPassWiring {
         // cleared at the start of the next dispatchDraw instead: clear, decide, set.
         view.setPassConsumersHidden(true)
         view.dispatchPassThroughScreenTree(canvas)
-        SharedGlassPass.SUPPRESS_SURFACES = true
-        SharedGlassPass.armFrameRelease()
         if (SharedGlassPass.draw(canvas, view.width, view.height, view.recordedSceneNode(), entries)) {
+            // Only the views this pass actually painted. A global flag hid the tab bar
+            // while the search bar was composited.
+            PassSurfaceSuppression.arm(view.passConsumerViews())
             view.logSharedPassSkip("drawn=" + entries.size)
             return true
         }

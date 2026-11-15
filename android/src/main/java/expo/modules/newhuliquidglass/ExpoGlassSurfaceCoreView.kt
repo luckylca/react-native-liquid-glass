@@ -109,7 +109,15 @@ internal class ExpoGlassSurfaceCoreView(
             (glass.highlightWidthDp + 4f) * resources.displayMetrics.density
         }
         // A pass that has painted owns those pixels for the rest of the frame.
-        if (sharedPassHandled || com.newhu.liquidglass.core.SharedGlassPass.SUPPRESS_SURFACES) return
+        if (sharedPassHandled || PassSurfaceSuppression.isSuppressed(this)) return
+        // Nothing has painted this surface's pixels yet. Ask the provider to run its pass
+        // and keep out of the way: without this the pass draws once, the surface then
+        // invalidates and redraws, and its own glass wins every frame after that.
+        val passProvider = glass.provider as? ExpoGlassProviderCoreView
+        if (passProvider != null && passProvider.passCovers(this)) {
+            passProvider.invalidate()
+            return
+        }
         if (width <= 0 || height <= 0 ||
             canvas.quickReject(
                 -overhangPx, -overhangPx,
