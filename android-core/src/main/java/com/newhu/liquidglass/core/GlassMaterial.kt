@@ -82,4 +82,6 @@ public data class GlassMaterial(
     val outerShadowAlpha: Float = 0f,
     val outerShadowRadiusDp: Float = 0f,
     val outerShadowOffsetYDp: Float = 0f,
+    val brightness: Float = 0f,
+    val contrast: Float = 1f,
 )

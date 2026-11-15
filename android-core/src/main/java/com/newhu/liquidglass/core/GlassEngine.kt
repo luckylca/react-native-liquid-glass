@@ -125,5 +125,7 @@ public class GlassEngine(private val rootView: ViewGroup) {
         referenceOuterShadowAlpha = material.outerShadowAlpha
         referenceOuterShadowRadiusDp = material.outerShadowRadiusDp
         referenceOuterShadowOffsetYDp = material.outerShadowOffsetYDp
+        brightness = material.brightness
+        contrast = material.contrast
     }
 }
