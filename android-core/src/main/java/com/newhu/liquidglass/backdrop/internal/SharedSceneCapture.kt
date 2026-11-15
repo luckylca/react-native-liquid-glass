@@ -46,6 +46,11 @@ internal class SharedSceneCapture(private val name: String) {
     private var height = 0
     private var pendingImage: Image? = null
 
+    var captured: Int = 0
+        private set
+    var emptyCaptures: Int = 0
+        private set
+
     val isReady: Boolean
         get() = renderer != null
 
@@ -95,11 +100,20 @@ internal class SharedSceneCapture(private val name: String) {
         val imageReader = reader ?: return null
         return try {
             hardwareRenderer.setContentRoot(node)
+            // Blocking on present cost ~40ms of UI-thread time per frame in the
+            // probe (p50 cadence 8.3 -> 46.7ms). Draw without waiting and take
+            // whatever the last completed buffer is; the glass then samples a
+            // capture that is at most one frame old.
             hardwareRenderer.createRenderRequest()
-                .setWaitForPresent(true)
+                .setWaitForPresent(false)
                 .syncAndDraw()
 
-            val image = imageReader.acquireLatestImage() ?: return null
+            val image = imageReader.acquireLatestImage()
+            if (image == null) {
+                emptyCaptures++
+                return null
+            }
+            captured++
             pendingImage?.close()
             pendingImage = image
             val buffer = image.hardwareBuffer ?: return null
