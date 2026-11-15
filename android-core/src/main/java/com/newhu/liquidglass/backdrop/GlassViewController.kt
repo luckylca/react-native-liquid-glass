@@ -654,7 +654,8 @@ public class GlassViewController(private val host: View) {
                     "GlassPassAudit",
                     "blur host=${host.width}x${host.height} rel=${relative[0].toInt()},${relative[1].toInt()} " +
                         "srcOrigin=${sharedBlurredSource.originX},${sharedBlurredSource.originY} " +
-                        "src=${sharedBlurredSource.node.width}x${sharedBlurredSource.node.height}",
+                        "src=${sharedBlurredSource.node.width}x${sharedBlurredSource.node.height} " +
+                        "recOriginY=" + (provider?.recordedOriginYFor(host) ?: -1),
                 )
             }
         }

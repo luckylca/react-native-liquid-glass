@@ -36,6 +36,13 @@ public interface GlassBackdropCoordinatorHost {
     public fun requestBackdropSourceRecord()
     public fun refreshBackdropConsumers()
 
+    /**
+     * True while the retained recording is a scroll window. A window is only valid
+     * while the page is moving; once the scroll settles the source must be recorded
+     * full-size again or consumers keep sampling the fling's last window.
+     */
+    public fun hasWindowedRecordingOnly(): Boolean = false
+
     /** Called for a scroll frame; cropped hosts may record a new sampling window here. */
     public fun onBackdropScrollReuseFrame() {
         refreshBackdropConsumers()
@@ -113,7 +120,14 @@ public class GlassBackdropCoordinator(
         scrollActive = false
         refreshedTargetsForUntrackedScroll = false
         traceState("settle")
-        if (sourceRecordCauses.isNotEmpty()) {
+        if (host.hasWindowedRecordingOnly()) {
+            // The settle path otherwise only refreshes consumers, and the provider is
+            // never drawn again, so the fling's last window would be sampled forever.
+            requestSourceRerecord(GlassBackdropDirtyReason.SOURCE_REVISION)
+            scrollSettleRerecordPending = true
+            LiquidGlassPerfTelemetry.settleCaptureExecuted(providerId())
+            scheduleFrame()
+        } else if (sourceRecordCauses.isNotEmpty()) {
             scrollSettleRerecordPending = true
             LiquidGlassPerfTelemetry.settleCaptureExecuted(providerId())
             scheduleFrame()

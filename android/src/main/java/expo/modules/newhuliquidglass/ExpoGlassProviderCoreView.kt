@@ -221,6 +221,8 @@ internal class ExpoGlassProviderCoreView(
         }
     }
 
+    override fun hasWindowedRecordingOnly(): Boolean = scrollWindowCaptureActive
+
     override val contentRenderNode: RenderNode?
         get() = frozenBackdrop?.contentRenderNode ?: recorder.contentNode
 
@@ -242,7 +244,8 @@ internal class ExpoGlassProviderCoreView(
     override fun recordedOriginXFor(consumer: View): Int = recorder.recordedOriginXFor(consumer)
 
     override fun recordedOriginYFor(consumer: View): Int {
-        if (!scrollWindowCaptureActive && !fullRecordingScrollStampValid) {
+        val fullStampUsable = fullRecordingScrollStampValid && coordinator.isScrollActive
+        if (!scrollWindowCaptureActive && !fullStampUsable) {
             return recorder.recordedOriginYFor(consumer)
         }
         return recorder.originY - (currentVerticalScrollOffsetY() - recordedScrollOffsetY)
@@ -264,7 +267,8 @@ internal class ExpoGlassProviderCoreView(
             LiquidGlassTrace.counter("referenceBlurContentHeight", contentNode?.height?.toLong() ?: 0L)
         }
         val node = recorder.referenceBlurredNode(contentNode, radiusPx, resources.displayMetrics.density) ?: return null
-        val sourceOriginY = if (scrollWindowCaptureActive || fullRecordingScrollStampValid) {
+        val fullStampUsable = fullRecordingScrollStampValid && coordinator.isScrollActive
+        val sourceOriginY = if (scrollWindowCaptureActive || fullStampUsable) {
             recorder.originY - (currentVerticalScrollOffsetY() - recordedScrollOffsetY)
         } else {
             recorder.originY
@@ -374,6 +378,8 @@ internal class ExpoGlassProviderCoreView(
         }
         frozenBackdrop?.release()
         frozenBackdrop = next
+        // A frozen snapshot is shown as-is; scroll compensation must not shift it.
+        fullRecordingScrollStampValid = false
         backdropDirty = false
         oneShotCaptured = true
         captureMode = "frozen"
@@ -637,6 +643,9 @@ internal class ExpoGlassProviderCoreView(
         }
         if (captureMode == "oneShotPassThrough") {
             if (tracing) LiquidGlassTrace.counter("${traceProviderId()}.drawPath", 1L)
+            // Settle-time full re-record is requested by the coordinator via
+            // hasWindowedRecordingOnly(); the provider is invalidated through the
+            // normal source-record path.
             val recordScrollWindow = scrollWindowCapturePending && coordinator.isScrollActive &&
                 !coordinator.hasPendingSourceRerecord
             val shouldRecord = shouldCapture() &&
@@ -670,20 +679,27 @@ internal class ExpoGlassProviderCoreView(
                     }
                 } else {
                     resetScrollWindow()
+                    if (DEBUG_SCROLL_WINDOW) android.util.Log.i(
+                        "GlassScrollWindow",
+                        "full-record id=" + providerId + " scrollY=" + currentVerticalScrollOffsetY(),
+                    )
                     recorder.recordOnly(width, height, drawContent = { target ->
                         withConsumersHiddenFromScene { dispatchBackdropContent(target) }
                     })
-                    // A full recording is also taken at a scroll offset; without stamping
-                    // it, the first scrolling frames sample it with no compensation and
-                    // the glass shows the load-time page under itself.
-                    recordedScrollOffsetY = currentVerticalScrollOffsetY()
-                    fullRecordingScrollStampValid = true
                     true
                 }
                 if (didRecord) {
                     scrollWindowCapturePending = false
                     scrollWindowCaptureActive = recordScrollWindow
-                    if (!recordScrollWindow) resetScrollWindow()
+                    if (!recordScrollWindow) {
+                        resetScrollWindow()
+                        // A full recording is also taken at a scroll offset, and
+                        // resetScrollWindow() just zeroed the stamp. Stamp it here,
+                        // after the reset: without it the first scrolling frames sample
+                        // the load-time page with zero compensation.
+                        recordedScrollOffsetY = currentVerticalScrollOffsetY()
+                        fullRecordingScrollStampValid = true
+                    }
                 } else {
                     backdropDirty = true
                 }
@@ -944,8 +960,9 @@ internal class ExpoGlassProviderCoreView(
         scrollWindowCapturePending = false
         scrollWindowCaptureActive = false
         scrollWindowBounds = null
-        recordedScrollOffsetY = 0
-        fullRecordingScrollStampValid = false
+        // recordedScrollOffsetY is deliberately not zeroed here: callers that keep a
+        // recording alive still need the stamp for compensation; callers that replace
+        // the recording re-stamp immediately afterwards.
     }
 
     private fun reportProviderGeometry() {
