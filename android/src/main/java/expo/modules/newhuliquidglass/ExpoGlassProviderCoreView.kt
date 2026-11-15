@@ -444,8 +444,61 @@ internal class ExpoGlassProviderCoreView(
         }
     }
 
+    internal fun sharedPassEntries(): List<com.newhu.liquidglass.core.SharedGlassEntry> =
+        consumerBounds.keys
+            .sortedBy { view ->
+                var depth = 0
+                var parent = view.parent
+                while (parent != null && parent !== this) {
+                    depth++
+                    parent = parent.parent
+                }
+                depth
+            }
+            .mapNotNull { view -> (view as? ExpoGlassSurfaceCoreView)?.sharedPassEntry() }
+
+    internal fun ensureSharedPassScene(): Boolean {
+        if (recorder.contentNode != null) return true
+        if (width <= 0 || height <= 0) return false
+        recorder.recordOnly(width, height, drawContent = { target ->
+            withConsumersHiddenFromScene { dispatchBackdropContent(target) }
+        })
+        return recorder.contentNode != null
+    }
+
+    internal fun recordedSceneNode(): android.graphics.RenderNode? = recorder.contentNode
+
+    internal fun drawScreenTreeWithPassConsumersHidden(canvas: Canvas) {
+        for (view in consumerBounds.keys) {
+            (view as? ExpoGlassSurfaceCoreView)?.sharedPassHandled = true
+        }
+        try {
+            dispatchPassThroughScreenTree(canvas)
+        } finally {
+            for (view in consumerBounds.keys) {
+                (view as? ExpoGlassSurfaceCoreView)?.sharedPassHandled = false
+            }
+        }
+    }
+
+    private fun sharedPassWanted(): Boolean =
+        com.newhu.liquidglass.core.SharedGlassPass.ENABLED &&
+            (captureMode == "oneShotPassThrough" || captureMode == "live") &&
+            consumerBounds.isNotEmpty()
+
+    private var pathTick = 0
+
     override fun dispatchDraw(canvas: Canvas) {
         com.newhu.liquidglass.core.SharedGlassPass.validateMultiShapeShader()
+        if (pathTick++ < 6 || pathTick % 120 == 0) {
+            android.util.Log.i(
+                "LiquidGlassPath",
+                "tick=" + pathTick + " id=" + providerId + " mode=" + captureMode +
+                    " consumers=" + consumerBounds.size +
+                    " pass=" + com.newhu.liquidglass.core.SharedGlassPass.ENABLED +
+                    " tracing=" + LiquidGlassTrace.isEnabled(),
+            )
+        }
         if (debugRegistryTick % 60 == 0) {
             android.util.Log.i(
                 "LiquidGlassPath",
@@ -455,7 +508,10 @@ internal class ExpoGlassProviderCoreView(
         }
         if (debugRegistryTick++ % 120 == 0) dumpSurfaceRegistry()
         val tracing = LiquidGlassTrace.isEnabled()
-        if (!tracing) {
+        // The shared glass pass must not depend on tracing being on: it used to sit
+        // behind this early return, so the pass only ever ran while a performance
+        // capture was active and ordinary use fell back to per-surface rendering.
+        if (!tracing && !sharedPassWanted()) {
             dispatchProviderChildren(canvas)
             return
         }
@@ -481,6 +537,16 @@ internal class ExpoGlassProviderCoreView(
             LiquidGlassTrace.counter("$prefix.drawBackdropDirty", if (backdropDirty) 1L else 0L)
         }
         LiquidGlassPerfTelemetry.routeDraw()
+        // Try the shared pass before anything that depends on the recorder's own
+        // consumer bookkeeping. A surface can be known to this provider (it is in
+        // consumerBounds) while the recorder has not adopted it yet, and the pass only
+        // needs the geometry and the recorded scene.
+        if (com.newhu.liquidglass.core.SharedGlassPass.ENABLED &&
+            consumerBounds.isNotEmpty() &&
+            SharedGlassPassWiring.drawOnce(this, canvas)
+        ) {
+            return
+        }
         if (!recorder.hasConsumers) {
             if (tracing) LiquidGlassTrace.counter("${traceProviderId()}.drawPath", 0L)
             LiquidGlassPerfTelemetry.routeTreeTraversal()
@@ -569,7 +635,14 @@ internal class ExpoGlassProviderCoreView(
                 recorder.contentNode,
                 sharedShapes,
             )
-            android.util.Log.i("LiquidGlassShared", "oneShot id=" + providerId + " consumers=" + consumerBounds.size + " shapes=" + sharedShapes.size + " drawn=" + sharedDrawn)
+            if (sharedShapes.isNotEmpty() || debugRegistryTick % 30 == 0) {
+                android.util.Log.i(
+                    "LiquidGlassShared",
+                    "oneShot id=" + providerId + " consumers=" + consumerBounds.size +
+                        " shapes=" + sharedShapes.size + " drawn=" + sharedDrawn +
+                        " tick=" + debugRegistryTick,
+                )
+            }
             if (sharedDrawn) {
                 for (view in consumerBounds.keys) {
                     (view as? ExpoGlassSurfaceCoreView)?.sharedPassHandled = true
