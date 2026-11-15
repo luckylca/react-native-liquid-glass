@@ -29,6 +29,9 @@ import java.util.IdentityHashMap
  */
 private const val DEBUG_SHARED_PASS = false
 
+/** Diagnostic switch for the tab-bar investigation; keep false. */
+private const val PASS_FALLTHROUGH = false
+
 internal class ExpoGlassProviderCoreView(
     context: Context,
     appContext: AppContext,
@@ -583,7 +586,9 @@ internal class ExpoGlassProviderCoreView(
             consumerBounds.isNotEmpty() &&
             SharedGlassPassWiring.drawOnce(this, canvas)
         ) {
-            return
+            // Hypothesis test: falling through instead of returning tells whether the
+            // early return is what costs the tab bar. Revert to `return` afterwards.
+            if (!PASS_FALLTHROUGH) return
         }
         if (!recorder.hasConsumers) {
             if (tracing) LiquidGlassTrace.counter("${traceProviderId()}.drawPath", 0L)

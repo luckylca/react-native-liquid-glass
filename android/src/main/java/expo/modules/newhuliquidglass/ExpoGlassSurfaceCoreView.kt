@@ -10,6 +10,7 @@ import com.newhu.liquidglass.core.GlassOpticsModel
 import com.newhu.liquidglass.telemetry.LiquidGlassTrace
 import expo.modules.kotlin.AppContext
 import expo.modules.kotlin.views.ExpoView
+import com.newhu.liquidglass.core.SharedGlassPass
 
 internal class ExpoGlassSurfaceCoreView(
     context: Context,
@@ -109,7 +110,10 @@ internal class ExpoGlassSurfaceCoreView(
             (glass.highlightWidthDp + 4f) * resources.displayMetrics.density
         }
         // A pass that has painted owns those pixels for the rest of the frame.
-        if (sharedPassHandled || PassSurfaceSuppression.isSuppressed(this)) return
+        if (sharedPassHandled || PassSurfaceSuppression.isSuppressed(this)) {
+            if (SharedGlassPassProbeLog.tick(providerId, if (sharedPassHandled) "handled" else "suppressed")) return
+            return
+        }
         // Nothing has painted this surface's pixels yet. Ask the provider to run its pass
         // and keep out of the way: without this the pass draws once, the surface then
         // invalidates and redraws, and its own glass wins every frame after that.

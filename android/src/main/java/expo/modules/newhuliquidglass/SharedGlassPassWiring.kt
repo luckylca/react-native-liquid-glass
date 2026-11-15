@@ -1,6 +1,7 @@
 package expo.modules.newhuliquidglass
 
 import android.graphics.Canvas
+import android.graphics.RectF
 import com.newhu.liquidglass.core.SharedGlassPass
 
 /**
@@ -34,7 +35,20 @@ internal object SharedGlassPassWiring {
         if (SharedGlassPass.draw(canvas, view.width, view.height, view.recordedSceneNode(), entries)) {
             // Only the views this pass actually painted. A global flag hid the tab bar
             // while the search bar was composited.
-            PassSurfaceSuppression.arm(view.passConsumerViews())
+            // Only the surfaces the node actually covers. A provider whose pass covers a
+            // small shape must not silence a whole bar - the tab bar vanished that way.
+            val painted = view.passConsumerViews().filter { candidate ->
+                if (candidate.width <= 0 || candidate.height <= 0) return@filter false
+                val location = IntArray(2)
+                candidate.getLocationInWindow(location)
+                val rect = SharedGlassPass.lastPassRect
+                val left = location[0].toFloat()
+                val top = location[1].toFloat()
+                left >= rect.left - 1f && top >= rect.top - 1f &&
+                    left + candidate.width <= rect.right + 1f &&
+                    top + candidate.height <= rect.bottom + 1f
+            }
+            PassSurfaceSuppression.arm(painted)
             view.logSharedPassSkip("drawn=" + entries.size)
             return true
         }

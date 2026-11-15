@@ -75,6 +75,9 @@ object SharedGlassPass {
         }
     }
 
+    /** Rect last painted by a pass, in provider coordinates. Empty when nothing was drawn. */
+    val lastPassRect: android.graphics.RectF = android.graphics.RectF()
+
     @Volatile
     var ENABLED: Boolean = false
 
@@ -261,6 +264,7 @@ object SharedGlassPass {
         } finally {
             node.endRecording()
         }
+        lastPassRect.set(leftPx.toFloat(), topPx.toFloat(), (leftPx + passWidth).toFloat(), (topPx + passHeight).toFloat())
         canvas.drawRenderNode(node)
         if (PROBE && probeLogTick++ % 120 == 0) {
             android.util.Log.i(
