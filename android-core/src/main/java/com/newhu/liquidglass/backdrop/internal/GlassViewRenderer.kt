@@ -108,6 +108,8 @@ internal class GlassFrame(
  * `GlassPainter` tier behavior with [RenderNode]/[RenderEffect] primitives and
  * the shared AGSL program from `liquidglass-core`.
  */
+private var PRESS_LOG_TICK = 0
+
 internal class GlassViewRenderer {
 
     private var glassNode: RenderNode? = null
@@ -345,6 +347,14 @@ internal class GlassViewRenderer {
 
     @RequiresApi(33)
     private fun buildShaderEffect(frame: GlassFrame, insets: GlassOpticalInsets): RenderEffect {
+        if (PRESS_LOG_TICK++ % 60 == 0) {
+            android.util.Log.i(
+                "LiquidGlassPress",
+                "model=" + frame.opticsModel + " progress=" + frame.interactionProgress +
+                    " body=" + frame.bodyRefractionAmountPx + " refr=" + frame.refractionAmountPx +
+                    " profile=" + frame.referenceInteractionProfile,
+            )
+        }
         if (frame.opticsModel == GlassOpticsModel.SDF_SCALE_LENS) {
             return buildSdfScaleLensEffect(frame, insets)
         }
@@ -377,6 +387,13 @@ internal class GlassViewRenderer {
             setFloatUniform(GlassUniforms.REFRACTION_AMOUNT, frame.refractionAmountPx)
             setFloatUniform(GlassUniforms.BODY_REFRACTION_AMOUNT, frame.bodyRefractionAmountPx)
             setFloatUniform(GlassUniforms.INTERACTION_PROGRESS, frame.interactionProgress)
+            if (PRESS_LOG_TICK++ % 60 == 0) {
+                android.util.Log.i(
+                    "LiquidGlassPress",
+                    "progress=" + frame.interactionProgress + " optics=" + frame.opticsModel +
+                        " body=" + frame.bodyRefractionAmountPx + " refr=" + frame.refractionAmountPx,
+                )
+            }
             setFloatUniform(GlassUniforms.CHROMATIC_ABERRATION, frame.chromaticAberration)
             setFloatUniform(
                 GlassUniforms.TINT,
@@ -466,6 +483,10 @@ internal class GlassViewRenderer {
             setFloatUniform(ReferenceParityGlassShader.TOGGLE_INSET, 2f * frame.densityScale)
             setFloatUniform(ReferenceParityGlassShader.TOGGLE_BLUR_RADIUS, frame.blurRadiusPx)
             setFloatUniform(ReferenceParityGlassShader.TOGGLE_PRESS_PROGRESS, frame.interactionProgress)
+            // The press uniform lived only in the height-field branch; the reference
+            // optics declared it but nobody set it, so it read 0 forever and a press
+            // changed nothing until the toggle branch kicked in.
+            setFloatUniform(ReferenceParityGlassShader.INTERACTION_PROGRESS, frame.interactionProgress)
             setFloatUniform(ReferenceParityGlassShader.TOGGLE_USE_SOLID, if (frame.referenceToggleUseSolidBackdropColor) 1f else 0f)
             setFloatUniform(
                 ReferenceParityGlassShader.TOGGLE_SOLID_COLOR,

@@ -193,7 +193,11 @@ public class GlassViewController(private val host: View) {
             }
             // Fabric can deliver progress before interactionProfile. Retain
             // its value so a later profile switch sees the correct state.
-            field = next
+            // The optics read this value directly (both body shaders scale their
+            // displacement with it), so a change has to repaint even without a
+            // profile: without the dirty mark a one-shot progress set produced
+            // byte-identical frames at 0.25 and 0.5.
+            invalidating(field, next, GlassDirtyKind.OPTICS_DIRTY) { field = it }
             val previous = externalButtonProgress
             if (previous == next) return
             externalButtonProgress = next

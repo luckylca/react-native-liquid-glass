@@ -40,6 +40,13 @@ internal object ReferenceParityGlassShader {
     const val TOGGLE_INSET = "toggleInset"
     const val TOGGLE_BLUR_RADIUS = "toggleBlurRadius"
     const val TOGGLE_PRESS_PROGRESS = "togglePressProgress"
+
+    /**
+     * Continuous press amount, 0 at rest and 1 fully pressed. The renderer already
+     * publishes it; the reference optics ignored it, so a press changed nothing until
+     * the progress crossed into the toggle branch.
+     */
+    const val INTERACTION_PROGRESS = "interactionProgress"
     const val TOGGLE_USE_SOLID = "toggleUseSolid"
     const val TOGGLE_SOLID_COLOR = "toggleSolidColor"
     val G2_POINTS = (0..9).map { "g2Point$it" }
@@ -72,6 +79,7 @@ uniform float2 $TOGGLE_TRACK_SIZE;
 uniform float $TOGGLE_INSET;
 uniform float $TOGGLE_BLUR_RADIUS;
 uniform float $TOGGLE_PRESS_PROGRESS;
+uniform float $INTERACTION_PROGRESS;
 uniform float $TOGGLE_USE_SOLID;
 uniform float4 $TOGGLE_SOLID_COLOR;
 ${G2_POINTS.mapIndexed { index, name -> "uniform float2 $name;" }.joinToString("\n")}
@@ -290,8 +298,15 @@ half4 main(float2 fragCoord) {
     float2 shapeCenter = $ORIGIN + halfSize;
     float2 sampleCenter = $ORIGIN + halfSize + $LAYER_TRANSLATION;
     float2 contentScale = $CONTENT_SCALE;
+    // Press: the lens is squashed towards its own surface and deepens a little. The
+    // scale is applied to the SDF input so the shape, the edge distance and the
+    // refraction band all move together - scaling the sampled coordinates instead
+    // would stretch the backdrop without moving the silhouette.
+    float press = clamp($INTERACTION_PROGRESS, 0.0, 1.0);
+    float2 pressedHalf = halfSize * float2(1.0 + 0.018 * press, 1.0 - 0.032 * press);
+    float2 pressLocal = local * (halfSize / max(pressedHalf, float2(1e-4)));
     float2 normal;
-    float sd = g2Sdf(local, halfSize, $RADIUS, normal);
+    float sd = g2Sdf(pressLocal, halfSize, $RADIUS, normal);
     float coverage = 1.0 - smoothstep(-0.5, 0.5, sd);
     if (coverage <= 0.001) return half4(0.0);
 
@@ -299,7 +314,8 @@ half4 main(float2 fragCoord) {
     float depth = max(-sd, 0.0);
     float displacement = 0.0;
     if ($REFRACTION_HEIGHT > 0.5 && depth < $REFRACTION_HEIGHT) {
-        displacement = circleMap(1.0 - depth / $REFRACTION_HEIGHT) * $REFRACTION_AMOUNT;
+        displacement = circleMap(1.0 - depth / $REFRACTION_HEIGHT) * $REFRACTION_AMOUNT *
+            (1.0 + 0.30 * press);
     }
     // The reference uses its rounded-rectangle analytic gradient for optical
     // direction even when the G2 path supplies the edge distance and mask.
