@@ -563,6 +563,9 @@ internal class ExpoGlassProviderCoreView(
             LiquidGlassTrace.counter("$prefix.drawBackdropDirty", if (backdropDirty) 1L else 0L)
         }
         LiquidGlassPerfTelemetry.routeDraw()
+        // Clear the previous frame's suppression first: if this frame does not run a
+        // pass, the surfaces must draw normally.
+        setPassConsumersHidden(false)
         // Try the shared pass before anything that depends on the recorder's own
         // consumer bookkeeping. A surface can be known to this provider (it is in
         // consumerBounds) while the recorder has not adopted it yet, and the pass only

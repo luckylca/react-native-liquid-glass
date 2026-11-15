@@ -26,17 +26,19 @@ internal object SharedGlassPassWiring {
         // hidden flags before the pass drew let the per-surface glass cover the pass
         // node: a flat-colour probe then showed green only *outside* the shapes, with
         // ordinary glass inside them, which is how this was caught.
+        // The surfaces that a pass covers are drawn *after* this call within the same
+        // frame, by the parent traversal, so the flag cannot be cleared here. It is
+        // cleared at the start of the next dispatchDraw instead: clear, decide, set.
         view.setPassConsumersHidden(true)
-        try {
-            view.dispatchPassThroughScreenTree(canvas)
-            if (SharedGlassPass.draw(canvas, view.width, view.height, view.recordedSceneNode(), entries)) {
-                view.logSharedPassSkip("drawn=" + entries.size)
-                return true
-            }
-            view.logSharedPassSkip("draw-false")
-            return false
-        } finally {
-            view.setPassConsumersHidden(false)
+        view.dispatchPassThroughScreenTree(canvas)
+        SharedGlassPass.SUPPRESS_SURFACES = true
+        SharedGlassPass.armFrameRelease()
+        if (SharedGlassPass.draw(canvas, view.width, view.height, view.recordedSceneNode(), entries)) {
+            view.logSharedPassSkip("drawn=" + entries.size)
+            return true
         }
+        view.setPassConsumersHidden(false)
+        view.logSharedPassSkip("draw-false")
+        return false
     }
 }

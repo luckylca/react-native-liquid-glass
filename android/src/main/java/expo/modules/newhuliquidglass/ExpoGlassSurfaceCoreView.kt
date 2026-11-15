@@ -108,7 +108,8 @@ internal class ExpoGlassSurfaceCoreView(
         } else {
             (glass.highlightWidthDp + 4f) * resources.displayMetrics.density
         }
-        if (sharedPassHandled) return
+        // A pass that has painted owns those pixels for the rest of the frame.
+        if (sharedPassHandled || com.newhu.liquidglass.core.SharedGlassPass.SUPPRESS_SURFACES) return
         if (width <= 0 || height <= 0 ||
             canvas.quickReject(
                 -overhangPx, -overhangPx,

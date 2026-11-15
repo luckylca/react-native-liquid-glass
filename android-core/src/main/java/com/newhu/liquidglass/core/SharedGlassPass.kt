@@ -49,6 +49,32 @@ object SharedGlassPass {
      * so the node paints a rectangular band over the page. Parity inside the shapes is
      * good (MAE 0.41, SSIM 0.997 for a plain capsule) but the band has to go first.
      */
+    /**
+     * Frame-scoped: once a pass has painted it owns those pixels for the rest of the frame.
+     * Hiding surfaces through provider bookkeeping did not reach the views - a probe with
+     * every surface forced off turned the whole node green, which is how that was found -
+     * so the suppression is frame-wide and released after the traversal.
+     */
+    @Volatile
+    var SUPPRESS_SURFACES: Boolean = false
+
+    private val choreographer: android.view.Choreographer by lazy { android.view.Choreographer.getInstance() }
+    private var frameReleasePending = false
+
+    /**
+     * Suppression outlives the provider that armed it: surfaces covered by a pass are drawn
+     * by the parent traversal afterwards, so it is released at the start of the next frame
+     * instead. A frame that runs no pass leaves the flag clear and surfaces draw normally.
+     */
+    fun armFrameRelease() {
+        if (frameReleasePending) return
+        frameReleasePending = true
+        choreographer.postFrameCallback {
+            SUPPRESS_SURFACES = false
+            frameReleasePending = false
+        }
+    }
+
     @Volatile
     var ENABLED: Boolean = false
 
