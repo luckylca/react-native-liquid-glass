@@ -11,12 +11,10 @@ package com.newhu.liquidglass.core.shader
  * maths the per-surface renderer draws - not an approximation of it.
  */
 internal object ReferenceParityMultiShapeShader {
-    const val MAX_SHAPES = 16
+    const val MAX_SHAPES = 4
 
     const val COUNT = "uShapeCount"
-    const val RECTS = "uShapeRect"
     const val PASS_ORIGIN = "uPassOrigin"
-    const val PARAMETERS = "shapeParams"
 
     private val DECLARATION = Regex("""uniform\s+(shader|float2|float|float4)\s+(\w+);""")
 
@@ -30,11 +28,22 @@ internal object ReferenceParityMultiShapeShader {
 
     val uniformNames: List<String> by lazy { uniforms.map { it.second } }
 
-    /** Pixels per shape in the parameter texture: one uniform per pixel. */
     val SLOTS: Int by lazy { uniforms.size }
+
+    fun rectName(slot: Int) = "uShapeRect" + slot
+
+    fun slotName(name: String, slot: Int) = name + "_" + slot
 
     val SOURCE: String by lazy { build() }
 
+    /**
+     * AGSL only allows constant indices into uniform arrays, so the shapes are
+     * unrolled instead of looped: each slot gets its own scalar uniforms and its
+     * own copy of the optics body. Constant indices throughout means no parameter
+     * texture and no precision loss - the numbers are exactly what the per-surface
+     * renderer sets. Four slots per pass keeps the generated source tractable;
+     * more surfaces simply take more passes.
+     */
     private fun build(): String {
         val source = ReferenceParityGlassShader.SOURCE
         val mainMarker = source.lastIndexOf("half4 main(float2")
@@ -43,48 +52,59 @@ internal object ReferenceParityMultiShapeShader {
         val afterMain = source.substring(mainMarker)
         val body = afterMain.substring(afterMain.indexOf('{') + 1, afterMain.lastIndexOf('}'))
 
+        // Helper functions read this slot's uniforms directly, so every slot gets its
+        // own copy of them with suffixed names. Only the scene binding is shared.
+        val helpers = Regex("""\b(?:float|float2|float3|float4|half|half4)\s+(\w+)\s*\(""")
+            .findAll(head)
+            .map { it.groupValues[1] }
+            .filter { name -> uniforms.none { it.second == name } }
+            .toList()
+
+        fun rename(text: String, slot: Int): String {
+            var out = text
+            for ((_, name) in uniforms) {
+                out = out.replace(Regex("""\b$name\b"""), slotName(name, slot))
+            }
+            for (name in helpers) {
+                out = out.replace(Regex("""\b$name\b"""), slotName(name, slot))
+            }
+            return out
+        }
+
         return buildString {
             append("uniform shader ").append(ReferenceParityGlassShader.CONTENT).append(";\n")
-            append("uniform shader ").append(PARAMETERS).append(";\n")
             append("uniform float2 ").append(PASS_ORIGIN).append(";\n")
             append("uniform int ").append(COUNT).append(";\n")
-            append("uniform float4 ").append(RECTS).append('[').append(MAX_SHAPES).append("];\n\n")
-            // Every per-surface uniform becomes a plain global. AGSL will not index
-            // uniform arrays dynamically, but it does allow dynamic sampling of a
-            // shader uniform, so the values arrive from a parameter texture and are
-            // written into these globals once per shape.
-            for ((type, name) in uniforms) {
-                append("$type ").append(name).append(if (type == "float") " = 0.0;\n" else if (type == "float2") " = float2(0.0);\n" else " = float4(0.0);\n")
+            for (slot in 0 until MAX_SHAPES) {
+                append("uniform float4 ").append(rectName(slot)).append(";\n")
+                for ((type, name) in uniforms) {
+                    append("uniform ").append(type).append(' ').append(slotName(name, slot)).append(";\n")
+                }
             }
             append('\n')
-            append(head)
-            append("\nhalf4 shapeSample(float2 fragCoord, int shapeIndex) {\n")
-            for ((index, uniform) in uniforms.withIndex()) {
-                val (type, name) = uniform
-                append("    half4 slot").append(index).append(" = ").append(PARAMETERS)
-                    .append(".eval(float2(float(shapeIndex) * ").append(SLOTS).append(".0 + ")
-                    .append(index).append(".0 + 0.5, 0.5));\n")
-                val value = when (type) {
-                    "float" -> "float(slot" + index + ".r)"
-                    "float2" -> "float2(slot" + index + ".rg)"
-                    else -> "float4(slot" + index + ")"
-                }
-                append("    ").append(name).append(" = ").append(value).append(";\n")
+            for (slot in 0 until MAX_SHAPES) {
+                append(rename(head, slot))
+                append("\nhalf4 shapeSample").append(slot).append("(float2 fragCoord) {\n")
+                append(rename(body, slot))
+                append("\n}\n")
             }
-            append(body)
-            append("\n}\n\n")
-            append("half4 main(float2 fragCoord) {\n")
+            append("\nhalf4 main(float2 fragCoord) {\n")
             append("    half4 result = ").append(ReferenceParityGlassShader.CONTENT).append(".eval(fragCoord);\n")
             append("    float2 world = fragCoord + ").append(PASS_ORIGIN).append(";\n")
-            append("    for (int i = 0; i < ").append(MAX_SHAPES).append("; i++) {\n")
-            append("        if (i >= ").append(COUNT).append(") break;\n")
-            append("        float4 rect = ").append(RECTS).append("[i];\n")
-            append("        if (world.x < rect.x || world.y < rect.y || world.x > rect.z || world.y > rect.w) continue;\n")
-            append("        half4 layer = shapeSample(world, i);\n")
-            append("        result = layer + result * (1.0 - layer.a);\n")
-            append("    }\n")
+            for (slot in 0 until MAX_SHAPES) {
+                append("    if (").append(COUNT).append(" > ").append(slot).append(") {\n")
+                append("        float4 rect").append(slot).append(" = ").append(rectName(slot)).append(";\n")
+                append("        if (world.x >= rect").append(slot).append(".x && world.y >= rect")
+                    .append(slot).append(".y && world.x <= rect").append(slot).append(".z && world.y <= rect")
+                    .append(slot).append(".w) {\n")
+                append("            half4 layer").append(slot).append(" = shapeSample").append(slot).append("(fragCoord);\n")
+                append("            result = layer").append(slot).append(" + result * (1.0 - layer").append(slot).append(".a);\n")
+                append("        }\n")
+                append("    }\n")
+            }
             append("    return result;\n")
             append("}\n")
         }
     }
+
 }

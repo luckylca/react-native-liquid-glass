@@ -58,35 +58,31 @@ internal class ExpoGlassSurfaceCoreView(
     var sharedPassHandled = false
 
 
-    fun sharedPassShape(): com.newhu.liquidglass.core.SharedGlassShape? {
+    private val sharedPassValuesBuffer = FloatArray(
+        com.newhu.liquidglass.core.SharedGlassPass.VALUE_COUNT,
+    )
+    private val sharedPassBounds = android.graphics.RectF()
+
+    /**
+     * Geometry plus the reference parameters for the shared multi-shape pass. The
+     * values are the same numbers this surface would set as its own uniforms, so a
+     * shared pass draws what the per-surface renderer would have drawn.
+     */
+    fun sharedPassEntry(): com.newhu.liquidglass.core.SharedGlassEntry? {
         if (!com.newhu.liquidglass.core.SharedGlassPass.ENABLED) return null
         if (width <= 0 || height <= 0) return null
-        val density = resources.displayMetrics.density
-        val radiusPx = glass.cornerRadiusDp * density
-        // Only plain rounded rectangles: capsules, circles and the G2 corner
-        // family keep the exact per-surface renderer.
-        // A capsule is just a rounded rectangle whose radius reaches half the
-        // short side, so the shared shader covers it; the shader clamps radius
-        // itself. Nothing shape-specific is excluded here.
+        if (!glass.sharedPassValues(sharedPassValuesBuffer)) return null
         val location = IntArray(2)
         getLocationInWindow(location)
-        val surface = glass.glassSurfaceColor
-        return com.newhu.liquidglass.core.SharedGlassShape(
-            left = location[0].toFloat(),
-            top = location[1].toFloat(),
-            right = location[0].toFloat() + width,
-            bottom = location[1].toFloat() + height,
-            radiusPx = radiusPx,
-            refractionHeightPx = glass.refractionHeightDp * density,
-            refractionAmountPx = glass.refractionAmountDp * density,
-            dispersion = glass.chromaticAberration,
-            surfaceRed = android.graphics.Color.red(surface) / 255f,
-            surfaceGreen = android.graphics.Color.green(surface) / 255f,
-            surfaceBlue = android.graphics.Color.blue(surface) / 255f,
-            tintAlpha = (android.graphics.Color.alpha(surface) / 255f) * glass.tintAlpha,
-            highlightAlpha = glass.highlightAlpha,
-            highlightWidthPx = glass.highlightWidthDp * density,
-            saturation = glass.saturation,
+        sharedPassBounds.set(
+            location[0].toFloat(),
+            location[1].toFloat(),
+            (location[0] + width).toFloat(),
+            (location[1] + height).toFloat(),
+        )
+        return com.newhu.liquidglass.core.SharedGlassEntry(
+            bounds = android.graphics.RectF(sharedPassBounds),
+            values = sharedPassValuesBuffer.copyOf(),
         )
     }
 

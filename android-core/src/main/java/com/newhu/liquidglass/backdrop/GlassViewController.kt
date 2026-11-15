@@ -539,6 +539,14 @@ public class GlassViewController(private val host: View) {
     }
 
     /** Draws the glass into [canvas]; call before the host's children draw. */
+    /** Packs this surface's reference parameters for the shared multi-shape pass. */
+    fun sharedPassValues(out: FloatArray): Boolean {
+        val frame = renderer.lastFrame ?: return false
+        val insets = renderer.lastInsets ?: return false
+        com.newhu.liquidglass.core.shader.ReferenceGlassUniforms.fill(frame, insets, out)
+        return true
+    }
+
     internal fun sharedPassFrame(): Pair<GlassFrame, com.newhu.liquidglass.core.GlassOpticalInsets>? {
         val frame = renderer.lastFrame ?: return null
         val insets = renderer.lastInsets ?: return null

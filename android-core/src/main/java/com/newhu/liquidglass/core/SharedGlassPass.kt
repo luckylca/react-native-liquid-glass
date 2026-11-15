@@ -1,19 +1,15 @@
 package com.newhu.liquidglass.core
 
-import android.graphics.Bitmap
-import android.graphics.BitmapShader
 import android.graphics.Canvas
 import android.graphics.RectF
 import android.graphics.RenderEffect
 import android.graphics.RenderNode
 import android.graphics.RuntimeShader
-import android.graphics.Shader
+import com.newhu.liquidglass.core.shader.ReferenceGlassUniforms
+import com.newhu.liquidglass.core.shader.ReferenceParityMultiShapeShader
 import kotlin.math.min
 
-/**
- * One surface for the shared pass: where it is, and the reference parameters that
- * describe how it refracts.
- */
+/** One surface for the shared pass: where it is, and how it refracts. */
 class SharedGlassEntry(
     val bounds: RectF,
     val values: FloatArray,
@@ -26,53 +22,53 @@ interface SharedPassGlassSurface {
 }
 
 /**
- * Draws every eligible glass surface with one pass over one recorded scene.
+ * Draws several glass surfaces with one pass over one recorded scene.
  *
- * Cost model that forced this: each surface replayed the provider display list
- * through its own effect, so glass cost scaled with page size times surface count -
- * Home carries dozens of surfaces. Here the scene is drawn once into the pass node
- * and the reference optics run per pixel for every shape.
+ * The cost model that forced this: each surface replayed the provider display list
+ * through its own effect, so glass cost scaled with page size times surface count,
+ * and Home carries dozens of surfaces. Here the scene is recorded once and the
+ * reference optics run over every shape in that single record.
  *
  * The optics are not reimplemented. The shader is generated from the per-surface
- * reference shader (see ReferenceParityMultiShapeShader), and per-shape parameters
- * arrive through a texture because AGSL forbids dynamic indexing of uniform arrays.
+ * reference shader with the shapes unrolled, because AGSL only permits constant
+ * indices into uniform arrays - so each shape slot has its own uniforms and its own
+ * copy of the optics body, and the numbers are exactly what the per-surface
+ * renderer would have set.
  */
 object SharedGlassPass {
     /**
-     * On only where it has been verified against the per-surface renderer. It is
-     * not yet: the first render of the reference optics through this pass has not
-     * been compared pixel for pixel.
+     * Off: the shader links and draws the reference optics per shape, but the pass
+     * node still shows a rectangular tone shift outside the shapes, and the order in
+     * which entries composite is whatever the consumer map yields, so overlapping
+     * surfaces (tab shell under the selection lens) can invert. Both are fixable;
+     * neither is fixed.
      */
     const val ENABLED = false
 
     /**
-     * A single shape is not worth it: the pass covers the union of the shapes and
-     * its fill cost only pays off once it replaces at least two replays. Measured
-     * on 23117RK66C, threshold 1 gave p50 16.27ms against 15.70ms at threshold 2.
+     * One shape is not worth a pass: the pass covers the union of its shapes and
+     * only pays off once it replaces at least two replays. Measured on 23117RK66C,
+     * threshold 1 gave p50 16.27ms against 15.70ms at threshold 2.
      */
     const val MIN_SHAPES = 2
 
-    private val SLOTS = com.newhu.liquidglass.core.shader.ReferenceGlassUniforms.SLOTS
-    private val MAX_SHAPES = com.newhu.liquidglass.core.shader.ReferenceParityMultiShapeShader.MAX_SHAPES
+    private val SLOTS = ReferenceGlassUniforms.SLOTS
+
+    /** Floats per surface in [SharedGlassEntry.values]. */
+    val VALUE_COUNT: Int get() = SLOTS * 4
+    private val MAX_SHAPES = ReferenceParityMultiShapeShader.MAX_SHAPES
 
     private var passNode: RenderNode? = null
     private var shader: RuntimeShader? = null
-    private var parameterBitmap: Bitmap? = null
-    private var parameterShader: BitmapShader? = null
-    private var parameterPixels = IntArray(SLOTS * MAX_SHAPES)
+    private val rect = FloatArray(4)
     private var validated = false
 
     fun validateMultiShapeShader() {
         if (validated) return
         validated = true
         try {
-            val source = com.newhu.liquidglass.core.shader.ReferenceParityMultiShapeShader.SOURCE
+            val source = ReferenceParityMultiShapeShader.SOURCE
             val runtime = RuntimeShader(source)
-            val bitmap = Bitmap.createBitmap(SLOTS * MAX_SHAPES, 1, Bitmap.Config.RGBA_F16)
-            runtime.setInputShader(
-                com.newhu.liquidglass.core.shader.ReferenceParityMultiShapeShader.PARAMETERS,
-                BitmapShader(bitmap, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP),
-            )
             RenderEffect.createRuntimeShaderEffect(runtime, "content")
             android.util.Log.i(
                 "LiquidGlassShared",
@@ -107,52 +103,49 @@ object SharedGlassPass {
         val passWidth = (maxRight + pad - left).coerceAtMost(width - left).toInt().coerceAtLeast(1)
         val passHeight = (maxBottom + pad - top).coerceAtMost(height - top).toInt().coerceAtLeast(1)
 
-        val pixels = SLOTS * MAX_SHAPES
-        val bitmap = parameterBitmap?.takeIf { it.width == pixels }
-            ?: Bitmap.createBitmap(pixels, 1, Bitmap.Config.RGBA_F16).also { parameterBitmap = it }
-        for (index in 0 until use) {
-            val values = entries[index].values
-            for (slot in 0 until SLOTS) {
-                val source = slot * 4
-                parameterPixels[index * SLOTS + slot] = android.graphics.Color.argb(
-                    channel(values, source + 3),
-                    channel(values, source),
-                    channel(values, source + 1),
-                    channel(values, source + 2),
-                )
+        val runtime = shader ?: RuntimeShader(ReferenceParityMultiShapeShader.SOURCE).also { shader = it }
+        runtime.setFloatUniform(ReferenceParityMultiShapeShader.PASS_ORIGIN, left, top)
+        runtime.setIntUniform(ReferenceParityMultiShapeShader.COUNT, use)
+        for (slot in 0 until use) {
+            val entry = entries[slot]
+            rect[0] = entry.bounds.left
+            rect[1] = entry.bounds.top
+            rect[2] = entry.bounds.right
+            rect[3] = entry.bounds.bottom
+            runtime.setFloatUniform(ReferenceParityMultiShapeShader.rectName(slot), rect)
+            var offset = 0
+            for ((type, name) in ReferenceGlassUniforms.ORDER) {
+                val uniform = ReferenceParityMultiShapeShader.slotName(name, slot)
+                if (name == "glassOrigin") {
+                    // The reference shader measures from its own layer origin. Here the
+                    // layer is the pass node, so the origin is the shape's corner in
+                    // node space - not the consumer's optical inset.
+                    runtime.setFloatUniform(
+                        uniform,
+                        entry.bounds.left - left,
+                        entry.bounds.top - top,
+                    )
+                    offset += 4
+                    continue
+                }
+                when (type) {
+                    "float" -> runtime.setFloatUniform(uniform, entry.values.getOrElse(offset) { 0f })
+                    "float2" -> runtime.setFloatUniform(
+                        uniform,
+                        entry.values.getOrElse(offset) { 0f },
+                        entry.values.getOrElse(offset + 1) { 0f },
+                    )
+                    else -> runtime.setFloatUniform(
+                        uniform,
+                        entry.values.getOrElse(offset) { 0f },
+                        entry.values.getOrElse(offset + 1) { 0f },
+                        entry.values.getOrElse(offset + 2) { 0f },
+                        entry.values.getOrElse(offset + 3) { 0f },
+                    )
+                }
+                offset += 4
             }
         }
-        bitmap.setPixels(parameterPixels, 0, pixels, 0, 0, pixels, 1)
-        val parameterSampler = parameterShader
-            ?: BitmapShader(bitmap, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).also { parameterShader = it }
-
-        val runtime = shader ?: RuntimeShader(
-            com.newhu.liquidglass.core.shader.ReferenceParityMultiShapeShader.SOURCE,
-        ).also { shader = it }
-        runtime.setInputShader(
-            com.newhu.liquidglass.core.shader.ReferenceParityMultiShapeShader.PARAMETERS,
-            parameterSampler,
-        )
-        runtime.setFloatUniform(
-            com.newhu.liquidglass.core.shader.ReferenceParityMultiShapeShader.PASS_ORIGIN,
-            left,
-            top,
-        )
-        runtime.setIntUniform(
-            com.newhu.liquidglass.core.shader.ReferenceParityMultiShapeShader.COUNT,
-            use,
-        )
-        for (index in 0 until use) {
-            val bounds = entries[index].bounds
-            rects[index * 4] = bounds.left
-            rects[index * 4 + 1] = bounds.top
-            rects[index * 4 + 2] = bounds.right
-            rects[index * 4 + 3] = bounds.bottom
-        }
-        runtime.setFloatUniform(
-            com.newhu.liquidglass.core.shader.ReferenceParityMultiShapeShader.RECTS,
-            rects,
-        )
 
         val node = passNode ?: RenderNode("LiquidGlassSharedPass").also { passNode = it }
         node.setPosition(left.toInt(), top.toInt(), passWidth, passHeight)
@@ -167,9 +160,4 @@ object SharedGlassPass {
         canvas.drawRenderNode(node)
         return true
     }
-
-    private val rects = FloatArray(MAX_SHAPES * 4)
-
-    private fun channel(values: FloatArray, index: Int): Int =
-        (values.getOrElse(index) { 0f }.coerceIn(0f, 1f) * 255f + 0.5f).toInt()
 }

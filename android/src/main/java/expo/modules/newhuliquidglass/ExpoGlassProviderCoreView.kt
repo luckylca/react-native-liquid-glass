@@ -552,8 +552,8 @@ internal class ExpoGlassProviderCoreView(
             // Keep the normal RN ScrollView draw path on screen. The Glass
             // consumer samples the separately retained one-shot RenderNode.
             LiquidGlassPerfTelemetry.routeTreeTraversal()
-            val sharedShapes = consumerBounds.entries.mapNotNull { (view, _) ->
-                (view as? ExpoGlassSurfaceCoreView)?.sharedPassShape()
+            val sharedShapes = consumerBounds.keys.mapNotNull { view ->
+                (view as? ExpoGlassSurfaceCoreView)?.sharedPassEntry()
             }
             val sharedDrawn = com.newhu.liquidglass.core.SharedGlassPass.draw(
                 canvas,
@@ -586,8 +586,8 @@ internal class ExpoGlassProviderCoreView(
             backdropDirty = false
             if (captureMode == "oneShot") oneShotCaptured = true
         }
-        val sharedShapes = consumerBounds.entries.mapNotNull { (view, _) ->
-            (view as? ExpoGlassSurfaceCoreView)?.sharedPassShape()
+        val sharedShapes = consumerBounds.keys.mapNotNull { view ->
+            (view as? ExpoGlassSurfaceCoreView)?.sharedPassEntry()
         }
         val useSharedPass = com.newhu.liquidglass.core.SharedGlassPass.ENABLED && sharedShapes.size >= com.newhu.liquidglass.core.SharedGlassPass.MIN_SHAPES
         if (com.newhu.liquidglass.core.SharedGlassPass.ENABLED) {
