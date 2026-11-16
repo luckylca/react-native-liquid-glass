@@ -1,0 +1,228 @@
+import React, { useState } from 'react';
+import { ImageBackground, ScrollView, View } from 'react-native';
+import {
+    BottomSheet,
+    Button,
+    Card,
+    Checkbox,
+    Dialog,
+    Divider,
+    GlassButton,
+    GlassFab,
+    GlassSurface,
+    LiquidGlassProvider,
+    ListRow,
+    NavigationBar,
+    PageScaffold,
+    ProgressIndicator,
+    ReferenceSlider,
+    SearchBar,
+    SegmentedControl,
+    SettingsSection,
+    Slider,
+    Snackbar,
+    SurfaceGroup,
+    Switch,
+    Text,
+    TopAppBar,
+    useLiquidGlassTheme,
+} from '@newhu/react-native-liquid-glass';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
+
+/**
+ * Standalone Liquid Glass demo.
+ *
+ * Runs against this package alone: the controls, the theme and the optical
+ * surface all come from one install. No other UI library is present.
+ *
+ * `inlineBackdrop` renders the material against a fixed image so the demo shows
+ * real optics without mounting the route-scene recorder. A production app passes
+ * a `backdrop` to sample the live scene instead.
+ */
+export default function App() {
+    return (
+        <GestureHandlerRootView style={{ flex: 1 }}>
+            <LiquidGlassProvider mode="system" inlineBackdropByDefault>
+                <Demo />
+            </LiquidGlassProvider>
+        </GestureHandlerRootView>
+    );
+}
+
+const TABS = ['材质', '控件', '设置'];
+
+function Demo() {
+    const theme = useLiquidGlassTheme();
+    const [tab, setTab] = useState(0);
+    const [notify, setNotify] = useState(true);
+    const [level, setLevel] = useState(0.35);
+    const [query, setQuery] = useState('');
+    const [dialog, setDialog] = useState(false);
+    const [sheet, setSheet] = useState(false);
+    const [snack, setSnack] = useState('');
+
+    return (
+        <View style={{ flex: 1, backgroundColor: theme.colors.background }}>
+            {/* Fixed scene behind the surfaces: this is what the material samples. */}
+            <ImageBackground
+                source={{ uri: 'https://picsum.photos/1200/2400' }}
+                style={{ flex: 1 }}
+                resizeMode="cover"
+            >
+                <SafeAreaView style={{ flex: 1 }}>
+                    <TopAppBar
+                        title="Liquid Glass"
+                        back={() => {}}
+                        actions={
+                            <Text type="body2" color={theme.colors.onGlass} onPress={() => setDialog(true)}>
+                                关于
+                            </Text>
+                        }
+                    />
+                    <ScrollView
+                        contentContainerStyle={{ padding: theme.spacing.lg, gap: theme.spacing.md }}
+                        keyboardShouldPersistTaps="handled"
+                    >
+                        <SegmentedControl tabs={TABS} selected={tab} onSelect={setTab} />
+
+                        {tab === 0 ? (
+                            <>
+                                {/*
+                                 * One material profile per role. `variant` picks the
+                                 * optical parameters; `sampling` picks what it samples.
+                                 */}
+                                <GlassSurface variant="card" sampling="local" style={{ padding: theme.spacing.lg }}>
+                                    <View style={{ gap: theme.spacing.xs }}>
+                                        <Text type="headline1">折射、色散与高光</Text>
+                                        <Text type="body2" color={theme.colors.onGlassSecondary}>
+                                            variant=&quot;card&quot; 会取主题里该角色的材质数值，交给原生渲染器。
+                                        </Text>
+                                    </View>
+                                </GlassSurface>
+
+                                <GlassSurface variant="preferencePanel" sampling="local" style={{ padding: theme.spacing.lg }}>
+                                    <Text type="body1">variant=&quot;preferencePanel&quot;</Text>
+                                </GlassSurface>
+
+                                <GlassSurface variant="control" sampling="local" style={{ padding: theme.spacing.md }}>
+                                    <Text type="body2" color={theme.colors.onGlassSecondary}>
+                                        variant=&quot;control&quot; — 小尺寸控件用的材质
+                                    </Text>
+                                </GlassSurface>
+
+                                <View style={{ flexDirection: 'row', gap: theme.spacing.sm }}>
+                                    <GlassButton appearance="tinted" onPress={() => setSnack('材质按钮')} style={{ flex: 1 }}>
+                                        材质按钮
+                                    </GlassButton>
+                                    <GlassButton appearance="surface" onPress={() => setSheet(true)} style={{ flex: 1 }}>
+                                        打开面板
+                                    </GlassButton>
+                                </View>
+                            </>
+                        ) : null}
+
+                        {tab === 1 ? (
+                            <>
+                                <GlassSurface variant="search" sampling="local">
+                                    <SearchBar
+                                        value={query}
+                                        onChangeText={setQuery}
+                                        onSearch={(text) => setSnack(`搜索：${text || '（空）'}`)}
+                                        label="搜索"
+                                    />
+                                </GlassSurface>
+
+                                <GlassSurface variant="preferencePanel" sampling="local">
+                                    <SurfaceGroup>
+                                        <ListRow
+                                            title="开关"
+                                            trailing={<Switch value={notify} onValueChange={setNotify} />}
+                                        />
+                                        <ListRow
+                                            title="复选框"
+                                            trailing={<Checkbox value={notify} onValueChange={setNotify} />}
+                                        />
+                                        <ListRow
+                                            title="滑杆"
+                                            summary={`${Math.round(level * 100)}%`}
+                                            trailing={
+                                                <Slider
+                                                    value={level}
+                                                    onValueChange={setLevel}
+                                                    style={{ width: 140 }}
+                                                    accessibilityLabel="音量"
+                                                />
+                                            }
+                                        />
+                                    </SurfaceGroup>
+                                </GlassSurface>
+
+                                <GlassSurface variant="control" sampling="local" style={{ padding: theme.spacing.lg }}>
+                                    <View style={{ gap: theme.spacing.sm }}>
+                                        <Text type="footnote1" color={theme.colors.onGlassSecondary}>
+                                            参考滑杆：按比例取值，0..1
+                                        </Text>
+                                        <ReferenceSlider fraction={level} onValueChange={setLevel} accessibilityLabel="参考滑杆" />
+                                    </View>
+                                </GlassSurface>
+
+                                <ProgressIndicator progress={level} />
+                                <ProgressIndicator indeterminate />
+                            </>
+                        ) : null}
+
+                        {tab === 2 ? (
+                            <PageScaffold topBar={<TopAppBar title="设置" />}>
+                                <View style={{ gap: theme.spacing.md }}>
+                                    <SettingsSection title="外观">
+                                        <ListRow
+                                            title="通知"
+                                            trailing={<Switch value={notify} onValueChange={setNotify} />}
+                                        />
+                                        <ListRow title="材质" summary="由主题的 glass.materials 决定" />
+                                    </SettingsSection>
+                                    <Divider />
+                                    <Text type="body2" color={theme.colors.onGlassSecondary}>
+                                        同一套控件在 routeScene 采样下会折射下方正文；
+                                        这里的 inlineBackdrop 只用于在没有录屏器的环境展示材质。
+                                    </Text>
+                                </View>
+                            </PageScaffold>
+                        ) : null}
+                    </ScrollView>
+
+                    <NavigationBar items={TABS.map((label) => ({ label }))} selected={tab} onSelect={setTab} />
+                    <GlassFab accessibilityLabel="新建" primary onPress={() => setSnack('FAB')}>
+                        <Text type="headline1" color={theme.colors.onGlass}>+</Text>
+                    </GlassFab>
+                </SafeAreaView>
+            </ImageBackground>
+
+            <Dialog
+                visible={dialog}
+                title="@newhu/react-native-liquid-glass"
+                summary="Liquid Glass 控件、主题、动效与原生渲染引擎，同一个包独立发布。"
+                closeOnClickModal
+                onClose={() => setDialog(false)}
+            >
+                <Button type="primary" onPress={() => setDialog(false)}>
+                    知道了
+                </Button>
+            </Dialog>
+
+            <BottomSheet visible={sheet} title="面板" onClose={() => setSheet(false)}>
+                <Card>
+                    <Text type="body1">BottomSheet 同样建立在自己的材质上。</Text>
+                </Card>
+            </BottomSheet>
+
+            <Snackbar
+                visible={snack !== ''}
+                message={snack}
+                withDismissAction
+                onDismiss={() => setSnack('')}
+            />
+        </View>
+    );
+}
