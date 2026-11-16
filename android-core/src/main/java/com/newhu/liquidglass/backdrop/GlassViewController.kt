@@ -55,7 +55,7 @@ private const val DEFAULT_SCRIM_COLOR = 0x59FFFFFF.toInt() // white @ 35%
  */
 private val passSampleAuditDone = java.util.Collections.synchronizedSet(HashSet<Int>())
 private var passSampleAuditTick = 0
-private const val PASS_SAMPLE_AUDIT = false
+private const val PASS_SAMPLE_AUDIT = true
 
 public class GlassViewController(private val host: View) {
 
@@ -662,6 +662,15 @@ public class GlassViewController(private val host: View) {
         // CombinedBackdrop controls and explicit optical sample transforms can
         // read outside a consumer-sized crop. Use the shared provider recording
         // for those cases, with frame coordinates anchored to that node.
+        if (PASS_SAMPLE_AUDIT && sharedBlurredSource == null && passSampleAuditTick++ % 30 == 0) {
+            android.util.Log.i(
+                "GlassPassAudit",
+                "noblur host=${host.width}x${host.height} recording=${provider?.hasRecording} " +
+                    "scene=${provider?.contentRenderNode?.width}x${provider?.contentRenderNode?.height} " +
+                    "region=${provider?.renderNodeFor(host)?.width}x${provider?.renderNodeFor(host)?.height} " +
+                    "fullRef=" + (needsExtendedReferenceSource || sharedSourceSampling),
+            )
+        }
         val useFullReferenceSource = sharedBlurredSource == null && (needsExtendedReferenceSource || sharedSourceSampling)
         if (useFullReferenceSource) {
             val relative = relativeToProvider()

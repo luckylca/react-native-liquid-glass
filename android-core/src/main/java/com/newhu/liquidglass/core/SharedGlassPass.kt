@@ -79,7 +79,7 @@ object SharedGlassPass {
     val lastPassRect: android.graphics.RectF = android.graphics.RectF()
 
     @Volatile
-    var ENABLED: Boolean = false
+    var ENABLED: Boolean = true
 
     /**
      * Verification probe: paint the pass node with a flat colour instead of the optics.
