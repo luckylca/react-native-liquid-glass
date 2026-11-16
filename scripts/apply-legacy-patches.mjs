@@ -1,6 +1,18 @@
 #!/usr/bin/env node
 /**
- * Apply the NewHu patches to the upstream `liquid-glass-kit` package.
+ * Apply the Liquid Glass patches to the upstream `liquid-glass-kit` package.
+ *
+ * Usage (the consumer decides which tree to patch):
+ *
+ *   npx --no-install liquid-glass-patch            # cwd is the consumer root
+ *   npx --no-install liquid-glass-patch /path/app  # explicit consumer root
+ *   node node_modules/@newhu/react-native-liquid-glass/scripts/apply-legacy-patches.mjs .
+ *
+ * Both the consumer root and this package's own location are resolved
+ * independently: the patch files ship inside this package, while
+ * `node_modules/liquid-glass-kit` lives in whichever project installed it.
+ * Nothing here assumes the library sits under a particular host source tree,
+ * so an npm tarball install works the same as a local file: dependency.
  *
  * The patches are ordered: the first carries the NewHu base integration on top
  * of the published package, the next two build on it, so they only apply in
@@ -20,8 +32,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+const PACKAGE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const ROOT = path.resolve(process.argv[2] ?? process.cwd());
-const PATCH_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'patches');
+const PATCH_DIR = path.join(PACKAGE_ROOT, 'patches');
 const PACKAGE = path.join(ROOT, 'node_modules', 'liquid-glass-kit');
 const EXPECTED_VERSION = '1.0.0';
 
@@ -32,7 +45,12 @@ const PATCHES = [
 ];
 
 function git(args) {
-    return spawnSync('git', ['apply', ...args], { cwd: ROOT, encoding: 'utf8' });
+    const result = spawnSync('git', ['apply', ...args], { cwd: ROOT, encoding: 'utf8' });
+    if (result.error?.code === 'ENOENT') {
+        console.error('[apply-native-patches] git is required to apply the compatibility patches.');
+        process.exit(1);
+    }
+    return result;
 }
 
 function fail(message, detail) {
@@ -43,7 +61,10 @@ function fail(message, detail) {
 }
 
 if (!fs.existsSync(PACKAGE)) {
-    fail(`missing ${path.relative(ROOT, PACKAGE)}; install dependencies first.`);
+    fail(
+        `missing ${path.relative(ROOT, PACKAGE)}; install dependencies first, or pass the consumer root that contains node_modules.`,
+        `Searched from consumer root: ${ROOT}`,
+    );
 }
 
 const installedVersion = JSON.parse(
@@ -52,7 +73,7 @@ const installedVersion = JSON.parse(
 if (installedVersion !== EXPECTED_VERSION) {
     fail(
         `liquid-glass-kit ${installedVersion} is installed but the patches target ${EXPECTED_VERSION}.`,
-        'Regenerate project/react-native-liquid-glass/patches against the new upstream.',
+        `Regenerate the patches in ${path.join(PACKAGE_ROOT, 'patches')} against the new upstream.`,
     );
 }
 
