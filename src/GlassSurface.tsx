@@ -290,6 +290,16 @@ export interface GlassMaterialProviderProps {
     tokens: GlassTokens;
     dark: boolean;
     reducedMotion?: boolean;
+    /**
+     * Whether this provider's family is the one the host resolved.
+     *
+     * A host that keeps several material scopes mounted must pass `false` for the
+     * inactive ones. An inactive provider publishes the same contexts and renders
+     * the same tree, but records nothing: capture sources attach no native
+     * provider and the surface layers stay empty, so there is exactly one
+     * recorder in the window.
+     */
+    active?: boolean;
 }
 
 /** Supplies preview optics without mounting another native backdrop recorder. */
@@ -305,7 +315,7 @@ export function GlassAppearanceProvider({ children, tokens, dark, reducedMotion 
     return <GlassRuntimeContext.Provider value={runtime}>{children}</GlassRuntimeContext.Provider>;
 }
 
-export function GlassMaterialProvider({ children, backdrop, themeBackdrop, themeBackdropRevision, inlineBackdropByDefault = false, defaultSamplingSource = 'routeScene', providerId: providerIdProp, style, tokens, dark, reducedMotion = false }: GlassMaterialProviderProps) {
+export function GlassMaterialProvider({ children, backdrop, themeBackdrop, themeBackdropRevision, inlineBackdropByDefault = false, defaultSamplingSource = 'routeScene', providerId: providerIdProp, style, tokens, dark, reducedMotion = false, active = true }: GlassMaterialProviderProps) {
     const hostRef = useRef<View>(null);
     const generatedProviderId = useId();
     const providerId = providerIdProp ?? generatedProviderId;
@@ -336,6 +346,7 @@ export function GlassMaterialProvider({ children, backdrop, themeBackdrop, theme
     const context = useMemo(() => ({ providerId, routeSceneProviderId, themeBackdropProviderId, inlineBackdropByDefault, defaultSamplingSource, hostRef, updateSurface, remove }), [providerId, routeSceneProviderId, themeBackdropProviderId, inlineBackdropByDefault, defaultSamplingSource, updateSurface, remove]);
     const overlayContext = useMemo(() => ({ providerId, updateOverlay, remove }), [providerId, updateOverlay, remove]);
     const hasSeparateBackdrop = backdrop !== undefined;
+    const recording = active && tokens.enabled;
 
     return (
         <GlassNativeEngineContext.Provider value={nativeEngine}>
@@ -343,7 +354,8 @@ export function GlassMaterialProvider({ children, backdrop, themeBackdrop, theme
             <GlassHostContext.Provider value={context}>
             <GlassOverlayHostContext.Provider value={overlayContext}>
                 <View ref={hostRef} collapsable={false} style={[styles.root, style]}>
-                    {themeBackdrop !== undefined ? (
+                    <GlassScopeActiveContext.Provider value={recording}>
+                    {recording && themeBackdrop !== undefined ? (
                         <GlassCaptureSourceView
                             providerId={themeBackdropProviderId}
                             captureMode="static"
@@ -354,21 +366,31 @@ export function GlassMaterialProvider({ children, backdrop, themeBackdrop, theme
                             {themeBackdrop}
                         </GlassCaptureSourceView>
                     ) : null}
-                    <GlassCaptureSourceView
-                        providerId={providerId}
-                        underlayProviderId={themeBackdrop !== undefined ? themeBackdropProviderId : undefined}
-                        captureMode={tokens.enabled ? 'live' : 'frozen'}
-                        style={StyleSheet.absoluteFill}
-                    >
-                        {hasSeparateBackdrop ? backdrop : children}
-                    </GlassCaptureSourceView>
+                    {recording ? (
+                        <GlassCaptureSourceView
+                            providerId={providerId}
+                            underlayProviderId={themeBackdrop !== undefined ? themeBackdropProviderId : undefined}
+                            captureMode="live"
+                            style={StyleSheet.absoluteFill}
+                        >
+                            {hasSeparateBackdrop ? backdrop : children}
+                        </GlassCaptureSourceView>
+                    ) : (
+                        // Inactive family: no native recorder is mounted at all.
+                        // Content still renders in the same layout position, which
+                        // is what keeps a family switch from rebuilding the route.
+                        <View pointerEvents="box-none" style={StyleSheet.absoluteFill}>
+                            {children}
+                        </View>
+                    )}
                     {hasSeparateBackdrop ? (
                         <View pointerEvents="box-none" style={StyleSheet.absoluteFill}>
                             {children}
                         </View>
                     ) : null}
                     <GlassSurfacePortalLayer registry={surfaceRegistry} tokens={tokens} />
-                    <GlassRouteOverlayLayer registry={overlayRegistry} enabled={tokens.enabled} />
+                    <GlassRouteOverlayLayer registry={overlayRegistry} enabled={recording} />
+                    </GlassScopeActiveContext.Provider>
                 </View>
             </GlassOverlayHostContext.Provider>
             </GlassHostContext.Provider>
