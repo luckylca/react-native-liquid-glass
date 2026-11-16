@@ -366,28 +366,48 @@ export function GlassMaterialProvider({ children, backdrop, themeBackdrop, theme
                             {themeBackdrop}
                         </GlassCaptureSourceView>
                     ) : null}
-                    {recording ? (
+                    {/*
+                        Exactly one parent for the route tree, always of the same
+                        element type. Choosing between a capture source and a plain
+                        View here would change the element type at the children
+                        position, and React unmounts a subtree whose parent type
+                        changes — the route rebuilt itself on every switch even
+                        though the host above was stable.
+
+                        Inactive or disabled, the capture source stays mounted in
+                        `frozen` mode: the native recorder stops capturing and the
+                        page renders through it untouched.
+                    */}
+                    {hasSeparateBackdrop ? (
+                        <>
+                            {/*
+                                Separate-backdrop mode: the capture source records
+                                the supplied scene only. `children` appears exactly
+                                once, in the layer below — previously it was passed
+                                here as well and the route tree mounted twice.
+                            */}
+                            <GlassCaptureSourceView
+                                providerId={providerId}
+                                underlayProviderId={themeBackdrop !== undefined ? themeBackdropProviderId : undefined}
+                                captureMode={recording ? 'live' : 'frozen'}
+                                style={StyleSheet.absoluteFill}
+                            >
+                                {backdrop}
+                            </GlassCaptureSourceView>
+                            <View pointerEvents="box-none" style={StyleSheet.absoluteFill}>
+                                {children}
+                            </View>
+                        </>
+                    ) : (
                         <GlassCaptureSourceView
                             providerId={providerId}
                             underlayProviderId={themeBackdrop !== undefined ? themeBackdropProviderId : undefined}
-                            captureMode="live"
+                            captureMode={recording ? 'live' : 'frozen'}
                             style={StyleSheet.absoluteFill}
                         >
-                            {hasSeparateBackdrop ? backdrop : children}
+                            {children}
                         </GlassCaptureSourceView>
-                    ) : (
-                        // Inactive family: no native recorder is mounted at all.
-                        // Content still renders in the same layout position, which
-                        // is what keeps a family switch from rebuilding the route.
-                        <View pointerEvents="box-none" style={StyleSheet.absoluteFill}>
-                            {children}
-                        </View>
                     )}
-                    {hasSeparateBackdrop ? (
-                        <View pointerEvents="box-none" style={StyleSheet.absoluteFill}>
-                            {children}
-                        </View>
-                    ) : null}
                     <GlassSurfacePortalLayer registry={surfaceRegistry} tokens={tokens} />
                     <GlassRouteOverlayLayer registry={overlayRegistry} enabled={recording} />
                     </GlassScopeActiveContext.Provider>
