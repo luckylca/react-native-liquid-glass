@@ -102,6 +102,18 @@ public class GlassShapeGeometry private constructor(
         return outside + inside
     }
 
+    /**
+     * Distance at a pixel centre, given the pixel's integer coordinates and the
+     * shape's top-left corner. The half-pixel offset matters: sampling at integer
+     * corners makes the whole field a half pixel off, which shows up in the edge
+     * region as a uniform bias rather than as noise.
+     */
+    public fun signedDistanceAtPixel(pixelX: Int, pixelY: Int): Float =
+        signedDistance(
+            pixelX + 0.5f - halfWidth,
+            pixelY + 0.5f - halfHeight,
+        )
+
     /** The four control points as uniform floats, see `GlassUniforms`. */
     public fun copyControlPointsInto(out: FloatArray) {
         controlPoints.copyInto(out, 0, 0, min(out.size, controlPoints.size))
