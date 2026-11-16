@@ -137,10 +137,16 @@ surface tree.
 ## Tests
 
 ```sh
-npm run typecheck
-npm test          # theme semantics, optical token completeness, independence
+npm ci
 npm run build
+npm run typecheck
+npm test          # theme semantics, optical token completeness, provider structure, independence
+npm pack
 ```
+
+`npm run typecheck` covers library source only. The demo is a separate project
+with its own install and its own `tsconfig.json` — check it from `example/` with
+`npm run typecheck` after `npm install` there.
 
 The independence test scans the package source and manifest. It asserts that this
 package imports no other UI library and no application code, and that it carries
