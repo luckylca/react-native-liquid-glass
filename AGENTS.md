@@ -11,4 +11,4 @@ This repository owns the generic Android optical renderer, React Native API, Exp
 - Native-only build: cd example/android-native; set ANDROID_HOME and JAVA_HOME; ./gradlew :liquidglass-core:assembleDebug :app:assembleDebug. Use ADB_SERIAL explicitly for benchmarks. NewHu integration builds/tests live in the consuming app, not this core.
 - JS checks: npm run build, npm run typecheck, npm test, with peers installed in an independent checkout or the NewHu host. The legacy patch script accepts the consumer root.
 - Keep licenses and pinned reference commits in THIRD_PARTY_NOTICES.md. Do not copy restricted upstream implementation.
-- Commit component changes here first, push to its configured origin, then the app may update its pinned gitlink. Never advance the app to a commit unavailable from this repository's origin.
+- Commit component changes here first, then the app may update its pinned gitlink. No separate local origin is needed. If a hosted remote is configured, publish the referenced commit before sharing the app pin.
