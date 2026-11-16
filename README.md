@@ -1,98 +1,128 @@
-# NewHu Liquid Glass
+# @newhu/react-native-liquid-glass
 
-`@newhu/react-native-liquid-glass` contains the React Native API and Android Liquid Glass renderer. NewHu's product materials and theme-role tokens belong in `react-native-hyper-ui`; this package only accepts generic Glass material values.
+A complete Liquid Glass UI library for React Native: the controls, the theme, the
+motion, **and** the Android optical renderer.
 
-## Installation
+This package is standalone. It does not import, re-export or otherwise depend on
+any other UI library, and it does not require one to be installed. Its theme,
+its component set and its native engine are all self-contained.
 
-```bash
-npm install /path/to/react-native-liquid-glass
+## What you get
+
+**Controls** — `Button`, `Card`, `Checkbox`, `Switch`, `Slider`, `SegmentedControl`,
+`SearchBar`, `TopAppBar`, `NavigationBar`, `Dialog`, `BottomSheet`, `Menu`,
+`Snackbar`, `Input`, `ListRow`, `NumberWheel`, `ProgressIndicator`,
+`SurfaceGroup`, `PreferenceGroup`, plus the optical-only `GlassButton`,
+`GlassFab`, `ReferenceSlider`, `ReferenceTabBar` and `FlightIcon`.
+
+**Page composition** — `PageScaffold`, `PageScrollView`, `PageFlatList`,
+`PageFlashList`, `PageContent`, `SettingsPage`, `StaticSettingsPage`,
+`SettingsSection`, `FeedPage`.
+
+**Primitives and motion** — `Text`, `Icon`, `Divider`, `Pressable`,
+`PressableScale`, `PressIndication`, `MotionProvider` and the spring tables.
+
+**The renderer** — `GlassSurface`, `GlassMaterialProvider`, `RouteGlassCaptureScope`,
+`glassController`, `GlassTabBar`, the engine selectors and telemetry. Also
+available from the `./renderer` subpath for consumers that want only the optical
+API.
+
+## Install
+
+```sh
+npm install @newhu/react-native-liquid-glass liquid-glass-kit
 ```
 
-In Expo projects, run the native prebuild after adding or changing the package so Expo autolinking includes its Android module. The package targets React 19, React Native 0.81, Reanimated 4, and Expo 54.
+Peer dependencies: `react`, `react-native`, `react-native-reanimated`,
+`react-native-worklets`, `react-native-gesture-handler`,
+`react-native-safe-area-context`, `expo-modules-core`, `expo-haptics`,
+`@shopify/react-native-skia`, `@expo/config-plugins`, and optionally
+`@shopify/flash-list` and `react-native-svg`.
 
-Add the package's config plugin to `app.json` so the Android app includes the separate Core Gradle project:
+The package patches its upstream `liquid-glass-kit` dependency on install. If
+your installer suppresses lifecycle scripts, run it yourself:
+
+```sh
+npx liquid-glass-patch .            # or: npx @newhu/react-native-liquid-glass/scripts/apply-legacy-patches.mjs .
+```
+
+The runner is idempotent: it probes first, applies only what is missing, and
+exits cleanly when the stack is already in place.
+
+Add the config plugin to `app.json`:
 
 ```json
-{
-  "expo": {
-    "plugins": ["@newhu/react-native-liquid-glass"]
-  }
+{ "plugins": ["@newhu/react-native-liquid-glass/app.plugin.js"] }
+```
+
+## Use
+
+```tsx
+import { LiquidGlassProvider, GlassSurface, Button, Text } from '@newhu/react-native-liquid-glass';
+
+export default function App() {
+    return (
+        <LiquidGlassProvider mode="system">
+            <GlassSurface variant="card" positioning="inFlow" sampling="backdrop">
+                <Text type="headline1">Liquid Glass</Text>
+                <Button type="primary" onPress={() => {}}>继续</Button>
+            </GlassSurface>
+        </LiquidGlassProvider>
+    );
 }
 ```
 
-Then run `npx expo prebuild --platform android` and rebuild the native app.
+`LiquidGlassProvider` owns the theme, the reduced-motion flag and — when you pass
+a `backdrop` — the native scene recorder. Without a backdrop it falls back to
+`GlassAppearanceProvider`, which renders optics against a static scene and mounts
+no recorder. That is the right choice for a preview, a gallery or a test.
 
-**Current migration status:** the first-party Android Core library and native sample are in place, with an internal Core/legacy A/B switch. Core remains experimental in NewHu; the compatibility `liquid-glass-kit@1.0.0` path and install-time patches remain as rollback until page-level parity is accepted.
+### Theme
 
-The package is currently local/private, not published to npm. When consuming the legacy path, run `node /path/to/react-native-liquid-glass/scripts/apply-legacy-patches.mjs /path/to/consumer` after dependency installation. NewHu invokes this automatically. For independent native renderer development, the Gradle demo below requires only Android SDK/JDK and its own wrapper; it does not require NewHu or npm.
+`liquidGlassLightTheme` / `liquidGlassDarkTheme` are the complete token set:
+palette, typography, spacing, radius, component metrics, presentation semantics
+and the `glass` optical materials. `LiquidGlassThemeProvider` (or the provider
+above) publishes them; `useLiquidGlassTheme()` reads them.
 
-## Repository workflow
+`buildLiquidGlassTheme(dark, fonts)` builds a theme from the same tables with a
+caller-supplied font stack — useful for tests and for non-RN renderers.
 
-- `main`: current NewHu-compatible renderer, with V1 history.
-- `feature/renderer-v2`: paused native V2 research, historical compatibility adapter and handoff; not a production dependency.
-- Develop in this repository, test using the independent example, then update the consuming app's pinned submodule commit.
+### Surfaces
 
-## React Native API
+`GlassSurface` is the material primitive every control is built from:
 
-The existing JS API remains compatible while the native implementation migrates:
+- `variant` selects a material profile (`surface`, `card`, `preferencePanel`,
+  `bar`, `search`, `menu`, `sheet`, `dialog`, `control`, `tabBar`, `lens`).
+- `sampling="backdrop"` samples the live scene; `sampling="local"` renders the
+  material against a local backdrop.
+- `samplingSource` picks `routeScene` or `themeBackdrop`.
+- `inlineBackdrop` renders a surface in place, for a fixed-scene preview.
+- `surfaceRole="recycledCard"` tunes invalidation for a reused list row.
 
-```tsx
-<GlassMaterialProvider
-    tokens={theme.glass}
-    dark={theme.isDark}
-    backdrop={pageContent}
-    themeBackdrop={themeBackdrop}
->
-    <PageForeground />
-</GlassMaterialProvider>
-```
+The optical parameters (refraction, dispersion, highlights, blur, saturation,
+Fresnel, inner shadow) come from the theme's `glass.materials` and are consumed
+by the native renderer directly. Tuning them changes what the device paints.
 
-`GlassSurface` continues to use theme roles such as `variant="card"` and `variant="tabBar"`. Hyper UI resolves those roles to generic optical material tokens; the engine does not know about NewHu cards, comments, or theme names. `GlassOverlay`, `GlassAppearanceProvider`, and `LocalGlassMaterial` remain exported.
+### Native engine
 
-For route transitions, import `glassController` through the optional route adapter and call its imperative `oneShot`, `freeze`, or `resume` methods with the provider ID. Navigation events do not belong in the Android Core.
+The Android renderer lives in `android-core/` (Kotlin `RenderNode` backdrop
+recorder, shaders, shared pass) and `android/` (Expo module views). The engine is
+fixed when a provider mounts — switching appearance must not swap the native
+surface tree.
 
-## Android Core API
+## Tests
 
-The package-owned renderer under `android-core/src/main/java/com/newhu/liquidglass` can run without React Native or Expo. Its pure Android entry points are:
-
-```kotlin
-val engine = GlassEngine(rootView)
-val source = engine.createBackdropSource(contentView)
-val surface = engine.createBackdropSurface(source, material)
-val frozen = engine.prepareFrozenBackdrop(source.id, blurRadiusDp = 32f)
-
-val local = LocalGlassView(context)
-local.setMaterial(localMaterial)
-```
-
-The Expo bindings should remain a thin JS/native prop adapter over those classes. The native sample consumes the standalone `android-core` Gradle library, without React Native, Expo, or `liquid-glass-kit` on its compile classpath. The Expo module declares `implementation project(':liquidglass-core')`; the config plugin links the package's `android-core` project into the consuming app's Gradle settings.
-
-## Native sample and build
-
-```bash
-npm install
+```sh
+npm run typecheck
+npm test          # theme semantics, optical token completeness, independence
 npm run build
-npm pack
-
-cd example/android-native
-ANDROID_HOME="$HOME/Library/Android/sdk" ./gradlew :liquidglass-core:assembleDebug :app:assembleDebug
 ```
 
-The sample is a native `RecyclerView` with comment-like rows, a native `LocalGlassView` per row, and a native backdrop top bar. It accepts `count=5|20|80` and `mode=live|frozen`; it auto-scrolls for 12 seconds and reports FrameMetrics, gfxinfo artifacts, capture telemetry, shader pool counts, and frozen snapshot counters. See [the native sample README](example/android-native/README.md) and NewHu integration AGENTS.md and app-level scripts/performance/ (when available) for repeatable device checks; per-run output is disposable and ignored.
+The independence test scans the package source for imports of any other UI
+library, of NewHu business code, and for HyperOS/ColorOS theme tokens, and
+asserts the manifest declares no such dependency.
 
-## Materials and rendering
+## License
 
-`GlassMaterial` is generic: blur, refraction, chromatic aberration, saturation, tint, highlight, Fresnel, inner shadow, and corner radius. NewHu's role presets and theme-specific Light/Dark tokens belong in `react-native-hyper-ui`.
-
-`opticsModel` is optional and defaults to `heightField`, preserving existing callers. The experimental `sdfScaleLens` model maps a rounded-rectangle signed-distance field through a nonlinear scalar scale before sampling the backdrop once; its color pass applies light contrast, brightness, saturation, and analytic outer/inset shadows. It intentionally omits chromatic separation and Fresnel highlights. The browser fixture and MIT attribution are in `reference/` and `THIRD_PARTY_NOTICES.md`; this is calibrated against the default `liquid-glass.js`, not the separate `liquid-diamond.js` model. The current Liquid Glass theme uses it only for functional top-bar and search backdrops; cards, TabBar interactions, and frozen BottomSheet rendering keep their existing renderers.
-
-The Android Core uses the AGSL RuntimeShader path on API 33+, RenderEffect blur on API 31–32, and lower-tier compatibility rendering on API 24–30. The package's JS layer may provide a Skia fallback when native rendering is unavailable.
-
-## Performance guidance
-
-- Keep each backdrop source stable and exclude the Glass foreground from its own source; otherwise the foreground text refracts itself.
-- Use local Glass for numerous static cards and backdrop Glass for functional floating layers such as a top bar or selected lens.
-- Derive region RenderNodes from the already-recorded route node; do not traverse the React/native tree a second time to crop it.
-- Reuse a frozen RenderNode/RenderEffect during overlays and gestures instead of recapturing the route.
-- Prefer a recycler for long, variable-height lists; avoid using capture frequency, shader quality, or list-window reductions to conceal mounting costs.
-- Keep telemetry opt-in and use the native benchmark before attributing a regression to shaders or React Native.
+UNLICENSED. `licenses/Apache-2.0-Kyant0-Shapes.txt` covers the contributed shape
+geometry; `THIRD_PARTY_NOTICES.md` lists upstream components.
