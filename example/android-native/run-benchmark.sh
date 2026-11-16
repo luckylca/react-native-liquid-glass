@@ -2,7 +2,7 @@
 set -eu
 
 sample_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-repo_root=$(CDPATH= cd -- "$sample_dir/../../../.." && pwd)
+repo_root=$(CDPATH= cd -- "$sample_dir/../.." && pwd)
 variant=${1:-release}
 backdrop=${2:-live}
 local_enabled=${3:-true}
@@ -14,7 +14,7 @@ scroll_cache=${8:-false}
 scroll_driver=${9:-target}
 optics_model=${10:-heightField}
 adb=${ADB:-"$HOME/Library/Android/sdk/platform-tools/adb"}
-serial=${ADB_SERIAL:-a4976c80}
+serial=${ADB_SERIAL:?Set ADB_SERIAL to the intended device serial}
 wait_seconds=${BENCHMARK_TOTAL_WAIT_SECONDS:-17}
 screenshot_after_seconds=${BENCHMARK_SCREENSHOT_AFTER_SECONDS:-0}
 

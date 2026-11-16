@@ -5,7 +5,7 @@
 ## Installation
 
 ```bash
-npm install @newhu/react-native-liquid-glass
+npm install /path/to/react-native-liquid-glass
 ```
 
 In Expo projects, run the native prebuild after adding or changing the package so Expo autolinking includes its Android module. The package targets React 19, React Native 0.81, Reanimated 4, and Expo 54.
@@ -23,6 +23,14 @@ Add the package's config plugin to `app.json` so the Android app includes the se
 Then run `npx expo prebuild --platform android` and rebuild the native app.
 
 **Current migration status:** the first-party Android Core library and native sample are in place, with an internal Core/legacy A/B switch. Core remains experimental in NewHu; the compatibility `liquid-glass-kit@1.0.0` path and install-time patches remain as rollback until page-level parity is accepted.
+
+The package is currently local/private, not published to npm. When consuming the legacy path, run `node /path/to/react-native-liquid-glass/scripts/apply-legacy-patches.mjs /path/to/consumer` after dependency installation. NewHu invokes this automatically. For independent native renderer development, the Gradle demo below requires only Android SDK/JDK and its own wrapper; it does not require NewHu or npm.
+
+## Repository workflow
+
+- `main`: current NewHu-compatible renderer, with V1 history.
+- `feature/renderer-v2`: paused native V2 research, historical compatibility adapter and handoff; not a production dependency.
+- Develop in this repository, test using the independent example, then update the consuming app's pinned submodule commit.
 
 ## React Native API
 
@@ -62,7 +70,7 @@ The Expo bindings should remain a thin JS/native prop adapter over those classes
 ## Native sample and build
 
 ```bash
-cd project/react-native-liquid-glass
+npm install
 npm run build
 npm pack
 
@@ -70,7 +78,7 @@ cd example/android-native
 ANDROID_HOME="$HOME/Library/Android/sdk" ./gradlew :liquidglass-core:assembleDebug :app:assembleDebug
 ```
 
-The sample is a native `RecyclerView` with comment-like rows, a native `LocalGlassView` per row, and a native backdrop top bar. It accepts `count=5|20|80` and `mode=live|frozen`; it auto-scrolls for 12 seconds and reports FrameMetrics, gfxinfo artifacts, capture telemetry, shader pool counts, and frozen snapshot counters. See [the native sample README](example/android-native/README.md) and the root AGENTS.md plus scripts/performance/ for repeatable device checks; per-run output is disposable and ignored.
+The sample is a native `RecyclerView` with comment-like rows, a native `LocalGlassView` per row, and a native backdrop top bar. It accepts `count=5|20|80` and `mode=live|frozen`; it auto-scrolls for 12 seconds and reports FrameMetrics, gfxinfo artifacts, capture telemetry, shader pool counts, and frozen snapshot counters. See [the native sample README](example/android-native/README.md) and NewHu integration AGENTS.md and app-level scripts/performance/ (when available) for repeatable device checks; per-run output is disposable and ignored.
 
 ## Materials and rendering
 
