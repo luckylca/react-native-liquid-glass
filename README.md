@@ -49,6 +49,30 @@ npx liquid-glass-patch .            # or: npx @newhu/react-native-liquid-glass/s
 The runner is idempotent: it probes first, applies only what is missing, and
 exits cleanly when the stack is already in place.
 
+Two peers are capped, because a caret range resolves to a release that cannot
+coexist with this package's Worklets peer:
+
+| Peer | Range | Why |
+| --- | --- | --- |
+| `react-native-reanimated` | `~4.1.1` | 4.2 requires Worklets 0.7+, 4.3 requires 0.8.x |
+| `@shopify/react-native-skia` | `>=2.2 <2.10` | 2.10 requires Worklets 0.7+ |
+
+Pin `expo-font` to your SDK's line (`~14.0.12` on Expo 54). It arrives as a peer
+of `@expo/vector-icons` with the range `>=14.0.4`, so an unpinned install picks up
+the newest major, whose autolinking block omits a `version` field and fails the
+Gradle settings phase.
+
+## Demo
+
+`example/` is a launchable Expo app that consumes the packed tarball, so the
+Android native module sources arrive the way an outside project receives them:
+
+```sh
+cd example && npm install && npx expo run:android
+```
+
+See `example/README.md` for the config-plugin reference and tarball workflow.
+
 Add the config plugin to `app.json`:
 
 ```json
