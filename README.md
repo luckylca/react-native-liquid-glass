@@ -142,9 +142,11 @@ npm test          # theme semantics, optical token completeness, independence
 npm run build
 ```
 
-The independence test scans the package source for imports of any other UI
-library, of NewHu business code, and for HyperOS/ColorOS theme tokens, and
-asserts the manifest declares no such dependency.
+The independence test scans the package source and manifest. It asserts that this
+package imports no other UI library and no application code, and that it carries
+no HyperOS theme implementation — the two libraries are peers, not layers. ColorOS
+has been removed from the application entirely; a future visual language would be
+a third independent package, not a branch inside this one.
 
 ## License
 
