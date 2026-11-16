@@ -1,0 +1,224 @@
+package com.newhu.liquidglass.optics
+
+import android.graphics.Color
+import android.graphics.RuntimeShader
+import com.newhu.liquidglass.motion.GlassMotionState
+
+/**
+ * Everything one glass surface needs in order to draw, resolved once per change.
+ *
+ * This is the scene-side counterpart of [GlassMaterial]: the material says what
+ * the glass is made of, a descriptor says where it is and what it is animating
+ * over. The renderer turns the pair into uniforms; nothing else has to know the
+ * shader's argument names.
+ */
+internal class GlassSurfaceDescriptor(
+    var widthPx: Float = 0f,
+    var heightPx: Float = 0f,
+    var cornerRadiusDp: Float = GlassMaterial.RADIUS_CAPSULE,
+    var density: Float = 1f,
+    var material: GlassMaterial = GlassMaterial(),
+    var motion: GlassMotionState = GlassMotionState(),
+    var contentScaleX: Float = 1f,
+    var contentScaleY: Float = 1f,
+    var contentOffsetXPx: Float = 0f,
+    var contentOffsetYPx: Float = 0f,
+    var layerScaleX: Float = 1f,
+    var layerScaleY: Float = 1f,
+    var debugStage: Float = GlassOpticsShader.DebugStage.FINAL,
+)
+
+/**
+ * Binds a [GlassSurfaceDescriptor] onto a [RuntimeShader].
+ *
+ * Two rules matter for performance:
+ *
+ *  - The shader object is reused across frames. A `RuntimeShader` compiles when
+ *    it is constructed, so creating one per draw is a per-frame compile; the
+ *    previous engine did exactly that in its per-surface path.
+ *
+ *  - Geometry uniforms are only written when the resolved geometry actually
+ *    changed. [GlassShapeGeometry.of] is cached behind an equality check for the
+ *    same reason: the G2 corner solve is a cubic and a quartic root, and doing it
+ *    every frame for every surface is pure waste once the size is stable.
+ *
+ * One binder instance belongs to one surface. Sharing the cache process-wide
+ * would make every size change invalidate every other surface's corner solve,
+ * which on a scrolling page is once per frame per surface.
+ */
+internal class GlassUniformBinder {
+
+    private var cachedWidth = Float.NaN
+    private var cachedHeight = Float.NaN
+    private var cachedRadius = Float.NaN
+    private var cachedGeometry: GlassShapeGeometry? = null
+
+    /**
+     * Bumped whenever the cached geometry is replaced. The uniform upload is
+     * gated on this rather than on object identity, because [geometry] returns
+     * the same instance every frame once the size is stable and a fresh one only
+     * when it is not.
+     */
+    private var geometryGeneration: Long = 0
+    private var uploadedGeneration: Long = -1
+
+    private val controlPoints = FloatArray(20)
+
+    /** Resolves and caches the geometry for a size and radius. */
+    fun geometry(width: Float, height: Float, radius: Float): GlassShapeGeometry {
+        val cached = cachedGeometry
+        if (cached != null && cachedWidth == width && cachedHeight == height && cachedRadius == radius) {
+            return cached
+        }
+        val resolved = GlassShapeGeometry.of(width, height, radius)
+        cachedWidth = width
+        cachedHeight = height
+        cachedRadius = radius
+        cachedGeometry = resolved
+        geometryGeneration++
+        return resolved
+    }
+
+    /** Radius in px for a material whose radius is expressed in dp, or a capsule. */
+    fun radiusPx(descriptor: GlassSurfaceDescriptor): Float {
+        val declared = descriptor.cornerRadiusDp
+        if (declared == GlassMaterial.RADIUS_CAPSULE || declared < 0f) {
+            return minOf(descriptor.widthPx, descriptor.heightPx) * 0.5f
+        }
+        return declared * descriptor.density
+    }
+
+    /**
+     * Writes every uniform. [originX] / [originY] are the surface's top-left in
+     * the coordinate space the content shader samples in.
+     */
+    fun bind(shader: RuntimeShader, descriptor: GlassSurfaceDescriptor, originX: Float, originY: Float) {
+        val geometry = geometry(descriptor.widthPx, descriptor.heightPx, radiusPx(descriptor))
+        val material = descriptor.material
+        val motion = descriptor.motion
+
+        shader.setFloatUniform(GlassOpticsShader.ORIGIN, originX, originY)
+        shader.setFloatUniform(GlassOpticsShader.SIZE, descriptor.widthPx, descriptor.heightPx)
+        shader.setFloatUniform(GlassOpticsShader.RADIUS, geometry.radiusPx)
+        shader.setFloatUniform(GlassOpticsShader.HALF_SIZE, descriptor.widthPx * 0.5f, descriptor.heightPx * 0.5f)
+        shader.setFloatUniform(
+            GlassOpticsShader.CONTENT_SCALE,
+            descriptor.contentScaleX,
+            descriptor.contentScaleY,
+        )
+        shader.setFloatUniform(
+            GlassOpticsShader.CONTENT_OFFSET,
+            descriptor.contentOffsetXPx,
+            descriptor.contentOffsetYPx,
+        )
+        shader.setFloatUniform(
+            GlassOpticsShader.LAYER_SCALE,
+            descriptor.layerScaleX.coerceAtLeast(1e-4f),
+            descriptor.layerScaleY.coerceAtLeast(1e-4f),
+        )
+
+        shader.setFloatUniform(GlassOpticsShader.REFRACTION_HEIGHT, material.refractionHeightPx)
+        shader.setFloatUniform(GlassOpticsShader.REFRACTION_AMOUNT, material.refractionAmountPx)
+        shader.setFloatUniform(GlassOpticsShader.DEPTH_EFFECT, if (material.depthEffect) 1f else 0f)
+        shader.setFloatUniform(GlassOpticsShader.DISPERSION, if (material.chromaticAberration) 1f else 0f)
+        shader.setFloatUniform(GlassOpticsShader.INTERACTION_PROGRESS, motion.opticalProgress)
+
+        shader.setFloatUniform(GlassOpticsShader.BRIGHTNESS, material.brightness)
+        shader.setFloatUniform(GlassOpticsShader.CONTRAST, material.contrast)
+        shader.setFloatUniform(GlassOpticsShader.SATURATION, material.saturation)
+        setColor(shader, GlassOpticsShader.TINT, material.tint)
+        setColor(shader, GlassOpticsShader.SURFACE_COLOR, material.surfaceColor)
+
+        bindHighlight(shader, material)
+        bindInnerShadow(shader, material)
+
+        shader.setFloatUniform(GlassOpticsShader.DEBUG_STAGE, descriptor.debugStage)
+
+        // Only upload the corner solve when the geometry changed; the corner
+        // points are a pure function of size and radius, so re-sending them every
+        // frame is 20 uniform writes for a value that has not moved.
+        if (geometryGeneration != uploadedGeneration) {
+            uploadControlPoints(shader, geometry)
+            uploadedGeneration = geometryGeneration
+        }
+    }
+
+    private fun uploadControlPoints(shader: RuntimeShader, geometry: GlassShapeGeometry) {
+        geometry.copyControlPointsInto(controlPoints)
+        for (index in 0 until 10) {
+            shader.setFloatUniform(
+                GlassOpticsShader.G2_POINTS[index],
+                controlPoints[index * 2],
+                controlPoints[index * 2 + 1],
+            )
+        }
+    }
+
+    private fun bindHighlight(shader: RuntimeShader, material: GlassMaterial) {
+        val width = material.highlightWidthPx
+        shader.setFloatUniform(GlassOpticsShader.HIGHLIGHT_WIDTH, width)
+        shader.setFloatUniform(GlassOpticsShader.HIGHLIGHT_ALPHA, material.highlightAlpha)
+        when (val highlight = material.highlightStyle) {
+            is GlassHighlight.Default -> {
+                shader.setFloatUniform(GlassOpticsShader.HIGHLIGHT_STYLE, 0f)
+                setColor(shader, GlassOpticsShader.HIGHLIGHT_COLOR, highlight.color)
+                shader.setFloatUniform(
+                    GlassOpticsShader.HIGHLIGHT_ANGLE,
+                    Math.toRadians(highlight.angleDegrees.toDouble()).toFloat(),
+                )
+                shader.setFloatUniform(GlassOpticsShader.HIGHLIGHT_FALLOFF, highlight.falloff)
+            }
+
+            is GlassHighlight.Ambient -> {
+                shader.setFloatUniform(GlassOpticsShader.HIGHLIGHT_STYLE, 1f)
+                setColor(shader, GlassOpticsShader.HIGHLIGHT_COLOR, Color.WHITE)
+                shader.setFloatUniform(
+                    GlassOpticsShader.HIGHLIGHT_ANGLE,
+                    Math.toRadians(highlight.angleDegrees.toDouble()).toFloat(),
+                )
+                shader.setFloatUniform(GlassOpticsShader.HIGHLIGHT_FALLOFF, highlight.falloff)
+            }
+
+            is GlassHighlight.Plain -> {
+                shader.setFloatUniform(GlassOpticsShader.HIGHLIGHT_STYLE, 2f)
+                setColor(shader, GlassOpticsShader.HIGHLIGHT_COLOR, highlight.color)
+                shader.setFloatUniform(GlassOpticsShader.HIGHLIGHT_ANGLE, 0f)
+                shader.setFloatUniform(GlassOpticsShader.HIGHLIGHT_FALLOFF, 1f)
+            }
+        }
+    }
+
+    private fun bindInnerShadow(shader: RuntimeShader, material: GlassMaterial) {
+        val inner = material.innerShadow
+        val alpha = if (inner.radiusPx > 0.0005f) inner.alpha else 0f
+        shader.setFloatUniform(
+            GlassOpticsShader.INNER_SHADOW,
+            alpha,
+            inner.radiusPx,
+            inner.offsetYPx,
+            0f,
+        )
+    }
+
+    private fun setColor(shader: RuntimeShader, name: String, color: Int) {
+        shader.setColorUniform(
+            name,
+            Color.argb(
+                Color.alpha(color),
+                Color.red(color),
+                Color.green(color),
+                Color.blue(color),
+            ),
+        )
+    }
+
+    /** Clears the geometry cache; called when a shader is released. */
+    fun invalidate() {
+        cachedGeometry = null
+        cachedWidth = Float.NaN
+        cachedHeight = Float.NaN
+        cachedRadius = Float.NaN
+        geometryGeneration = 0
+        uploadedGeneration = -1
+    }
+}
