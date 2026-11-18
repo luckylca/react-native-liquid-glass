@@ -459,8 +459,11 @@ half4 main(float2 coord) {
     // closed form of "stroke then BlurMaskFilter", and avoids the 65-tap
     // convolution the reference's port needed to approximate it.
     if ($HIGHLIGHT_STYLE > -0.5 && $HIGHLIGHT_ALPHA > 0.001) {
-        float strokeHalf = max($HIGHLIGHT_WIDTH * 0.5, 0.5);
-        float sigma = max($HIGHLIGHT_WIDTH * 0.25, 0.05);
+        float strokeHalf = max($HIGHLIGHT_WIDTH * 0.5, 0.75);
+        // BlurMaskFilter's radius parameter is the Gaussian sigma. The reference sets
+        // it to half the stroke width, not a quarter: at a quarter the band narrows to
+        // a spike that lands between pixel centres and reads as a hairline.
+        float sigma = max($HIGHLIGHT_WIDTH * 0.5, 0.35);
         float rootTwoSigma = 1.41421356 * sigma;
         float stroke = 0.5 * (erfApprox((strokeHalf - sd) / rootTwoSigma) - erfApprox((-strokeHalf - sd) / rootTwoSigma));
         if (stroke > 0.0005) {
