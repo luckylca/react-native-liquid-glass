@@ -49,10 +49,10 @@ import java.io.FileOutputStream
  */
 class ReferenceStageActivity : android.app.Activity() {
 
-    private lateinit var provider: LiquidGlassProviderLayout
+    internal lateinit var provider: LiquidGlassProviderLayout
     private lateinit var wallpaper: ImageView
-    private lateinit var overlay: StageOverlay
-    private lateinit var status: TextView
+    internal lateinit var overlay: StageOverlay
+    internal lateinit var status: TextView
 
     /** Reference card: 300x200 is the shape the parity cases already use. */
     private val cardWidthDp = 300f
@@ -70,7 +70,13 @@ class ReferenceStageActivity : android.app.Activity() {
 
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
 
+        // Fixed height: the status line's text changes length between variants, and
+        // a wrap_content TextView resizes the whole stage below it. That shifted every
+        // pixel of the frame, which made a variant comparison measure the layout
+        // instead of the optics — every case looked 100% different including regions
+        // no material can reach.
         status = TextView(this).apply {
+            height = (56 * resources.displayMetrics.density).toInt()
             textSize = 11f
             setTextColor(Color.WHITE)
             setBackgroundColor(Color.rgb(20, 20, 24))
@@ -78,6 +84,13 @@ class ReferenceStageActivity : android.app.Activity() {
             setPadding(20, 20, 20, 20)
         }
         root.addView(status)
+
+        // Created before the buttons so their listeners can address it.
+        wallpaper = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            setImageBitmap(loadWallpaper())
+        }
+        overlay = StageOverlay(this)
 
         root.addView(Button(this).apply {
             text = "Capture stage"
@@ -87,15 +100,26 @@ class ReferenceStageActivity : android.app.Activity() {
             text = "Debug SDF"
             setOnClickListener { captureDebugStages() }
         })
+        root.addView(Button(this).apply {
+            text = "Term removal"
+            setOnClickListener { captureTerms() }
+        })
+        root.addView(Button(this).apply {
+            text = "Cycle variant"
+            setOnClickListener {
+                val stage = this@ReferenceStageActivity
+                stage.variantIndex = (stage.variantIndex + 1) % stage.variantNames.size
+                val name = stage.variantNames[stage.variantIndex]
+                stage.overlay.materialOverride = stage.variantMaterial(name)
+                stage.overlay.invalidate()
+                stage.status.text = "variant: $name"
+                Log.i("ReferenceStage", "variant=$name")
+            }
+        })
 
         // The provider records the wallpaper so the surfaces have a real scene to
         // refract. Without it the glass samples nothing and renders as a flat tint —
         // the exact failure that made earlier fixtures look plausible but inert.
-        wallpaper = ImageView(this).apply {
-            scaleType = ImageView.ScaleType.CENTER_CROP
-            setImageBitmap(loadWallpaper())
-        }
-        overlay = StageOverlay(this)
         provider = LiquidGlassProviderLayout(this)
         val fill = ViewGroup.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
@@ -126,7 +150,7 @@ class ReferenceStageActivity : android.app.Activity() {
      * so that what is captured is the engine's own output with no View background
      * or elevation in the middle.
      */
-    private inner class StageOverlay(host: android.content.Context) : View(host) {
+    internal inner class StageOverlay(host: android.content.Context) : View(host) {
 
 
 
@@ -162,6 +186,12 @@ class ReferenceStageActivity : android.app.Activity() {
         private var capsuleY = 0f
         var debugStages: FloatArray? = null
 
+        var materialOverride: GlassMaterial? = null
+            set(value) {
+                field = value
+                if (value != null) cardHost.setMaterial(value)
+            }
+
         var lastCardDrew = false
             private set
         var lastCapsuleDrew = false
@@ -183,6 +213,47 @@ class ReferenceStageActivity : android.app.Activity() {
             capsuleX = (w - capW) / 2f
             capsuleY = cardY + cardH + 48f * density
             sceneCaptured = false
+        }
+
+        /**
+         * Draws both surfaces straight onto [canvas], bypassing the View display list.
+         *
+         * `ViewGroup.draw()` replays each child's recorded display list rather than
+         * calling `onDraw` again. Capturing through it therefore returns whatever the
+         * screen happened to record last, no matter what the material or the uniforms
+         * are at capture time: six different materials produced six byte-identical
+         * PNGs because all six replayed one list. Calling the hosts directly is what
+         * makes a capture reflect the state being tested.
+         */
+        /** The wallpaper center-cropped exactly as the ImageView displays it. */
+        fun wallpaperCenterCrop(width: Int, height: Int): Bitmap {
+            val source = loadWallpaper()
+            val srcW = source.width.toFloat()
+            val srcH = source.height.toFloat()
+            val scale = maxOf(width / srcW, height / srcH)
+            val scaledW = (srcW * scale).toInt().coerceAtLeast(width)
+            val scaledH = (srcH * scale).toInt().coerceAtLeast(height)
+            val scaled = Bitmap.createScaledBitmap(source, scaledW, scaledH, true)
+            val x = ((scaledW - width) / 2).coerceAtLeast(0)
+            val y = ((scaledH - height) / 2).coerceAtLeast(0)
+            return Bitmap.createBitmap(scaled, x, y, width, height)
+        }
+
+        fun drawEnginesTo(canvas: Canvas) {
+            cardScene?.let { cardHost.setScene(it, 0f, 0f) }
+            capsuleScene?.let { capsuleHost.setScene(it, 0f, 0f) }
+
+            canvas.save()
+            canvas.translate(cardX, cardY)
+            cardHost.drawShadow(canvas)
+            lastCardDrew = cardHost.draw(canvas)
+            canvas.restore()
+
+            canvas.save()
+            canvas.translate(capsuleX, capsuleY)
+            capsuleHost.drawShadow(canvas)
+            lastCapsuleDrew = capsuleHost.draw(canvas)
+            canvas.restore()
         }
 
         override fun onDraw(canvas: Canvas) {
@@ -285,15 +356,30 @@ class ReferenceStageActivity : android.app.Activity() {
      * `lockHardwareCanvas()`, which is the same GPU path the window uses. What
      * gets captured is then the engine's actual output rather than a wallpaper.
      */
+
+    /**
+     * One hardware frame of the stage: the wallpaper, then both engines drawn
+     * directly. The wallpaper is painted from the same center-cropped bitmap the
+     * ImageView shows, so the captured backdrop matches the screen exactly.
+     */
+    private fun captureFrame(): com.newhu.liquidglass.optics.GlassParityProbe.Result? {
+        val width = provider.width.takeIf { it > 0 } ?: 1080
+        val height = provider.height.takeIf { it > 0 } ?: 2000
+        val wallpaperBitmap = overlay.wallpaperCenterCrop(width, height)
+        return com.newhu.liquidglass.optics.GlassParityProbe.renderHardware(width, height) { canvas ->
+            canvas.drawBitmap(wallpaperBitmap, 0f, 0f, null)
+            overlay.drawEnginesTo(canvas)
+        }
+    }
+
     private fun captureDebugStages() {
         try {
             val width = provider.width.takeIf { it > 0 } ?: 1080
             val height = provider.height.takeIf { it > 0 } ?: 2000
             val stages = floatArrayOf(0f, 1f, 2f, 3f)
-            val result = com.newhu.liquidglass.optics.GlassParityProbe.renderHardware(width, height) { canvas ->
-                overlay.debugStages = stages
-                provider.draw(canvas)
-            }
+            overlay.debugStages = stages
+            val result = captureFrame()
+            overlay.debugStages = null
             if (result == null) return
             val dir = File(this.getExternalFilesDir(null) ?: this.filesDir, "optics").apply { mkdirs() }
             FileOutputStream(File(dir, "stage-debug.png")).use {
@@ -305,13 +391,156 @@ class ReferenceStageActivity : android.app.Activity() {
         }
     }
 
+    /**
+     * Proves each optical term reaches the framebuffer.
+     *
+     * A surface that renders *something* does not prove the engine implemented
+     * refraction, blur, saturation, highlight or shadow: a flat tint over a blurred
+     * backdrop looks plausible in a screenshot. So each term is switched off in turn
+     * and the frames are differenced. A term whose removal changes no pixel is not
+     * implemented, however many uniforms it is bound to.
+     */
+    internal val variantNames = listOf(
+        "all",
+        "no_refraction",
+        "no_blur",
+        "no_saturation",
+        "no_highlight",
+        "no_shadow",
+    )
+
+    internal var variantIndex = 0
+
+    /**
+     * Card material with one optical term removed.
+     *
+     * Measured by screencap rather than by re-rendering: a second offscreen pass
+     * through a locked hardware canvas does not reproduce what the window shows
+     * (the effect chain resolves differently there), so it cannot answer "is this
+     * term visible". Toggling the material on screen and capturing the device is
+     * the same evidence the acceptance requires.
+     */
+    internal fun variantMaterial(name: String): GlassMaterial {
+        val d = resources.displayMetrics.density
+        val base = GlassMaterial.card(d)
+        fun variant(
+            blur: Float = base.blurRadiusPx,
+            refractionHeight: Float = base.refractionHeightPx,
+            refractionAmount: Float = base.refractionAmountPx,
+            saturation: Float = base.saturation,
+            highlightAlpha: Float = base.highlightAlpha,
+            shadow: com.newhu.liquidglass.optics.GlassShadow = base.shadow,
+        ) = GlassMaterial(
+            cornerRadiusDp = base.cornerRadiusDp,
+            blurRadiusPx = blur,
+            refractionHeightPx = refractionHeight,
+            refractionAmountPx = refractionAmount,
+            depthEffect = base.depthEffect,
+            chromaticAberration = base.chromaticAberration,
+            saturation = saturation,
+            highlightStyle = base.highlightStyle,
+            highlightWidthPx = base.highlightWidthPx,
+            highlightAlpha = highlightAlpha,
+            shadow = shadow,
+            interaction = base.interaction,
+        )
+        return when (name) {
+            "no_refraction" -> variant(refractionHeight = 0f, refractionAmount = 0f)
+            "no_blur" -> variant(blur = 0f)
+            "no_saturation" -> variant(saturation = 1f)
+            "no_highlight" -> variant(highlightAlpha = 0f)
+            "no_shadow" -> variant(shadow = com.newhu.liquidglass.optics.GlassShadow.NONE)
+            else -> base
+        }
+    }
+
+    private fun captureTerms() {
+        try {
+            val d = resources.displayMetrics.density
+            val base = GlassMaterial.card(d)
+            fun variant(
+                blur: Float = base.blurRadiusPx,
+                refractionHeight: Float = base.refractionHeightPx,
+                refractionAmount: Float = base.refractionAmountPx,
+                saturation: Float = base.saturation,
+                highlightAlpha: Float = base.highlightAlpha,
+                shadow: com.newhu.liquidglass.optics.GlassShadow = base.shadow,
+            ) = GlassMaterial(
+                cornerRadiusDp = base.cornerRadiusDp,
+                blurRadiusPx = blur,
+                refractionHeightPx = refractionHeight,
+                refractionAmountPx = refractionAmount,
+                depthEffect = base.depthEffect,
+                chromaticAberration = base.chromaticAberration,
+                saturation = saturation,
+                highlightStyle = base.highlightStyle,
+                highlightWidthPx = base.highlightWidthPx,
+                highlightAlpha = highlightAlpha,
+                shadow = shadow,
+                interaction = base.interaction,
+            )
+
+            val cases = linkedMapOf(
+                "all" to base,
+                "no_refraction" to variant(refractionHeight = 0f, refractionAmount = 0f),
+                "no_blur" to variant(blur = 0f),
+                "no_saturation" to variant(saturation = 1f),
+                "no_highlight" to variant(highlightAlpha = 0f),
+                "no_shadow" to variant(shadow = com.newhu.liquidglass.optics.GlassShadow.NONE),
+            )
+            val dir = File(this.getExternalFilesDir(null) ?: this.filesDir, "optics").apply { mkdirs() }
+            val sb = StringBuilder("term removal, mean abs delta over 0..255\n")
+            var reference: IntArray? = null
+            for ((name, material) in cases) {
+                overlay.materialOverride = material
+                Log.i("ReferenceStage", "set material for $name refrH=${material.refractionHeightPx} blur=${material.blurRadiusPx}")
+                val result = captureFrame() ?: continue
+                val w = result.bitmap.width
+                val h = result.bitmap.height
+                val pixels = IntArray(w * h)
+                result.bitmap.getPixels(pixels, 0, w, 0, 0, w, h)
+                Log.i(
+                    "ReferenceStage",
+                    "term=$name size=${w}x$h centre=${Integer.toHexString(pixels[(h / 2) * w + w / 2])} " +
+                        "overlayDrew=${overlay.lastCardDrew}",
+                )
+                FileOutputStream(File(dir, "term-$name.png")).use {
+                    result.bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)
+                }
+                if (reference == null) {
+                    reference = pixels
+                    sb.append(name).append(": reference\n")
+                } else {
+                    var sum = 0L
+                    var changed = 0
+                    for (i in pixels.indices) {
+                        val a = pixels[i]
+                        val b = reference[i]
+                        val dr = Math.abs((a shr 16 and 0xFF) - (b shr 16 and 0xFF))
+                        val dg = Math.abs((a shr 8 and 0xFF) - (b shr 8 and 0xFF))
+                        val db = Math.abs((a and 0xFF) - (b and 0xFF))
+                        val delta = (dr + dg + db) / 3
+                        sum += delta
+                        if (delta > 2) changed++
+                    }
+                    sb.append(name)
+                        .append(": mean=").append("%.3f".format(sum.toDouble() / pixels.size))
+                        .append(" changedPx=").append(changed)
+                        .append('\n')
+                }
+            }
+            overlay.materialOverride = null
+            File(dir, "term-removal.txt").writeText(sb.toString())
+            status.text = sb.toString()
+            Log.i("ReferenceStage", sb.toString())
+        } catch (error: Throwable) {
+            Log.e("ReferenceStage", "terms failed", error)
+        }
+    }
+
     private fun captureStage() {
         try {
-            val width = provider.width.takeIf { it > 0 } ?: 1080
-            val height = provider.height.takeIf { it > 0 } ?: 2000
-            val result = com.newhu.liquidglass.optics.GlassParityProbe.renderHardware(width, height) { canvas ->
-                provider.draw(canvas)
-            }
+            val result = captureFrame()
             if (result == null) {
                 status.text = "capture failed: hardware canvas unavailable"
                 Log.e("ReferenceStage", "capture failed: hardware canvas unavailable")
@@ -329,7 +558,7 @@ class ReferenceStageActivity : android.app.Activity() {
             }
             val report = buildString {
                 append("reference stage\n")
-                append("size=").append(width).append('x').append(height).append('\n')
+                append("size=").append(bitmap.width).append('x').append(bitmap.height).append('\n')
                 append("density=").append(resources.displayMetrics.density).append('\n')
                 append("v3=").append(GlassEngineSelection.useV3).append('\n')
                 append("api=").append(Build.VERSION.SDK_INT).append('\n')

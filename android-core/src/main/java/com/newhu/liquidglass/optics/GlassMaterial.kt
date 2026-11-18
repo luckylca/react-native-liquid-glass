@@ -118,6 +118,12 @@ public class GlassMaterial(
             saturation = 1.5f,
             highlightStyle = GlassHighlight.Default(),
             highlightWidthPx = 0.5f * density,
+            shadow = GlassShadow(
+                radiusPx = 24f * density,
+                offsetYPx = (24f / 6f) * density,
+                color = Color.BLACK,
+                alpha = 0.1f,
+            ),
             interaction = GlassInteractionKindSpec.Button,
         )
 
@@ -130,6 +136,12 @@ public class GlassMaterial(
             saturation = 1.5f,
             highlightStyle = GlassHighlight.Default(),
             highlightWidthPx = 0.5f * density,
+            shadow = GlassShadow(
+                radiusPx = 24f * density,
+                offsetYPx = (24f / 6f) * density,
+                color = Color.BLACK,
+                alpha = 0.1f,
+            ),
             interaction = GlassInteractionKindSpec.Static,
         )
 
@@ -142,6 +154,12 @@ public class GlassMaterial(
             saturation = 1.5f,
             highlightStyle = GlassHighlight.Default(),
             highlightWidthPx = 0.5f * density,
+            shadow = GlassShadow(
+                radiusPx = 24f * density,
+                offsetYPx = (24f / 6f) * density,
+                color = Color.BLACK,
+                alpha = 0.1f,
+            ),
             interaction = GlassInteractionKindSpec.Static,
         )
     }

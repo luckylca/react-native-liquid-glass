@@ -115,6 +115,51 @@ public class GlassShapeGeometry private constructor(
         )
 
     /** The four control points as uniform floats, see `GlassUniforms`. */
+    /**
+     * The outline as a [android.graphics.Path].
+     *
+     * The corner is the same three cubic Beziers the shader solves its distance
+     * field against, mirrored into four quadrants. Deriving the shadow's path from
+     * the shader's own control points is what keeps the two silhouettes identical;
+     * approximating the corner with `addRoundRect` would put a squarer curve under a
+     * rounder shape.
+     */
+    public fun toPath(path: android.graphics.Path = android.graphics.Path()): android.graphics.Path {
+        path.reset()
+        if (isRect || isCircle) {
+            path.addRoundRect(
+                0f, 0f, width, height, radiusPx, radiusPx,
+                android.graphics.Path.Direction.CW,
+            )
+            return path
+        }
+        val cx = width * 0.5f
+        val cy = height * 0.5f
+        // points[0..9] are the corner curve in the positive quadrant, starting at the
+        // tangent point on the top edge and ending on the right edge.
+        fun px(i: Int) = controlPoints[i * 2]
+        fun py(i: Int) = controlPoints[i * 2 + 1]
+        path.moveTo(cx, 0f)
+        // top-right
+        path.cubicTo(px(1), py(1), px(2), py(2), px(3), py(3))
+        path.cubicTo(px(4), py(4), px(5), py(5), px(6), py(6))
+        path.cubicTo(px(7), py(7), px(8), py(8), px(9), py(9))
+        // right-bottom, mirrored about the horizontal centre line
+        path.cubicTo(px(8), 2 * cy - py(8), px(7), 2 * cy - py(7), px(6), 2 * cy - py(6))
+        path.cubicTo(px(5), 2 * cy - py(5), px(4), 2 * cy - py(4), px(3), 2 * cy - py(3))
+        path.cubicTo(px(2), 2 * cy - py(2), px(1), 2 * cy - py(1), cx, height)
+        // bottom-left
+        path.cubicTo(2 * cx - px(1), 2 * cy - py(1), 2 * cx - px(2), 2 * cy - py(2), 2 * cx - px(3), 2 * cy - py(3))
+        path.cubicTo(2 * cx - px(4), 2 * cy - py(4), 2 * cx - px(5), 2 * cy - py(5), 2 * cx - px(6), 2 * cy - py(6))
+        path.cubicTo(2 * cx - px(7), 2 * cy - py(7), 2 * cx - px(8), 2 * cy - py(8), 2 * cx - px(9), 2 * cy - py(9))
+        // top-left
+        path.cubicTo(2 * cx - px(8), py(8), 2 * cx - px(7), py(7), 2 * cx - px(6), py(6))
+        path.cubicTo(2 * cx - px(5), py(5), 2 * cx - px(4), py(4), 2 * cx - px(3), py(3))
+        path.cubicTo(2 * cx - px(2), py(2), 2 * cx - px(1), py(1), cx, 0f)
+        path.close()
+        return path
+    }
+
     public fun copyControlPointsInto(out: FloatArray) {
         controlPoints.copyInto(out, 0, 0, min(out.size, controlPoints.size))
     }

@@ -7,6 +7,7 @@ import android.graphics.RenderNode
 import android.graphics.RuntimeShader
 import android.graphics.Shader
 import com.newhu.liquidglass.optics.GlassMaterial
+import com.newhu.liquidglass.optics.GlassShapeGeometry
 import com.newhu.liquidglass.optics.GlassOpticsShader
 import com.newhu.liquidglass.optics.GlassSurfaceDescriptor
 import com.newhu.liquidglass.optics.GlassUniformBinder
@@ -43,6 +44,35 @@ internal class GlassSurfaceRenderer {
     private var appliedEffect: RenderEffect? = null
 
     private val binder = GlassUniformBinder()
+
+    /** Identity of the optical parameter set currently baked into [chainedEffect]. */
+    private var opticalSignature: Int = 0
+
+    /**
+     * Hash of every material input the shader reads.
+     *
+     * Used to decide when the effect chain must be rebuilt. Hashing the inputs rather
+     * than comparing object identity matters because a caller may mutate or replace a
+     * material without telling the renderer, and the frame must still be correct.
+     */
+    private fun opticalSignature(material: GlassMaterial): Int {
+        var result = material.cornerRadiusDp.hashCode()
+        result = 31 * result + material.blurRadiusPx.hashCode()
+        result = 31 * result + material.refractionHeightPx.hashCode()
+        result = 31 * result + material.refractionAmountPx.hashCode()
+        result = 31 * result + material.depthEffect.hashCode()
+        result = 31 * result + material.chromaticAberration.hashCode()
+        result = 31 * result + material.saturation.hashCode()
+        result = 31 * result + material.brightness.hashCode()
+        result = 31 * result + material.contrast.hashCode()
+        result = 31 * result + material.tint.hashCode()
+        result = 31 * result + material.surfaceColor.hashCode()
+        result = 31 * result + material.highlightStyle.hashCode()
+        result = 31 * result + material.highlightWidthPx.hashCode()
+        result = 31 * result + material.highlightAlpha.hashCode()
+        result = 31 * result + material.innerShadow.hashCode()
+        return result
+    }
 
     /** One-shot uniform dump, enabled by the harness. */
     var glassDebugUniforms: Boolean = false
@@ -82,10 +112,15 @@ internal class GlassSurfaceRenderer {
         val node = glassNode ?: RenderNode("LiquidGlassSurface").also { glassNode = it }
 
         node.setPosition(0, 0, width, height)
-        if (appliedEffect !== effect) {
-            node.setRenderEffect(effect)
-            appliedEffect = effect
-        }
+        // Guarding this on identity was wrong. `bind` writes new uniforms into the
+        // same RuntimeShader every frame, so the RenderEffect object is unchanged
+        // while the values behind it are not. Skipping setRenderEffect when the
+        // reference matches left the node's recorded effect pointing at whatever
+        // uniforms existed when it was first attached, so a material change produced
+        // no pixel change at all. Setting it unconditionally is what makes the
+        // uniforms on the current bind the ones the frame uses.
+        node.setRenderEffect(effect)
+        appliedEffect = effect
         val recording = node.beginRecording(width, height)
         try {
             recording.drawRenderNode(scene)
@@ -146,6 +181,17 @@ internal class GlassSurfaceRenderer {
             chainDirty = true
         }
 
+        // The effect is rebuilt whenever the optical inputs change, not only when
+        // the blur does. An effect holds the values its shader had when the effect
+        // was created, so reusing it freezes the material: the uniforms are written
+        // correctly every frame and the frame still draws the old ones.
+        val signature = opticalSignature(descriptor.material)
+        if (signature != opticalSignature) {
+            opticalSignature = signature
+            chainDirty = true
+            opticsEffect = null
+        }
+
         val shaderEffect = opticsEffect ?: RenderEffect
             .createRuntimeShaderEffect(shader, GlassOpticsShader.CONTENT)
             .also {
@@ -175,25 +221,49 @@ internal class GlassSurfaceRenderer {
         val shadow = descriptor.material.shadow
         if (shadow.radiusPx <= 0.0005f || shadow.alpha <= 0.0005f) return
         if (shadow.color == Color.TRANSPARENT) return
-        // Kept as a plain shape draw: the reference's drop shadow is a blurred
-        // outline, not a rendered effect chain, and the hardware path blurs the
-        // mask on the GPU either way.
-        canvas.save()
-        canvas.translate(0f, shadow.offsetYPx)
-        val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
-        paint.color = shadow.color
-        paint.alpha = (Color.alpha(shadow.color) * shadow.alpha).toInt().coerceIn(0, 255)
-        paint.setShadowLayer(shadow.radiusPx, 0f, 0f, shadow.color)
-        canvas.drawRect(
-            0f,
-            0f,
+        // The shadow must follow the shape's real outline, not its bounding box: a
+        // rectangular shadow under a 28dp-radius card shows square corners poking out
+        // beside the rounded ones. The path comes from the same geometry the shader
+        // masks with, so the two agree by construction.
+        //
+        // It is drawn with a blur RenderEffect rather than Paint.setShadowLayer.
+        // setShadowLayer is ignored on a hardware-accelerated canvas, which is why
+        // the shadow contributed exactly zero pixels before this.
+        val geometry = GlassShapeGeometry.of(
             descriptor.widthPx,
             descriptor.heightPx,
-            paint,
+            descriptor.cornerRadiusDp * descriptor.density,
         )
-        paint.setShadowLayer(0f, 0f, 0f, Color.TRANSPARENT)
-        paint.reset()
+        val path = geometry.toPath()
+        val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+        paint.color = Color.argb(
+            (255 * shadow.alpha).toInt().coerceIn(0, 255),
+            Color.red(shadow.color),
+            Color.green(shadow.color),
+            Color.blue(shadow.color),
+        )
+        // A blurred RenderNode, not Paint.setShadowLayer. The hardware pipeline
+        // ignores setShadowLayer entirely, so the previous version drew a solid
+        // opaque shape with no shadow and the shadow term changed zero pixels.
+        val pad = (shadow.radiusPx * 3f).toInt().coerceAtLeast(1)
+        val nodeWidth = descriptor.widthPx.toInt() + pad * 2
+        val nodeHeight = descriptor.heightPx.toInt() + pad * 2
+        if (nodeWidth <= 0 || nodeHeight <= 0) return
+        val node = RenderNode("LiquidGlassShadow")
+        node.setPosition(0, 0, nodeWidth, nodeHeight)
+        node.setRenderEffect(
+            RenderEffect.createBlurEffect(shadow.radiusPx, shadow.radiusPx, Shader.TileMode.DECAL),
+        )
+        val recording = node.beginRecording(nodeWidth, nodeHeight)
+        recording.translate(pad.toFloat(), pad.toFloat())
+        recording.drawPath(path, paint)
+        node.endRecording()
+        canvas.save()
+        canvas.translate(-pad.toFloat(), shadow.offsetYPx - pad.toFloat())
+        canvas.drawRenderNode(node)
         canvas.restore()
+        node.discardDisplayList()
+        paint.reset()
     }
 
     /** Releases every GPU-side object. Must be called from the surface's detach. */
