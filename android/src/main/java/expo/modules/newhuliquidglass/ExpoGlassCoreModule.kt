@@ -15,6 +15,20 @@ internal class ExpoGlassCoreModule : Module() {
     override fun definition() = ModuleDefinition {
         Name("NewHuLiquidGlassCore")
 
+        // Engine selection, read once per surface at construction.
+        //
+        // Exposed as a module function rather than a build flag so the *installed*
+        // APK can be measured A/B/A against the chain the new engine replaces: same
+        // build, same content, same device, same gesture, which is the only way that
+        // comparison means anything. See GlassEngineSelection for why both paths
+        // exist.
+        Function("setEngineSelection") { useV3: Boolean ->
+            com.newhu.liquidglass.rendering.GlassEngineSelection.useV3 = useV3
+        }
+        Function("getEngineSelection") {
+            com.newhu.liquidglass.rendering.GlassEngineSelection.useV3
+        }
+
         View(ExpoGlassProviderCoreView::class) {
             Name("GlassCaptureSource")
             Prop("providerId") { view: ExpoGlassProviderCoreView, id: String -> view.providerId = id }
