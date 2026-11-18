@@ -56,7 +56,7 @@ internal class GlassSurfaceRenderer {
      * than comparing object identity matters because a caller may mutate or replace a
      * material without telling the renderer, and the frame must still be correct.
      */
-    private fun opticalSignature(material: GlassMaterial): Int {
+    private fun opticalSignature(material: GlassMaterial, opticalProgress: Float): Int {
         var result = material.cornerRadiusDp.hashCode()
         result = 31 * result + material.blurRadiusPx.hashCode()
         result = 31 * result + material.refractionHeightPx.hashCode()
@@ -72,6 +72,7 @@ internal class GlassSurfaceRenderer {
         result = 31 * result + material.highlightWidthPx.hashCode()
         result = 31 * result + material.highlightAlpha.hashCode()
         result = 31 * result + material.innerShadow.hashCode()
+        result = 31 * result + opticalProgress.hashCode()
         return result
     }
 
@@ -303,7 +304,11 @@ internal class GlassSurfaceRenderer {
         // the blur does. An effect holds the values its shader had when the effect
         // was created, so reusing it freezes the material: the uniforms are written
         // correctly every frame and the frame still draws the old ones.
-        val signature = opticalSignature(descriptor.material)
+        // The interaction progress is animated every frame, so it belongs in the
+        // signature too: without it a press would change the uniform and the frame
+        // would keep drawing the old value, freezing the optical response at the
+        // start of the gesture.
+        val signature = opticalSignature(descriptor.material, descriptor.motion.opticalProgress)
         if (signature != opticalSignature) {
             opticalSignature = signature
             chainDirty = true
