@@ -338,8 +338,13 @@ Kotlin：`:liquidglass-core:testReleaseUnitTest` **BUILD SUCCESSFUL，66 tests**
    GPU counter），当前只有 completion 时间。
 6. **滚动窗口下的共享 pass**：`sharedPassWanted()` 在 `scrollWindowCaptureActive` 时
    仍让位给 per-surface 渲染，因为 pass 的形状级快照链尚未携带窗口原点。
-7. **测试数与既定基线**：Kotlin 66、Liquid Glass TS 20 均为当前实测；
-   旧基线中的 Hyper UI 17 与 NewHu 157 本阶段未重跑，不作为本报告结论。
+7. **测试数与既定基线**：本阶段实测 206 项全部通过——
+   Kotlin 66、Liquid Glass TS 20、Hyper UI TS 19、NewHu 157、Python 性能门禁 10。
+   Hyper UI 由 17 增至 19，新增两个安全区守卫（`tests/safeArea.test.ts`）。
+8. **视觉验收此前实际没有做过**：第 18 节记录的搜索栏错位是所有数字门禁通过时
+   的真实状态。教训已写成测试，但更普遍的结论是：
+   **像素对齐类缺陷必须看截图**，MAE 只能证明玻璃渲染正确，
+   不能证明它被放在了正确的位置。
 
 ---
 
