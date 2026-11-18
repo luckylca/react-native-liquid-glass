@@ -114,6 +114,16 @@ public class GlassMotionDriver(
     public var frameScheduler: FrameScheduler = ChoreographerFrameScheduler()
 
     /**
+     * True while a spring is still moving and frames are being requested.
+     *
+     * Exposed because "is this surface still animating" is the question a renderer
+     * and a test both need to ask, and the private flag is not it: a driver can have
+     * a live animation with no frame pending (between `advance` and the next
+     * schedule), so the flag alone under-reports.
+     */
+    public val isAnimating: Boolean get() = hasAnimation
+
+    /**
      * Monotonic nanosecond clock used to seed and advance the springs.
      *
      * Injectable so tests drive a deterministic time base. The frame callback
@@ -304,6 +314,16 @@ public class GlassMotionDriver(
     }
 
     private fun retargetAll() {
+        // A static surface has nothing to animate. Requesting frames for it would
+        // make every ornament on a page invalidate itself on every touch, which is
+        // exactly the kind of cost that makes a page feel heavy without looking any
+        // different.
+        if (kind == GlassInteractionKind.STATIC) {
+            hasAnimation = false
+            running = false
+            state.isSettled = true
+            return
+        }
         val now = clockNanos()
         // Always resync to the retarget instant, whether or not a spring was in
         // flight: captureCurrent advances to `now` first, so the new targets take
