@@ -12,20 +12,20 @@ import com.newhu.liquidglass.motion.GlassMotionState
  * over. The renderer turns the pair into uniforms; nothing else has to know the
  * shader's argument names.
  */
-internal class GlassSurfaceDescriptor(
-    var widthPx: Float = 0f,
-    var heightPx: Float = 0f,
-    var cornerRadiusDp: Float = GlassMaterial.RADIUS_CAPSULE,
-    var density: Float = 1f,
-    var material: GlassMaterial = GlassMaterial(),
-    var motion: GlassMotionState = GlassMotionState(),
-    var contentScaleX: Float = 1f,
-    var contentScaleY: Float = 1f,
-    var contentOffsetXPx: Float = 0f,
-    var contentOffsetYPx: Float = 0f,
-    var layerScaleX: Float = 1f,
-    var layerScaleY: Float = 1f,
-    var debugStage: Float = GlassOpticsShader.DebugStage.FINAL,
+public class GlassSurfaceDescriptor(
+    public var widthPx: Float = 0f,
+    public var heightPx: Float = 0f,
+    public var cornerRadiusDp: Float = GlassMaterial.RADIUS_CAPSULE,
+    public var density: Float = 1f,
+    public var material: GlassMaterial = GlassMaterial(),
+    public var motion: GlassMotionState = GlassMotionState(),
+    public var contentScaleX: Float = 1f,
+    public var contentScaleY: Float = 1f,
+    public var contentOffsetXPx: Float = 0f,
+    public var contentOffsetYPx: Float = 0f,
+    public var layerScaleX: Float = 1f,
+    public var layerScaleY: Float = 1f,
+    public var debugStage: Float = GlassOpticsShader.DebugStage.FINAL,
 )
 
 /**
@@ -98,7 +98,6 @@ internal class GlassUniformBinder {
         val motion = descriptor.motion
 
         shader.setFloatUniform(GlassOpticsShader.ORIGIN, originX, originY)
-        shader.setFloatUniform(GlassOpticsShader.SIZE, descriptor.widthPx, descriptor.heightPx)
         shader.setFloatUniform(GlassOpticsShader.RADIUS, geometry.radiusPx)
         shader.setFloatUniform(GlassOpticsShader.HALF_SIZE, descriptor.widthPx * 0.5f, descriptor.heightPx * 0.5f)
         shader.setFloatUniform(
@@ -200,15 +199,23 @@ internal class GlassUniformBinder {
         )
     }
 
+    /**
+     * Writes a colour uniform as normalized components.
+     *
+     * The uniforms are declared `float4`, not `layout(color)`, on purpose. A
+     * `layout(color)` uniform is converted by the framework into the surface's
+     * colour space, and the reference's arithmetic is all done in the sRGB values
+     * the caller passed in — mixing the two would make the tint and highlight
+     * subtly different from the specification on a wide-gamut display. Taking the
+     * eight-bit components as ratios keeps the numbers the reference uses.
+     */
     private fun setColor(shader: RuntimeShader, name: String, color: Int) {
-        shader.setColorUniform(
+        shader.setFloatUniform(
             name,
-            Color.argb(
-                Color.alpha(color),
-                Color.red(color),
-                Color.green(color),
-                Color.blue(color),
-            ),
+            Color.red(color) / 255f,
+            Color.green(color) / 255f,
+            Color.blue(color) / 255f,
+            Color.alpha(color) / 255f,
         )
     }
 

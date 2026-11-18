@@ -32,7 +32,6 @@ internal object GlassOpticsShader {
 
     // Geometry.
     const val ORIGIN = "origin"
-    const val SIZE = "size"
     const val RADIUS = "radius"
     const val HALF_SIZE = "halfSize"
     const val CONTENT_SCALE = "contentScale"
@@ -84,7 +83,6 @@ internal object GlassOpticsShader {
 uniform shader $CONTENT;
 
 uniform float2 $ORIGIN;
-uniform float2 $SIZE;
 uniform float $RADIUS;
 uniform float2 $HALF_SIZE;
 uniform float2 $CONTENT_SCALE;
@@ -186,9 +184,24 @@ float2 gradRoundedRect(float2 p, float2 halfSize, float radius) {
 // Beziers only when the point is inside the corner box; everywhere else the
 // analytic rectangle is exact, which keeps the common case cheap.
 float g2Sdf(float2 p, float2 halfSize, float radius, out float2 normal) {
+    // A zero radius is a plain rectangle, and a radius equal to the short half
+    // axis is a circle. Both collapse the corner curve: with radius == halfHeight
+    // the control points coincide and the Bezier solve becomes ill-conditioned
+    // exactly where every pixel of a circular button lives. The CPU side
+    // short-circuits these, and the shader has to agree or the two disagree along
+    // the whole rim of every capsule and circle in the product.
+    float maxRadius = min(halfSize.x, halfSize.y);
     if (radius < 0.001) {
         normal = gradRoundedRect(p, halfSize, max(radius, 0.001));
         return sdRoundedRect(p, halfSize, radius);
+    }
+    // A square surface at the maximum radius is a circle, and only that case: a
+    // capsule also has radius == half its short axis, but its long axis still runs
+    // flat to the ends, so treating it as a circle would shrink every pill in the
+    // product to a dot. This test mirrors GlassShapeGeometry.of exactly.
+    if (abs(halfSize.x - halfSize.y) <= 0.001 && radius >= maxRadius - 0.001) {
+        normal = p / max(length(p), 1e-5);
+        return length(p) - maxRadius;
     }
     float2 q = abs(p);
     float2 s = sign(p);
@@ -318,7 +331,12 @@ float erfApprox(float value) {
     return sign(value) * y;
 }
 
-void main() {
+// AGSL entry point. `coord` is the fragment position in the shader's own space,
+// which for a runtime shader effect is the content node's coordinate system.
+// The return type is not optional: a `void main()` is accepted by the Kotlin
+// string and rejected by the driver, which is why this is verified by compiling
+// the source on a device rather than by reading it.
+half4 main(float2 coord) {
     float2 hs = max($HALF_SIZE, float2(1e-3));
     float2 shapeCenter = $ORIGIN + hs;
     // The render node's graphics layer scales the glass around its centre, so a

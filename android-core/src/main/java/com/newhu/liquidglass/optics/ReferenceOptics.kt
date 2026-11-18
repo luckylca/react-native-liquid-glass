@@ -211,6 +211,168 @@ public object ReferenceOptics {
         return Pixel(premulRed * coverage, premulGreen * coverage, premulBlue * coverage, outputAlpha * coverage)
     }
 
+    /**
+     * Separable Gaussian matching Skia's `createBlurEffect`.
+     *
+     * The GPU receives its blur from `RenderEffect`, so the oracle has to apply the
+     * same kernel or the comparison measures the blur rather than the optics.
+     * Skia takes a radius and converts it internally: `sigma = radius * 0.57735 +
+     * 0.5`, which is why a radius of 2 is not a two-pixel blur.
+     *
+     * Alpha is deliberately left unblurred in the caller: blurring coverage is
+     * what produces a dark fringe at the rim, because the samples outside the
+     * shape are transparent black and dragging them inward dilutes the colour
+     * without diluting the alpha to match.
+     */
+    public fun gaussianBlurPremultiplied(
+        source: IntArray,
+        width: Int,
+        height: Int,
+        radiusPx: Float,
+    ): IntArray {
+        if (radiusPx <= 0.05f) return source
+        val sigma = radiusPx * 0.57735f + 0.5f
+        val kernelRadius = (sigma * 3f).toInt().coerceAtLeast(1)
+        val kernel = FloatArray(kernelRadius * 2 + 1)
+        var sum = 0f
+        for (i in -kernelRadius..kernelRadius) {
+            val weight = kotlin.math.exp(-(i * i) / (2f * sigma * sigma))
+            kernel[i + kernelRadius] = weight
+            sum += weight
+        }
+        for (i in kernel.indices) kernel[i] /= sum
+
+        // Blur premultiplied channels. Blurring straight colour would drag the
+        // colour of transparent pixels inward and produce the dark rim fringe this
+        // whole exercise is meant to avoid.
+        var current = FloatArray(width * height * 4)
+        for (i in 0 until width * height) {
+            val a = (source[i] ushr 24) and 0xFF
+            current[i * 4] = ((source[i] shr 16) and 0xFF) * a / 255f
+            current[i * 4 + 1] = ((source[i] shr 8) and 0xFF) * a / 255f
+            current[i * 4 + 2] = (source[i] and 0xFF) * a / 255f
+            current[i * 4 + 3] = a.toFloat()
+        }
+        val horizontal = FloatArray(width * height * 4)
+        for (y in 0 until height) {
+            for (x in 0 until width) {
+                var r = 0f
+                var g = 0f
+                var b = 0f
+                var a = 0f
+                for (k in -kernelRadius..kernelRadius) {
+                    val sx = (x + k).coerceIn(0, width - 1)
+                    val weight = kernel[k + kernelRadius]
+                    val index = (y * width + sx) * 4
+                    r += current[index] * weight
+                    g += current[index + 1] * weight
+                    b += current[index + 2] * weight
+                    a += current[index + 3] * weight
+                }
+                val out = (y * width + x) * 4
+                horizontal[out] = r
+                horizontal[out + 1] = g
+                horizontal[out + 2] = b
+                horizontal[out + 3] = a
+            }
+        }
+        val result = IntArray(width * height)
+        for (y in 0 until height) {
+            for (x in 0 until width) {
+                var r = 0f
+                var g = 0f
+                var b = 0f
+                var a = 0f
+                for (k in -kernelRadius..kernelRadius) {
+                    val sy = (y + k).coerceIn(0, height - 1)
+                    val weight = kernel[k + kernelRadius]
+                    val index = (sy * width + x) * 4
+                    r += horizontal[index] * weight
+                    g += horizontal[index + 1] * weight
+                    b += horizontal[index + 2] * weight
+                    a += horizontal[index + 3] * weight
+                }
+                val alpha = a.toInt().coerceIn(0, 255)
+                val red = r.toInt().coerceIn(0, 255)
+                val green = g.toInt().coerceIn(0, 255)
+                val blue = b.toInt().coerceIn(0, 255)
+                result[y * width + x] = (alpha shl 24) or (red shl 16) or (green shl 8) or blue
+            }
+        }
+        return result
+    }
+
+    public fun gaussianBlurRgb(
+        source: IntArray,
+        width: Int,
+        height: Int,
+        radiusPx: Float,
+    ): IntArray {
+        if (radiusPx <= 0.05f) return source
+        val sigma = radiusPx * 0.57735f + 0.5f
+        val kernelRadius = (sigma * 3f).toInt().coerceAtLeast(1)
+        val kernel = FloatArray(kernelRadius * 2 + 1)
+        var sum = 0f
+        for (i in -kernelRadius..kernelRadius) {
+            val weight = kotlin.math.exp(-(i * i) / (2f * sigma * sigma))
+            kernel[i + kernelRadius] = weight
+            sum += weight
+        }
+        for (i in kernel.indices) kernel[i] /= sum
+
+        val alpha = IntArray(width * height)
+        for (i in alpha.indices) alpha[i] = (source[i] ushr 24) and 0xFF
+        var current = FloatArray(width * height * 3)
+        for (i in 0 until width * height) {
+            current[i * 3] = ((source[i] shr 16) and 0xFF) * ((source[i] ushr 24) and 0xFF) / 255f
+            current[i * 3 + 1] = ((source[i] shr 8) and 0xFF) * ((source[i] ushr 24) and 0xFF) / 255f
+            current[i * 3 + 2] = (source[i] and 0xFF) * ((source[i] ushr 24) and 0xFF) / 255f
+        }
+        val horizontal = FloatArray(width * height * 3)
+        for (y in 0 until height) {
+            for (x in 0 until width) {
+                var r = 0f
+                var g = 0f
+                var b = 0f
+                for (k in -kernelRadius..kernelRadius) {
+                    val sx = (x + k).coerceIn(0, width - 1)
+                    val weight = kernel[k + kernelRadius]
+                    val index = (y * width + sx) * 3
+                    r += current[index] * weight
+                    g += current[index + 1] * weight
+                    b += current[index + 2] * weight
+                }
+                val out = (y * width + x) * 3
+                horizontal[out] = r
+                horizontal[out + 1] = g
+                horizontal[out + 2] = b
+            }
+        }
+        val result = IntArray(width * height)
+        for (y in 0 until height) {
+            for (x in 0 until width) {
+                var r = 0f
+                var g = 0f
+                var b = 0f
+                for (k in -kernelRadius..kernelRadius) {
+                    val sy = (y + k).coerceIn(0, height - 1)
+                    val weight = kernel[k + kernelRadius]
+                    val index = (sy * width + x) * 3
+                    r += horizontal[index] * weight
+                    g += horizontal[index + 1] * weight
+                    b += horizontal[index + 2] * weight
+                }
+                val a = alpha[y * width + x]
+                val scale = if (a == 0) 0f else 255f / a
+                val red = (r * scale).toInt().coerceIn(0, 255)
+                val green = (g * scale).toInt().coerceIn(0, 255)
+                val blue = (b * scale).toInt().coerceIn(0, 255)
+                result[y * width + x] = (a shl 24) or (red shl 16) or (green shl 8) or blue
+            }
+        }
+        return result
+    }
+
     /** The reference `circleMap`, the band's displacement ramp. */
     public fun circleMap(x: Float): Float {
         val v = x.coerceIn(0f, 1f)

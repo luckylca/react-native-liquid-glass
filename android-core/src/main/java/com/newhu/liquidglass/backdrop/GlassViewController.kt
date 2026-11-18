@@ -3,6 +3,7 @@ package com.newhu.liquidglass.backdrop
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Matrix
+import android.graphics.RenderNode
 import android.os.Build
 import android.view.MotionEvent
 import android.view.View
@@ -60,6 +61,28 @@ private const val PASS_SAMPLE_AUDIT = true
 public class GlassViewController(private val host: View) {
 
     private val renderer = GlassViewRenderer()
+
+    /**
+     * The v3 engine for this surface.
+     *
+     * Selected per surface rather than globally so a page can be migrated one
+     * component at a time and an A/B run compares the two renderers on the same
+     * content in the same APK. [useV3Engine] off keeps the previous chain, which
+     * is what makes the performance comparison honest: the optimisation is
+     * measured against the code it replaced, not against a remembered number.
+     */
+    private val engine by lazy {
+        com.newhu.liquidglass.rendering.GlassSurfaceHost(host.resources.displayMetrics.density)
+    }
+
+    /** True when this surface draws through the v3 optical core. */
+    public var useV3Engine: Boolean = com.newhu.liquidglass.rendering.GlassEngineSelection.useV3
+        set(value) {
+            if (field == value) return
+            field = value
+            if (!value) engine.release()
+            host.invalidate()
+        }
     private val locationSelf = IntArray(2)
     private val locationProvider = IntArray(2)
     private val relativePosition = FloatArray(2)
@@ -403,6 +426,7 @@ public class GlassViewController(private val host: View) {
         provider?.unregisterConsumer(host)
         resetNativePress()
         renderer.release()
+        engine.release()
     }
 
     private fun resetNativePress() {
@@ -707,6 +731,14 @@ public class GlassViewController(private val host: View) {
             backdrop?.hasRecording == true && providerNode != null
         if (canSample) LiquidGlassPerfTelemetry.backdropSample()
 
+        // The v3 engine is tried first. It returns false when it cannot run — an
+        // API level below 33, a shader that failed to link, or no scene to sample
+        // — and the older tiers below it stay as the compatibility path so a
+        // device that cannot run AGSL still shows a plausible surface.
+        if (canSample && useV3Engine && drawWithV3Engine(canvas, providerNode!!, frame)) {
+            return
+        }
+
         when {
             canSample && tier == GlassRenderTier.SHADER && Build.VERSION.SDK_INT >= 33 ->
                 renderer.drawEffectGlass(canvas, providerNode!!, frame, useShader = true)
@@ -717,6 +749,78 @@ public class GlassViewController(private val host: View) {
             else ->
                 renderer.drawPlainScrim(canvas, frame, resolveScrimColor())
         }
+    }
+
+    /**
+     * Draws through the v3 optical core.
+     *
+     * The controller still owns the coordinate story: it resolves where the
+     * recorded scene's origin sits relative to this surface and hands that to the
+     * engine. The engine never queries the ViewTree, so the window/provider/
+     * recorded-origin/scroll-offset conversions stay in one place instead of being
+     * re-derived in two.
+     */
+    private fun drawWithV3Engine(canvas: Canvas, providerNode: RenderNode, frame: GlassFrame): Boolean {
+        if (!com.newhu.liquidglass.rendering.GlassEngineSelection.supportsEngine(Build.VERSION.SDK_INT)) {
+            return false
+        }
+        val density = frame.densityScale.coerceAtLeast(0.01f)
+        engine.setSize(frame.widthPx, frame.heightPx)
+        engine.setCornerRadiusDp(
+            if (cornerRadiusDp < 0f) {
+                com.newhu.liquidglass.optics.GlassMaterial.RADIUS_CAPSULE
+            } else {
+                cornerRadiusDp
+            },
+        )
+        engine.setMaterial(
+            engine.materialFromLegacy(
+                cornerRadiusDp = if (cornerRadiusDp < 0f) {
+                    com.newhu.liquidglass.optics.GlassMaterial.RADIUS_CAPSULE
+                } else {
+                    cornerRadiusDp
+                },
+                blurRadiusDp = blurRadiusDp,
+                refractionHeightDp = refractionHeightDp,
+                refractionAmountDp = refractionAmountDp,
+                depthEffect = referenceDepthEffect,
+                chromaticAberration = chromaticAberration > 0.5f,
+                saturation = saturation,
+                brightness = brightness,
+                contrast = contrast,
+                tintColor = glassTintColor,
+                surfaceColor = glassSurfaceColor,
+                highlightStyle = referenceHighlightStyle,
+                highlightColor = referenceHighlightColor,
+                highlightFalloff = referenceHighlightFalloff,
+                highlightWidthDp = highlightWidthDp,
+                highlightAlpha = highlightAlpha,
+                innerShadowAlpha = innerShadowStrength,
+                innerShadowRadiusDp = 4f,
+                outerShadowAlpha = referenceOuterShadowAlpha,
+                outerShadowRadiusDp = referenceOuterShadowRadiusDp,
+                interactionProfile = referenceInteractionProfile,
+            ),
+        )
+        engine.setContentScale(frame.contentScaleX, frame.contentScaleY)
+        engine.setContentOffset(frame.contentOffsetXPx, frame.contentOffsetYPx)
+        engine.setScene(providerNode, frame.relativeX, frame.relativeY)
+
+        val motionState = engine.motion.state
+        motionState.pressProgress = frame.interactionProgress.coerceIn(0f, 1f)
+        motionState.opticalProgress = frame.interactionProgress.coerceIn(0f, 1f)
+        motionState.pointerX = dragX / density
+        motionState.pointerY = dragY / density
+        motionState.velocityX = dragVelocityX / density
+        motionState.velocityY = dragVelocityY / density
+        motionState.scaleX = frame.layerScaleX
+        motionState.scaleY = frame.layerScaleY
+        engine.setLayerScale(frame.layerScaleX, frame.layerScaleY)
+
+        engine.drawShadow(canvas)
+        val drew = engine.draw(canvas)
+        if (drew) LiquidGlassPerfTelemetry.effectBuild()
+        return drew
     }
 
     private fun buildFrame(): GlassFrame {

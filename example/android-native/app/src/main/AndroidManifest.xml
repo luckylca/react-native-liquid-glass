@@ -20,5 +20,9 @@
             android:name=".ShapeMatrixActivity"
             android:configChanges="orientation|screenSize"
             android:exported="true" />
+        <activity
+            android:name=".OpticsParityActivity"
+            android:configChanges="orientation|screenSize"
+            android:exported="true" />
     </application>
 </manifest>
