@@ -29,6 +29,16 @@ internal class ExpoGlassCoreModule : Module() {
             com.newhu.liquidglass.rendering.GlassEngineSelection.useV3
         }
 
+        // Same route as the telemetry opt-in, so an installed release APK can be
+        // swept from adb without rebuilding:
+        //   adb shell settings put global newhu_glass_engine 0   # legacy
+        //   adb shell settings put global newhu_glass_engine 1   # v3
+        OnCreate {
+            val resolver = appContext.reactContext?.contentResolver ?: return@OnCreate
+            val selection = Settings.Global.getInt(resolver, "newhu_glass_engine", 1)
+            com.newhu.liquidglass.rendering.GlassEngineSelection.useV3 = selection != 0
+        }
+
         View(ExpoGlassProviderCoreView::class) {
             Name("GlassCaptureSource")
             Prop("providerId") { view: ExpoGlassProviderCoreView, id: String -> view.providerId = id }
