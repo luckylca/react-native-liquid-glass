@@ -1,5 +1,6 @@
 package com.newhu.liquidglass.rendering
 
+import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.RenderEffect
@@ -72,6 +73,123 @@ internal class GlassSurfaceRenderer {
         result = 31 * result + material.highlightAlpha.hashCode()
         result = 31 * result + material.innerShadow.hashCode()
         return result
+    }
+
+    /** Cached soft shadow silhouette; rebuilt only when the shape changes. */
+    private var shadowBitmap: Bitmap? = null
+
+    /** Identity of the shape [shadowBitmap] was built for. */
+    private var shadowBitmapKey: Int = 0
+
+    private fun shadowCacheKey(
+        descriptor: GlassSurfaceDescriptor,
+        shadow: com.newhu.liquidglass.optics.GlassShadow,
+    ): Int {
+        var result = descriptor.widthPx.hashCode()
+        result = 31 * result + descriptor.heightPx.hashCode()
+        result = 31 * result + descriptor.cornerRadiusDp.hashCode()
+        result = 31 * result + descriptor.density.hashCode()
+        result = 31 * result + shadow.radiusPx.hashCode()
+        result = 31 * result + shadow.alpha.hashCode()
+        return result
+    }
+
+    /**
+     * Rasterises the outline into a bitmap and blurs it.
+     *
+     * The blur is a stack-blur approximation of a Gaussian: three box passes converge
+     * on one and run in linear time, which keeps a 78px radius affordable for the
+     * large catalogue surfaces. It is built once per shape, so the cost does not sit
+     * on the frame path.
+     */
+    private fun renderShadowBitmap(
+        path: android.graphics.Path,
+        descriptor: GlassSurfaceDescriptor,
+        shadow: com.newhu.liquidglass.optics.GlassShadow,
+        pad: Int,
+    ): Bitmap {
+        val width = (descriptor.widthPx.toInt() + pad * 2).coerceAtLeast(1)
+        val height = (descriptor.heightPx.toInt() + pad * 2).coerceAtLeast(1)
+        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        canvas.translate(pad.toFloat(), pad.toFloat())
+        val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+        paint.color = Color.BLACK
+        canvas.drawPath(path, paint)
+        // A Gaussian sigma is about radius/3, matching the reference's outer-shadow
+        // treatment. Using the radius itself as sigma spreads the shadow 3x too far and
+        // leaves almost nothing under the edge where it is meant to read.
+        val blurred = boxBlur(bitmap, (shadow.radiusPx / 3f).coerceAtLeast(0.5f))
+        // Tint and scale to the requested opacity in one pass.
+        val pixels = IntArray(blurred.width * blurred.height)
+        blurred.getPixels(pixels, 0, blurred.width, 0, 0, blurred.width, blurred.height)
+        // shadow.alpha is the opacity of the shadow *paint*; the color's own alpha is
+        // separate and is already opaque for the catalogue shadow. Multiplying the two
+        // again would darken a 0.1-alpha shadow to 0.1*255/255 and also drop it a
+        // further factor of 255 when the colour is pure black with full alpha.
+        val colorAlpha = Color.alpha(shadow.color) / 255f
+        val alphaScale = (shadow.alpha * colorAlpha).coerceIn(0f, 1f)
+        val red = Color.red(shadow.color)
+        val green = Color.green(shadow.color)
+        val blue = Color.blue(shadow.color)
+        for (i in pixels.indices) {
+            val coverage = (pixels[i] ushr 24) and 0xFF
+            if (coverage == 0) continue
+            val a = (coverage * alphaScale).toInt().coerceIn(0, 255)
+            pixels[i] = (a shl 24) or (red shl 16) or (green shl 8) or blue
+        }
+        val result = Bitmap.createBitmap(pixels, blurred.width, blurred.height, Bitmap.Config.ARGB_8888)
+        if (blurred !== bitmap) blurred.recycle()
+        bitmap.recycle()
+        return result
+    }
+
+    /** Three box passes, the standard linear-time Gaussian approximation. */
+    private fun boxBlur(source: Bitmap, sigma: Float): Bitmap {
+        val radius = (sigma * 3f).toInt().coerceAtLeast(1)
+        var current = source
+        repeat(3) {
+            current = boxPass(current, radius)
+        }
+        return current
+    }
+
+    private fun boxPass(source: Bitmap, radius: Int): Bitmap {
+        val width = source.width
+        val height = source.height
+        val input = IntArray(width * height)
+        source.getPixels(input, 0, width, 0, 0, width, height)
+        val horizontal = IntArray(width * height)
+        val window = radius * 2 + 1
+        for (y in 0 until height) {
+            val row = y * width
+            var sum = 0
+            for (x in -radius..radius) {
+                sum += (input[row + x.coerceIn(0, width - 1)] ushr 24) and 0xFF
+            }
+            for (x in 0 until width) {
+                horizontal[row + x] = (sum / window) shl 24
+                val outIndex = (x - radius).coerceIn(0, width - 1)
+                val inIndex = (x + radius + 1).coerceIn(0, width - 1)
+                sum += ((input[row + inIndex] ushr 24) and 0xFF) -
+                    ((input[row + outIndex] ushr 24) and 0xFF)
+            }
+        }
+        val output = IntArray(width * height)
+        for (x in 0 until width) {
+            var sum = 0
+            for (y in -radius..radius) {
+                sum += (horizontal[y.coerceIn(0, height - 1) * width + x] ushr 24) and 0xFF
+            }
+            for (y in 0 until height) {
+                output[y * width + x] = (sum / window) shl 24
+                val outIndex = (y - radius).coerceIn(0, height - 1)
+                val inIndex = (y + radius + 1).coerceIn(0, height - 1)
+                sum += ((horizontal[inIndex * width + x] ushr 24) and 0xFF) -
+                    ((horizontal[outIndex * width + x] ushr 24) and 0xFF)
+            }
+        }
+        return Bitmap.createBitmap(output, width, height, Bitmap.Config.ARGB_8888)
     }
 
     /** One-shot uniform dump, enabled by the harness. */
@@ -229,10 +347,18 @@ internal class GlassSurfaceRenderer {
         // It is drawn with a blur RenderEffect rather than Paint.setShadowLayer.
         // setShadowLayer is ignored on a hardware-accelerated canvas, which is why
         // the shadow contributed exactly zero pixels before this.
+        // RADIUS_CAPSULE (-1) is a sentinel meaning "half the short side", not a
+        // radius. Dividing it straight through produced a negative radius and an
+        // empty outline, so the shadow drew nothing at any setting.
+        val radiusPx = if (descriptor.cornerRadiusDp <= GlassMaterial.RADIUS_CAPSULE + 0.001f) {
+            minOf(descriptor.widthPx, descriptor.heightPx) * 0.5f
+        } else {
+            descriptor.cornerRadiusDp * descriptor.density
+        }
         val geometry = GlassShapeGeometry.of(
             descriptor.widthPx,
             descriptor.heightPx,
-            descriptor.cornerRadiusDp * descriptor.density,
+            radiusPx,
         )
         val path = geometry.toPath()
         val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
@@ -245,29 +371,48 @@ internal class GlassSurfaceRenderer {
         // A blurred RenderNode, not Paint.setShadowLayer. The hardware pipeline
         // ignores setShadowLayer entirely, so the previous version drew a solid
         // opaque shape with no shadow and the shadow term changed zero pixels.
+        // The blur spreads the silhouette by roughly 3 sigma, so the node needs that
+        // much margin on every side or the soft falloff is clipped off square.
         val pad = (shadow.radiusPx * 3f).toInt().coerceAtLeast(1)
         val nodeWidth = descriptor.widthPx.toInt() + pad * 2
         val nodeHeight = descriptor.heightPx.toInt() + pad * 2
         if (nodeWidth <= 0 || nodeHeight <= 0) return
-        val node = RenderNode("LiquidGlassShadow")
-        node.setPosition(0, 0, nodeWidth, nodeHeight)
-        node.setRenderEffect(
-            RenderEffect.createBlurEffect(shadow.radiusPx, shadow.radiusPx, Shader.TileMode.DECAL),
+        // Draw the shadow as a pre-blurred bitmap.
+        //
+        // Two approaches do not work on a View-backed hardware canvas and both were
+        // tried before this:
+        //   * `Canvas.drawRenderNode` of a node recorded outside this view's display
+        //     list produces no output — a probe painting 1443x1118 of solid red
+        //     landed zero pixels, while the same rect through `drawRect` filled the
+        //     screen.
+        //   * `Paint.setShadowLayer` is documented as ignored on the hardware path.
+        //
+        // A software bitmap blurred once and cached sidesteps both. The blur cost is
+        // paid when the shape changes, not per frame, and the shadow is a soft
+        // silhouette so the blur is a legitimate way to produce it.
+        val cacheKey = shadowCacheKey(descriptor, shadow)
+        val shadowBitmap = shadowBitmap?.takeIf { cacheKey == shadowBitmapKey }
+            ?: renderShadowBitmap(path, descriptor, shadow, pad).also {
+                shadowBitmap = it
+                shadowBitmapKey = cacheKey
+            }
+        val dst = android.graphics.RectF(
+            -pad.toFloat(),
+            shadow.offsetYPx - pad.toFloat(),
+            -pad.toFloat() + shadowBitmap.width,
+            shadow.offsetYPx - pad.toFloat() + shadowBitmap.height,
         )
-        val recording = node.beginRecording(nodeWidth, nodeHeight)
-        recording.translate(pad.toFloat(), pad.toFloat())
-        recording.drawPath(path, paint)
-        node.endRecording()
-        canvas.save()
-        canvas.translate(-pad.toFloat(), shadow.offsetYPx - pad.toFloat())
-        canvas.drawRenderNode(node)
-        canvas.restore()
-        node.discardDisplayList()
+        val bitmapPaint = android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG)
+        canvas.drawBitmap(shadowBitmap, null, dst, bitmapPaint)
+        paint.reset()
         paint.reset()
     }
 
     /** Releases every GPU-side object. Must be called from the surface's detach. */
     fun release() {
+        shadowBitmap?.recycle()
+        shadowBitmap = null
+        shadowBitmapKey = 0
         glassNode?.discardDisplayList()
         glassNode = null
         opticsEffect = null
