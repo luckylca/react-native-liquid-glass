@@ -262,6 +262,23 @@ public object GlassParityProbe {
     }
 
     /**
+     * Runs arbitrary drawing code on a hardware canvas and reads the pixels back.
+     *
+     * Exposed so a measurement of scenery the optical probe does not model — the
+     * shared multi-shape pass, for instance — still gets a real GPU surface instead
+     * of the software canvas that silently ignores render effects.
+     */
+    public fun renderHardware(
+        widthPx: Int,
+        heightPx: Int,
+        block: (Canvas) -> Unit,
+    ): Result? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return null
+        if (widthPx <= 0 || heightPx <= 0) return null
+        return drawOnGpu(widthPx, heightPx, block)
+    }
+
+    /**
      * Software fallback.
      *
      * A software canvas ignores `RenderEffect`, so a result from here has the

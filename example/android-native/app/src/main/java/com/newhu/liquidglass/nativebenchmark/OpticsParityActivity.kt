@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.RectF
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
@@ -15,6 +16,8 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import com.newhu.liquidglass.core.SharedGlassEntry
+import com.newhu.liquidglass.core.SharedGlassPass
 import com.newhu.liquidglass.optics.GlassMaterial
 import com.newhu.liquidglass.optics.GlassParityProbe
 import com.newhu.liquidglass.optics.GlassShapeGeometry
@@ -88,6 +91,7 @@ internal class OpticsParityActivity : Activity() {
             return "RuntimeShader needs API 33; this device is API ${Build.VERSION.SDK_INT}"
         }
         val report = StringBuilder()
+        report.append(measureSharedPassBand())
         val canvas = Canvas()
         val cases = buildCases()
         val results = mutableListOf<Pair<String, PixelDiff.Report>>()
@@ -416,6 +420,111 @@ internal class OpticsParityActivity : Activity() {
         }
         return array
     }
+
+    /**
+     * Measures the band the shared pass used to paint over the page.
+     *
+     * This is the defect that forced the shared pass off: inside its shapes it
+     * matched the per-surface renderer (MAE 0.41), but outside them it shifted the
+     * page by 45/255, so a rectangular tone change was visible around every glass
+     * element.
+     *
+     * The test is direct rather than visual. A flat backdrop is drawn, the pass is
+     * composited over it, and every pixel outside every shape is compared with the
+     * flat colour. A correct additive pass leaves those pixels bit-identical; the
+     * old one could not.
+     */
+    private fun measureSharedPassBand(): String {
+        if (Build.VERSION.SDK_INT < 33) return "shared pass: needs API 33\n"
+        val width = 320
+        val height = 220
+        val backdrop = Color.rgb(64, 128, 192)
+
+        val sceneBitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        Canvas(sceneBitmap).drawColor(backdrop)
+        val scene = android.graphics.RenderNode("BandScene")
+        scene.setPosition(0, 0, width, height)
+        val sceneRecording = scene.beginRecording(width, height)
+        try {
+            sceneRecording.drawBitmap(sceneBitmap, 0f, 0f, null)
+        } finally {
+            scene.endRecording()
+        }
+
+        // Two shapes, which is the minimum the pass accepts, carrying a real
+        // material rather than zeros.
+        //
+        // This matters: with an all-zero uniform block the shader's own coverage
+        // test rejects every pixel, the pass emits transparent black, and SrcOver
+        // and Plus then produce the *same* result — so a probe built on zeros
+        // reports a clean band even with the defect reintroduced. It was verified
+        // by mutating the blend back to SrcOver and watching the measurement stay
+        // at zero, which is what a test that cannot fail looks like.
+        val entries = listOf(
+            SharedGlassPass.testEntry(RectF(30f, 30f, 150f, 90f)),
+            SharedGlassPass.testEntry(RectF(170f, 120f, 300f, 180f)),
+        )
+
+        val previousEnabled = SharedGlassPass.ENABLED
+        val result = runCatching {
+            GlassParityProbe.renderHardware(width, height) { canvas ->
+                canvas.drawColor(backdrop)
+                SharedGlassPass.setEnabled(true)
+                SharedGlassPass.draw(canvas, width, height, scene, entries)
+            }
+        }.onFailure { Log.e("OpticsParity", "band probe failed", it) }
+            .getOrNull()
+        SharedGlassPass.setEnabled(previousEnabled)
+
+        if (result == null) return "shared pass: probe unavailable\n"
+        if (!result.hardwareAccelerated) return "shared pass: no hardware canvas, unmeasured\n"
+
+        val pixels = IntArray(width * height)
+        result.bitmap.getPixels(pixels, 0, width, 0, 0, width, height)
+        var worst = 0
+        var outside = 0
+        var insideMax = 0
+        var clipped = 0
+        for (y in 0 until height) {
+            for (x in 0 until width) {
+                val pixel = pixels[y * width + x]
+                val delta = maxOf(
+                    kotlin.math.abs(Color.red(pixel) - Color.red(backdrop)),
+                    kotlin.math.abs(Color.green(pixel) - Color.green(backdrop)),
+                    kotlin.math.abs(Color.blue(pixel) - Color.blue(backdrop)),
+                )
+                if (insideAnyShape(x.toFloat(), y.toFloat(), entries)) {
+                    if (delta > insideMax) insideMax = delta
+                    // The glass carries the scene it sampled, so it must not read as
+                    // light added on top of the scene. A saturated channel here means
+                    // the pass is compositing additively and the glass has gone white.
+                    if (Color.red(pixel) >= 255 || Color.green(pixel) >= 255 || Color.blue(pixel) >= 255) {
+                        clipped++
+                    }
+                } else {
+                    outside++
+                    if (delta > worst) worst = delta
+                }
+            }
+        }
+        savePng(result.bitmap, "shared_pass_band.png")
+        // Both halves are required. A pass that draws nothing has a clean band and
+        // no glass, so measuring only the band would report success for a node the
+        // driver silently dropped — which is exactly how the first version of this
+        // probe passed a mutated build.
+        val bandClean = worst <= 1
+        val drewGlass = insideMax > 8
+        // Additive compositing shows up as clipped white inside the shapes.
+        val notAdditive = clipped == 0
+        val verdict = if (bandClean && drewGlass && notAdditive) "PASS" else "FAIL"
+        return "shared pass band: outside=$outside worst=$worst/255 insideMax=$insideMax " +
+            "clipped=$clipped band=${if (bandClean) "clean" else "dirty"} " +
+            "glass=${if (drewGlass) "drawn" else "absent"} " +
+            "composite=${if (notAdditive) "over" else "additive"} $verdict\n"
+    }
+
+    private fun insideAnyShape(x: Float, y: Float, entries: List<SharedGlassEntry>): Boolean =
+        entries.any { x >= it.bounds.left - 1f && x <= it.bounds.right + 1f && y >= it.bounds.top - 1f && y <= it.bounds.bottom + 1f }
 
     private fun savePng(bitmap: Bitmap, name: String) {
         runCatching {
