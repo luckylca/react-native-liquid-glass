@@ -27,7 +27,7 @@ import {
     TopAppBar,
     useLiquidGlassTheme,
 } from '@newhu/react-native-liquid-glass';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
 /**
@@ -43,9 +43,13 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 export default function App() {
     return (
         <GestureHandlerRootView style={{ flex: 1 }}>
-            <LiquidGlassProvider mode="system" inlineBackdropByDefault>
-                <Demo />
-            </LiquidGlassProvider>
+            {/* SafeAreaView reads from context; without a provider above it the demo
+                crashes on mount with "No safe area value available". */}
+            <SafeAreaProvider>
+                <LiquidGlassProvider mode="system" inlineBackdropByDefault>
+                    <Demo />
+                </LiquidGlassProvider>
+            </SafeAreaProvider>
         </GestureHandlerRootView>
     );
 }
@@ -92,7 +96,7 @@ function Demo() {
                                  * One material profile per role. `variant` picks the
                                  * optical parameters; `sampling` picks what it samples.
                                  */}
-                                <GlassSurface variant="card" sampling="local" style={{ padding: theme.spacing.lg }}>
+                                <GlassSurface variant="card" sampling="backdrop" style={{ padding: theme.spacing.lg }}>
                                     <View style={{ gap: theme.spacing.xs }}>
                                         <Text type="headline1">折射、色散与高光</Text>
                                         <Text type="body2" color={theme.colors.onGlassSecondary}>
@@ -101,11 +105,11 @@ function Demo() {
                                     </View>
                                 </GlassSurface>
 
-                                <GlassSurface variant="preferencePanel" sampling="local" style={{ padding: theme.spacing.lg }}>
+                                <GlassSurface variant="preferencePanel" sampling="backdrop" style={{ padding: theme.spacing.lg }}>
                                     <Text type="body1">variant=&quot;preferencePanel&quot;</Text>
                                 </GlassSurface>
 
-                                <GlassSurface variant="control" sampling="local" style={{ padding: theme.spacing.md }}>
+                                <GlassSurface variant="control" sampling="backdrop" style={{ padding: theme.spacing.md }}>
                                     <Text type="body2" color={theme.colors.onGlassSecondary}>
                                         variant=&quot;control&quot; — 小尺寸控件用的材质
                                     </Text>
@@ -124,7 +128,7 @@ function Demo() {
 
                         {tab === 1 ? (
                             <>
-                                <GlassSurface variant="search" sampling="local">
+                                <GlassSurface variant="search" sampling="backdrop">
                                     <SearchBar
                                         value={query}
                                         onChangeText={setQuery}
@@ -133,7 +137,7 @@ function Demo() {
                                     />
                                 </GlassSurface>
 
-                                <GlassSurface variant="preferencePanel" sampling="local">
+                                <GlassSurface variant="preferencePanel" sampling="backdrop">
                                     <SurfaceGroup>
                                         <ListRow
                                             title="开关"
@@ -158,7 +162,7 @@ function Demo() {
                                     </SurfaceGroup>
                                 </GlassSurface>
 
-                                <GlassSurface variant="control" sampling="local" style={{ padding: theme.spacing.lg }}>
+                                <GlassSurface variant="control" sampling="backdrop" style={{ padding: theme.spacing.lg }}>
                                     <View style={{ gap: theme.spacing.sm }}>
                                         <Text type="footnote1" color={theme.colors.onGlassSecondary}>
                                             参考滑杆：按比例取值，0..1
