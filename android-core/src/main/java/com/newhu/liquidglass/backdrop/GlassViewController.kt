@@ -223,6 +223,17 @@ public class GlassViewController(private val host: View) {
     public var interactionProgress: Float = 0f
         set(value) {
             val next = value.coerceIn(0f, 1f)
+            // Single owner. The JS layer sets progress to 1 or 0 instantly on
+            // press-in/press-out and feeds velocity separately; the engine runs its
+            // own spring from the same touch. Letting both write the animated value
+            // is the old chain's defining defect — two systems fighting for one
+            // number, which reads as a doubled, stuttering response. When v3 is
+            // drawing it owns the animation, so the JS value is recorded but does not
+            // command a second spring.
+            if (useV3Engine && com.newhu.liquidglass.rendering.GlassEngineSelection.supportsEngine(Build.VERSION.SDK_INT)) {
+                field = next
+                return
+            }
             if (referenceInteractionProfile != 0) {
                 invalidating(field, next, GlassDirtyKind.OPTICS_DIRTY) { field = it }
                 return
