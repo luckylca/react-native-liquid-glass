@@ -147,3 +147,40 @@ G2 几何、真实模糊、七抽头色散，但它只在 `sampling="backdrop"` 
 按 Ethan 的指示，先做 `GlassSurface` 端到端：
 在独立 Android Demo 里用真实背景采样跑通 v3，截图对照参考，
 然后让 npm 包接口默认使用它，最后才做 Button / Switch / Slider / TabBar。
+
+
+## 2026-11-19 追记：还有哪些组件没走到玻璃引擎
+
+`GlassSurface` 的 `resolvedRenderMode` 需要 `sampling === 'backdrop'` **且** 存在
+`GlassHostContext` 的 host：
+
+```ts
+const resolvedRenderMode =
+  runtime?.tokens.enabled && resolvedSampling === 'backdrop'
+  && Platform.OS === 'android' && host && runtime.tokens.quality !== 'fallback'
+    ? 'backdrop' : 'local';
+```
+
+两条都满足才走 v3 AGSL，否则静默落到 `LocalGlassMaterial`（Skia 程序化材质，不采样背景）。
+所以"组件用了 GlassSurface"不等于"组件有液态玻璃"。
+
+### 库内组件
+
+`Surface` 的 `sampling` 默认是 `local`。库内 12 处显式写 `sampling="backdrop"`：
+
+BottomSheet、Dialog、GlassButton、GlassFab、Menu、ReferenceSlider、ReferenceTabBar（3 处）、
+Snackbar、Switch、TopAppBar。
+
+其余经过 `Surface` 但没传 `sampling` 的走 local。`Surface.tsx` 里记着实测依据：Settings 页
+present-interval 超 1.5× vsync 的比例，local 3.5%，backdrop + 内容 in flow 13.4%，backdrop +
+内容 aboveGlass 22%；**大卡片应当保持 local，backdrop 只在小表面上划算**。这条不要为了"看起来
+更玻璃"就推翻。
+
+### 应用侧
+
+- NewHu 已挂 `GlassMaterialProvider`（`src/ui/adapters/liquidGlass.tsx` 的 `MaterialScope`），
+  `themeBackdrop={<ThemeBackdrop/>}`，所以 host 是存在的。之前"没挂 provider"的判断是错的。
+- `PreviewPanel`（`sampling="local"`）是主题选择器里静态缩略图的**降级**分支，刻意用 local，
+  不是漏改。
+- 真正仍缺玻璃的 7 个组件未变：NavigationBar、ListRow、Input、Checkbox、SegmentedControl、
+  NumberWheel、ProgressIndicator。它们根本没经过 `GlassSurface`。
