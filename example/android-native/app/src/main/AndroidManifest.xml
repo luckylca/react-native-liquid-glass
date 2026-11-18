@@ -25,6 +25,10 @@
             android:configChanges="orientation|screenSize"
             android:exported="true" />
         <activity
+            android:name=".ReferenceStageActivity"
+            android:configChanges="orientation|screenSize"
+            android:exported="true" />
+        <activity
             android:name=".TouchMotionActivity"
             android:configChanges="orientation|screenSize"
             android:exported="true" />

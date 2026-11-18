@@ -44,6 +44,9 @@ internal class GlassSurfaceRenderer {
 
     private val binder = GlassUniformBinder()
 
+    /** One-shot uniform dump, enabled by the harness. */
+    var glassDebugUniforms: Boolean = false
+
     /** Blur radius the current [blurEffect] was built for, px. */
     private var blurRadius = Float.NaN
 
@@ -117,6 +120,18 @@ internal class GlassSurfaceRenderer {
         }
 
         binder.bind(shader, descriptor, originX, originY)
+        if (System.getProperty("glass.debug.uniforms") != null || glassDebugUniforms) {
+            android.util.Log.i(
+                "GlassRenderer",
+                "uniforms refrH=${descriptor.material.refractionHeightPx} " +
+                    "refrA=${descriptor.material.refractionAmountPx} " +
+                    "blur=${descriptor.material.blurRadiusPx} " +
+                    "sat=${descriptor.material.saturation} " +
+                    "surf=${descriptor.material.surfaceColor} " +
+                    "origin=($originX,$originY) size=${descriptor.widthPx}x${descriptor.heightPx} " +
+                    "debug=${descriptor.debugStage}",
+            )
+        }
 
         var chainDirty = false
         val material = descriptor.material

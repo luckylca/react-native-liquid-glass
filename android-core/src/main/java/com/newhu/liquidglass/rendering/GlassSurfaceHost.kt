@@ -39,6 +39,11 @@ public class GlassSurfaceHost(
     public var motion: GlassMotionDriver = GlassMotionDriver(GlassInteractionKind.STATIC, density)
         private set
 
+    /** Diagnostics: dump the resolved uniforms once per bind. Harness only. */
+    public fun enableUniformDebug() {
+        renderer.glassDebugUniforms = true
+    }
+
     /** Diagnostics: the geometry resolved for the last draw. */
     public var geometry: GlassShapeGeometry? = null
         private set
