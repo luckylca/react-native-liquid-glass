@@ -340,3 +340,29 @@ Kotlin：`:liquidglass-core:testReleaseUnitTest` **BUILD SUCCESSFUL，66 tests**
    仍让位给 per-surface 渲染，因为 pass 的形状级快照链尚未携带窗口原点。
 7. **测试数与既定基线**：Kotlin 66、Liquid Glass TS 20 均为当前实测；
    旧基线中的 Hyper UI 17 与 NewHu 157 本阶段未重跑，不作为本报告结论。
+
+---
+
+## 17. 附：NewHu 真实页面实测（M7 补充）
+
+在完成 M7 的构建与安装验证后补测。APK `app-release.apk`，
+SHA-256 `5b03a3439d1c9a7c248224622b9c9544d81d44308774f7be0f0d855e3411a5b5`，
+设备内 `base.apk` 哈希与之逐字节一致。冷启动 `Status: ok`，无 FATAL / SIGSEGV。
+
+**Home 页面滚动**（Perfetto，2368 帧，三次上滑）：
+
+| 指标 | 值 |
+|---|---|
+| 平均间隔 | 10.52ms |
+| 恰好一个 vsync（≤9ms） | 58.2% |
+| 落在 60Hz 区间（15–18ms） | 38.1% |
+| 长停顿（>25ms） | 0.08% |
+
+读数：该页面在 120Hz 与 60Hz 之间来回切换，而不是稳定在任一档。
+58% 的帧跟住 120Hz，38% 掉到两倍间隔，几乎没有更长的停顿——
+即「周期性丢一个 vsync」，与独立 harness 中观察到的形态一致，
+而不是渲染管线被压垮（那会表现为分布整体右移）。
+
+这**不能**直接归因于玻璃渲染器：本次未在同一 APK 上做 v3 关闭的 A/B/A 对照，
+因此「玻璃占多少」在本报告中仍属未测。要拆分需要
+`GlassEngineSelection.useV3 = false` 的同构建对照，未做。
