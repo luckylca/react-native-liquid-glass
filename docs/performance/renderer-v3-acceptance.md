@@ -366,3 +366,69 @@ SHA-256 `5b03a3439d1c9a7c248224622b9c9544d81d44308774f7be0f0d855e3411a5b5`，
 这**不能**直接归因于玻璃渲染器：本次未在同一 APK 上做 v3 关闭的 A/B/A 对照，
 因此「玻璃占多少」在本报告中仍属未测。要拆分需要
 `GlassEngineSelection.useV3 = false` 的同构建对照，未做。
+
+---
+
+## 18. 视觉验收：一个所有数字门禁都没抓到的缺陷
+
+第 1–17 节全部依赖测量。这一节记录一次纯视觉检查发现的问题，
+以及它暴露的方法论漏洞。
+
+**现象**：NewHu Home 页顶部的搜索胶囊压在系统状态栏上，
+时钟与电量图标盖在「搜索知乎内容」文字上，不可读。
+
+**实测**（`uiautomator` 边界 + `dumpsys` cutout）：
+
+```
+insets.top = 117px = 36.0dp      (密度 3.25)
+搜索栏 top  = 33px  = 10.2dp     ← 恰好等于 MAIN_PAGE_TOP_SPACING = 10dp
+重叠        = 25.8dp
+```
+
+**根因**：`react-native-hyper-ui/src/components/PageScaffold.tsx` 调用了
+`useSafeAreaInsets()`，但返回的 `insets` 在整个文件里**零次引用**。
+搜索区只加了 `accessoryTopSpacing`：
+
+```tsx
+// 修复前
+style={{ paddingTop: accessoryTopSpacing, paddingBottom: accessoryBottomSpacing }}
+// 修复后
+style={{ paddingTop: insets.top + accessoryTopSpacing, paddingBottom: accessoryBottomSpacing }}
+```
+
+原注释论证「HyperOS 的页面按流布局，搜索区占据真实高度，因此内容不需要合成 inset」。
+这个论证是对的，但它是关于**内容**的；状态栏是系统覆盖层，不是流高度。
+`TopAppBar` 早已为同一个理由加了 `insets.top`，搜索区没有。
+
+**修复后实测**：
+
+```
+搜索栏 bounds [39,171][1185,317]   top = 52.6dp
+171px = 117px(insets.top) + 32.5px(10dp)
+```
+
+截图确认文字可读、胶囊位于状态栏下方。
+
+### 这次暴露的方法论问题
+
+修复前，仓库里**所有**数字门禁都是通过的：
+
+| 门禁 | 状态 |
+|---|---|
+| 光学 MAE | 0.5169/255 |
+| 背景 MAE | 0.0000 |
+| 矩阵 p50 | 一个 vsync |
+| Kotlin 测试 | 66 通过 |
+| TypeScript 测试 | 37 通过（Liquid Glass 20 + Hyper UI 17） |
+| NewHu 测试 | 157 通过 |
+
+页面仍然是坏的。因为没有一个门禁**采样过截图**。
+MAE 比的是 GPU 与 CPU oracle 对同一个玻璃的渲染，
+它无法知道那块玻璃被放错了位置。
+
+这不是本次重构引入的回归——A/B 对照（`newhu_glass_engine 0` 与 `1`）
+两个引擎渲染出**同一个错误位置**，说明缺陷早于 v3 存在。
+
+因此第 11 节「NewHu 真实页面性能」测的是错的页面上的正确渲染。
+性能数字仍成立（它们只关乎时间），但**视觉验收此前实际上没有做过**。
+补上的方式是打开图像输入并直接看截图——`read_image`。
