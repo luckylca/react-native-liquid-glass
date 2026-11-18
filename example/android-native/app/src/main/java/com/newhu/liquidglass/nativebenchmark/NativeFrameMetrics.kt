@@ -15,7 +15,13 @@ internal class NativeFrameMetrics(private val window: Window) {
     @Volatile private var measuring = false
     private var listenerRegistered = false
 
+    /** Delivered callbacks since construction, whether or not a run was active. */
+    @Volatile
+    var callbacks: Long = 0L
+        private set
+
     private val listener = Window.OnFrameMetricsAvailableListener { _, metrics, _ ->
+        callbacks++
         if (!measuring) return@OnFrameMetricsAvailableListener
         val total = metric(metrics, FrameMetrics.TOTAL_DURATION)
         val ui = metric(metrics, FrameMetrics.INPUT_HANDLING_DURATION) +
@@ -32,15 +38,29 @@ internal class NativeFrameMetrics(private val window: Window) {
 
     fun start() {
         frames.clear()
+        // Registered once for the lifetime of the window and gated by `measuring`
+        // instead of add/remove per run. Removing and re-adding the same listener
+        // between runs worked exactly once: every later run collected zero frames,
+        // which the matrix reported as "unmeasured" with no explanation. Because the
+        // first row always measured fine, that looked like a device limit rather than
+        // a harness fault.
+        ensureListener()
         measuring = true
+    }
+
+    private fun ensureListener() {
+        if (listenerRegistered) return
         window.addOnFrameMetricsAvailableListener(listener, handler)
         listenerRegistered = true
     }
 
     fun stopAndReport(tag: String): String {
         measuring = false
-        removeListener()
         val samples = frames.toList()
+        return report(tag, samples)
+    }
+
+    private fun report(tag: String, samples: List<FrameSample>): String {
         val total = samples.map { it.totalNanos }
         val ui = samples.map { it.uiNanos }
         val render = samples.map { it.renderNanos }

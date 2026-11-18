@@ -24,5 +24,9 @@
             android:name=".OpticsParityActivity"
             android:configChanges="orientation|screenSize"
             android:exported="true" />
+        <activity
+            android:name=".GlassMatrixActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize"
+            android:exported="true" />
     </application>
 </manifest>
