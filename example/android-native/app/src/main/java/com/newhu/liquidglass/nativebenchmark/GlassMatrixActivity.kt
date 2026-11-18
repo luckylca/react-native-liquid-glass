@@ -245,6 +245,9 @@ internal class GlassMatrixActivity : Activity() {
                 refractionHeightDp = 12f
                 refractionAmountDp = -24f
                 saturation = 1.5f
+                // Opt in so the touch path is live; the reference controls animate
+                // on press and the engine is expected to own that animation.
+                isGlassInteractive = true
                 x = positionX
                 y = positionY
             }

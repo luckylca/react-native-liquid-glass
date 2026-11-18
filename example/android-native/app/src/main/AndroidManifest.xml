@@ -25,6 +25,10 @@
             android:configChanges="orientation|screenSize"
             android:exported="true" />
         <activity
+            android:name=".TouchMotionActivity"
+            android:configChanges="orientation|screenSize"
+            android:exported="true" />
+        <activity
             android:name=".GlassMatrixActivity"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize"
             android:exported="true" />

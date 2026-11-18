@@ -71,6 +71,15 @@ public class GlassViewController(private val host: View) {
      * is what makes the performance comparison honest: the optimisation is
      * measured against the code it replaced, not against a remembered number.
      */
+    /**
+     * The v3 engine host for this surface.
+     *
+     * Exposed for instrumentation, not for product code: the measured question
+     * "did this touch start an animation" can only be answered from the engine's own
+     * state, and a screenshot cannot distinguish a pressed spring from a moved page.
+     */
+    public fun engineHostForInstrumentation(): com.newhu.liquidglass.rendering.GlassSurfaceHost = engine
+
     private val engine by lazy {
         com.newhu.liquidglass.rendering.GlassSurfaceHost(host.resources.displayMetrics.density)
     }
@@ -460,6 +469,13 @@ public class GlassViewController(private val host: View) {
     /** Observes (never consumes) touch for the gel press response. */
     public fun handleTouch(event: MotionEvent) {
         if (!isGlassInteractive) return
+        // The v3 engine owns the motion when it is drawing. Letting both run was the
+        // defect the previous chain had: the JS layer set its progress instantly while
+        // this controller ran its own spring, so two systems fought for the same
+        // value and the surface visibly doubled its response. Only one may own it.
+        if (useV3Engine && com.newhu.liquidglass.rendering.GlassEngineSelection.supportsEngine(Build.VERSION.SDK_INT)) {
+            if (handleTouchWithV3Engine(event)) return
+        }
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 pointerDown = true
@@ -501,6 +517,31 @@ public class GlassViewController(private val host: View) {
                 animatePress(target = 0f)
             }
         }
+    }
+
+    /**
+     * Drives the v3 motion driver from a touch.
+     *
+     * Returns false when the engine cannot run, so the caller falls through to the
+     * compatibility path rather than the surface going inert.
+     */
+    private fun handleTouchWithV3Engine(event: MotionEvent): Boolean {
+        val driver = engine.motion
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                driver.setSize(host.width.toFloat(), host.height.toFloat())
+                driver.onPointerDown(event.x, event.y, event.eventTime)
+            }
+            MotionEvent.ACTION_MOVE -> driver.onPointerMove(event.x, event.y, event.eventTime)
+            MotionEvent.ACTION_UP -> driver.onPointerUp(event.eventTime)
+            MotionEvent.ACTION_CANCEL -> driver.onPointerCancel()
+            else -> return false
+        }
+        // The driver advances on its own Choreographer callback and calls back here
+        // per frame; invalidating once per touch event keeps the surface live without
+        // making the traversal the animation clock.
+        host.invalidate()
+        return true
     }
 
     private fun beginExternalButtonPress() {
