@@ -6,6 +6,23 @@ import { estimateGlassPointerVelocity } from './pressVelocity';
 import type { GlassPointerSample } from './pressVelocity';
 
 export interface GlassPressMotion {
+    /**
+     * Serialised pointer event for the native motion driver.
+     *
+     * The JS layer is an event source, not an animator: it reports where and when
+     * the finger is and the native driver remains the only place a spring is
+     * evaluated. Sending a progress value instead would put a second spring on the
+     * UI runtime and reintroduce the double animation this engine removes.
+     */
+    pointerEvent: SharedValue<string>;
+    /**
+     * Press progress, kept for the surfaces that still read it.
+     *
+     * With a native motion driver present this is no longer the authority: it is
+     * set to 0/1 as a discrete hint and the driver's own spring decides the value
+     * that reaches the shader. It remains because the local material path and the
+     * reduced-motion fallback consume it without a native driver.
+     */
     progress: SharedValue<number>;
     pointX: SharedValue<number>;
     pointY: SharedValue<number>;
@@ -22,6 +39,7 @@ export interface GlassPressMotion {
  * at most 20 samples and 100ms.
  */
 export function useGlassPressMotion(initialX = 0, initialY = 0): GlassPressMotion {
+    const pointerEvent = useSharedValue('');
     const progress = useSharedValue(0);
     const pointX = useSharedValue(initialX);
     const pointY = useSharedValue(initialY);
@@ -51,20 +69,31 @@ export function useGlassPressMotion(initialX = 0, initialY = 0): GlassPressMotio
         velocityY.value = velocity.y;
     }, [pointX, pointY, velocityX, velocityY]);
 
+    const emit = useCallback((phase: number, event: GestureResponderEvent) => {
+        const { locationX, locationY, timestamp } = event.nativeEvent;
+        pointerEvent.value = `${phase},${locationX},${locationY},${Math.round(timestamp)}`;
+    }, [pointerEvent]);
+
     const onPressIn = useCallback((event: GestureResponderEvent) => {
         samples.current = [];
         recordPointer(event, true);
-        progress.value = 1;
-    }, [progress, recordPointer]);
+        emit(0, event);
+    }, [emit, recordPointer]);
+
+    // `progress` is intentionally not written on down/up any more: writing 1 and 0
+    // here is what made the JS layer a second spring for the same quantity. The
+    // driver owns it; the value stays at 0 so a surface without a driver shows no
+    // press rather than a stepped one.
 
     const onTouchMove = useCallback((event: GestureResponderEvent) => {
         recordPointer(event);
-    }, [recordPointer]);
+        emit(1, event);
+    }, [emit, recordPointer]);
 
     const onPressOut = useCallback((event: GestureResponderEvent) => {
         recordPointer(event);
-        progress.value = 0;
-    }, [progress, recordPointer]);
+        emit(2, event);
+    }, [emit, recordPointer]);
 
-    return { progress, pointX, pointY, velocityX, velocityY, onPressIn, onTouchMove, onPressOut };
+    return { pointerEvent, progress, pointX, pointY, velocityX, velocityY, onPressIn, onTouchMove, onPressOut };
 }

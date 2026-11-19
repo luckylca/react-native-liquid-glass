@@ -28,9 +28,20 @@ public class GlassMotionState {
     public var translationX: Float = 0f
     public var translationY: Float = 0f
 
-    /** Layout: scale applied around the surface centre. */
+    /** Layout: scale applied around the surface centre (the spring value). */
     public var scaleX: Float = 1f
     public var scaleY: Float = 1f
+
+    /**
+     * The deformation's own scale, resolved by [InteractionDeformation].
+     *
+     * Separate from [scaleX] / [scaleY] because a button's scale is not a spring:
+     * the reference derives it from press progress plus the directional stretch,
+     * while the knobs own a real scale spring. Keeping both lets the renderer apply
+     * whichever the interaction kind produced without guessing.
+     */
+    public var deformationScaleX: Float = 1f
+    public var deformationScaleY: Float = 1f
 
     /** Pointer-relative deformation amount, 0..1, driven by [pressProgress]. */
     public var pressProgress: Float = 0f
@@ -57,6 +68,8 @@ public class GlassMotionState {
         translationY = 0f
         scaleX = 1f
         scaleY = 1f
+        deformationScaleX = 1f
+        deformationScaleY = 1f
         pressProgress = 0f
         opticalProgress = 0f
         pointerX = 0f
@@ -71,6 +84,8 @@ public class GlassMotionState {
         translationY = other.translationY
         scaleX = other.scaleX
         scaleY = other.scaleY
+        deformationScaleX = other.deformationScaleX
+        deformationScaleY = other.deformationScaleY
         pressProgress = other.pressProgress
         selectionProgress = other.selectionProgress
         opticalProgress = other.opticalProgress

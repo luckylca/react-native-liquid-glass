@@ -163,6 +163,24 @@ internal class ExpoGlassSurfaceCoreView(
     fun setDepthEffect(value: Boolean?) { glass.referenceDepthEffect = value ?: false }
     fun setBodyRefractionAmount(value: Float?) { glass.bodyRefractionAmountDp = value ?: 2.5f }
     fun setInteractionProgress(value: Float?) { glass.interactionProgress = value ?: 0f }
+
+    /**
+     * Touch forwarded from the JS touch source, as "phase,x,y,timeMillis".
+     *
+     * One string rather than four numeric props because the four values are only
+     * meaningful together: the bridge delivers props independently, and a phase that
+     * arrives before its coordinates would place the press at the previous point.
+     */
+    fun forwardPointer(payload: String?) {
+        if (payload == null) return
+        val parts = payload.split(',')
+        if (parts.size != 4) return
+        val phase = parts[0].toIntOrNull() ?: return
+        val x = parts[1].toFloatOrNull() ?: return
+        val y = parts[2].toFloatOrNull() ?: return
+        val time = parts[3].toLongOrNull() ?: return
+        glass.forwardPointer(phase, x, y, time)
+    }
     fun setToggleFraction(value: Float?) { glass.referenceToggleFraction = value ?: 0f }
     fun setToggleTrackColorOff(value: Int?) { glass.referenceToggleTrackColorOff = value }
     fun setToggleTrackColorOn(value: Int?) { glass.referenceToggleTrackColorOn = value }

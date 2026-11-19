@@ -87,6 +87,7 @@ export const GlassButton = memo(function GlassButton({
             inlineBackdrop={false}
             interactive
             opticalProgress={pressMotion.progress}
+            pointerEvent={pressMotion.pointerEvent}
             opticalPointX={pressMotion.pointX}
             opticalPointY={pressMotion.pointY}
             opticalVelocityX={pressMotion.velocityX}

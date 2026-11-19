@@ -57,14 +57,26 @@ public class GlassSurfaceHost(
     public var drewLastFrame: Boolean = false
         private set
 
+    /**
+     * Called once per animation frame while the motion springs are moving.
+     *
+     * The driver advances state on the Choreographer, which is the only place that
+     * can advance it without a second clock. Without a redraw wired to it the
+     * springs ran correctly and nothing on screen changed — the animation existed
+     * in memory only.
+     */
+    public var onMotionFrame: (() -> Unit)? = null
+
     /** Installs a material. A different interaction kind gets a fresh driver. */
     public fun setMaterial(material: GlassMaterial) {
         descriptor.material = material
         val kind = material.interaction.toMotionKind()
         if (kind != currentKind) {
             motion.stop()
-            motion = GlassMotionDriver(kind, density).also {
-                it.pressedScale = defaultPressedScale(material.interaction)
+            motion = GlassMotionDriver(kind, density).also { driver ->
+                driver.pressedScale = defaultPressedScale(material.interaction)
+                driver.onFrame = { onMotionFrame?.invoke() }
+                driver.onSettled = { onMotionFrame?.invoke() }
             }
             currentKind = kind
         }

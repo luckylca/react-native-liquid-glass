@@ -81,7 +81,11 @@ public class GlassViewController(private val host: View) {
     public fun engineHostForInstrumentation(): com.newhu.liquidglass.rendering.GlassSurfaceHost = engine
 
     private val engine by lazy {
-        com.newhu.liquidglass.rendering.GlassSurfaceHost(host.resources.displayMetrics.density)
+        com.newhu.liquidglass.rendering.GlassSurfaceHost(host.resources.displayMetrics.density).also {
+            // Each spring step must paint. Invalidate is a coalesced request on the
+            // view, so several steps inside one frame still cost one traversal.
+            it.onMotionFrame = { host.invalidate() }
+        }
     }
 
     /** True when this surface draws through the v3 optical core. */
@@ -405,6 +409,19 @@ public class GlassViewController(private val host: View) {
             field = value
             if (!value) resetNativePress()
         }
+
+    /**
+     * Touch forwarded from the JS source: phase (0 down, 1 move, 2 up, 3 cancel)
+     * and the pointer position in this view's px. See
+     * [com.newhu.liquidglass.motion.GlassMotionDriver.applyPointerEvent] for why the
+     * event, and not a progress value, crosses the bridge.
+     */
+    public fun forwardPointer(phase: Int, x: Float, y: Float, eventTimeMillis: Long) {
+        if (!useV3Engine) return
+        if (!com.newhu.liquidglass.rendering.GlassEngineSelection.supportsEngine(Build.VERSION.SDK_INT)) return
+        engine.motion.applyPointerEvent(phase, x, y, eventTimeMillis)
+        host.invalidate()
+    }
 
     /** Keep a cropped backdrop region current while an interactive lens is mounted. */
     public var continuousBackdrop: Boolean = false
@@ -858,16 +875,33 @@ public class GlassViewController(private val host: View) {
         engine.setContentOffset(frame.contentOffsetXPx, frame.contentOffsetYPx)
         engine.setScene(providerNode, frame.relativeX, frame.relativeY)
 
-        val motionState = engine.motion.state
-        motionState.pressProgress = frame.interactionProgress.coerceIn(0f, 1f)
-        motionState.opticalProgress = frame.interactionProgress.coerceIn(0f, 1f)
-        motionState.pointerX = dragX / density
-        motionState.pointerY = dragY / density
-        motionState.velocityX = dragVelocityX / density
-        motionState.velocityY = dragVelocityY / density
-        motionState.scaleX = frame.layerScaleX
-        motionState.scaleY = frame.layerScaleY
-        engine.setLayerScale(frame.layerScaleX, frame.layerScaleY)
+        // The engine's motion driver is the single owner of interaction state when
+        // it is running. Overwriting its state from the controller's own springs — as
+        // this method used to — meant the driver advanced correct values every frame
+        // and they were discarded before the draw, so the AGSL path never saw its own
+        // animation and the frame progress came from a second spring elsewhere.
+        //
+        // The controller's values are only used as a seed when the driver has never
+        // been touched, which is the case for surfaces driven purely from JS props
+        // (toggles, sliders, tab lenses) rather than from native touch.
+        val driver = engine.motion
+        if (!driver.hasInput) {
+            val motionState = driver.state
+            motionState.pressProgress = frame.interactionProgress.coerceIn(0f, 1f)
+            motionState.opticalProgress = frame.interactionProgress.coerceIn(0f, 1f)
+            motionState.pointerX = dragX / density
+            motionState.pointerY = dragY / density
+            motionState.velocityX = dragVelocityX / density
+            motionState.velocityY = dragVelocityY / density
+        }
+        // The driver resolves the deformation (button tanh translation plus the
+        // directional stretch, or the knob shear). Its scale is what the layer must
+        // draw with so the silhouette matches the band and the highlight the shader
+        // computes from the same press progress.
+        // The canvas owns the deformation transform, so the shader must see an
+        // unscaled layer or it would divide the scale out a second time and the
+        // squash would cancel itself.
+        engine.setLayerScale(1f, 1f)
 
         engine.drawShadow(canvas)
         val drew = engine.draw(canvas)

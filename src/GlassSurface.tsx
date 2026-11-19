@@ -74,6 +74,8 @@ interface SurfaceEntry {
     sharedSource: boolean;
     captureProbe: boolean;
     opticalProgress?: SharedValue<number>;
+    /** Pointer event stream for the native motion driver; it owns the spring. */
+    pointerEvent?: SharedValue<string>;
     opticalToggleFraction?: SharedValue<number>;
     /** Deterministic progress used by reference-capture fixtures. */
     opticalProgressValue?: number;
@@ -145,7 +147,7 @@ function sameSurface(previous: SurfaceEntry, next: SurfaceEntry) {
         previous.contentAboveGlass === next.contentAboveGlass && previous.content === next.content &&
         previous.variant === next.variant && previous.interactive === next.interactive && previous.continuous === next.continuous &&
         previous.sharedSource === next.sharedSource && previous.captureProbe === next.captureProbe &&
-        previous.opticalProgress === next.opticalProgress && previous.opticalToggleFraction === next.opticalToggleFraction && previous.opticalProgressValue === next.opticalProgressValue && previous.opticalPointX === next.opticalPointX && previous.opticalPointY === next.opticalPointY && previous.opticalMotionX === next.opticalMotionX && previous.opticalMotionY === next.opticalMotionY &&
+        previous.opticalProgress === next.opticalProgress && previous.pointerEvent === next.pointerEvent && previous.opticalToggleFraction === next.opticalToggleFraction && previous.opticalProgressValue === next.opticalProgressValue && previous.opticalPointX === next.opticalPointX && previous.opticalPointY === next.opticalPointY && previous.opticalMotionX === next.opticalMotionX && previous.opticalMotionY === next.opticalMotionY &&
         previous.opticalVelocityX === next.opticalVelocityX && previous.opticalVelocityY === next.opticalVelocityY &&
         previous.materialOverrides === next.materialOverrides && previous.displacementOnlyDebug === next.displacementOnlyDebug &&
         previous.animatedStyle === next.animatedStyle && previous.placement === next.placement &&
@@ -459,6 +461,7 @@ const RouteOverlayView = React.memo(function RouteOverlayView({ entry }: { entry
 const PortalGlassSurface = React.memo(function PortalGlassSurface({ providerId, entry, shaderEnabled }: { providerId: string; entry: SurfaceEntry; shaderEnabled: boolean }) {
     const runtime = useContext(GlassRuntimeContext);
     const opticalProgress = entry.opticalProgress;
+    const pointerEvent = entry.pointerEvent;
     const opticalToggleFraction = entry.opticalToggleFraction;
     const opticalProgressValue = entry.opticalProgressValue;
     const opticalPointX = entry.opticalPointX;
@@ -473,10 +476,11 @@ const PortalGlassSurface = React.memo(function PortalGlassSurface({ providerId, 
         interactionPointX: opticalPointX?.value,
         interactionPointY: opticalPointY?.value,
         interactionProgress: opticalProgressValue ?? opticalProgress?.value ?? 0,
+        pointerEvent: pointerEvent?.value,
         toggleFraction: opticalToggleFraction?.value ?? 0,
         motionX: opticalMotionX ? Math.max(-1, Math.min(1, opticalMotionX.value / 1800)) : undefined,
         motionY: opticalMotionY ? Math.max(-1, Math.min(1, opticalMotionY.value / 1800)) : undefined,
-    }), [opticalPointX, opticalPointY, opticalVelocityX, opticalVelocityY, opticalProgress, opticalToggleFraction, opticalProgressValue, opticalMotionX, opticalMotionY]);
+    }), [opticalPointX, opticalPointY, opticalVelocityX, opticalVelocityY, opticalProgress, pointerEvent, opticalToggleFraction, opticalProgressValue, opticalMotionX, opticalMotionY]);
     if (!runtime) return null;
     const { tokens, dark, reducedMotion } = runtime;
     const material = entry.materialOverrides
@@ -700,6 +704,8 @@ export interface GlassSurfaceProps {
     captureProbe?: boolean;
     /** UI-thread optical morph shared with native AGSL uniforms. */
     opticalProgress?: SharedValue<number>;
+    /** Pointer event stream for the native motion driver; it owns the spring. */
+    pointerEvent?: SharedValue<string>;
     /** Live thumb fraction for CombinedBackdrop controls such as Toggle. */
     opticalToggleFraction?: SharedValue<number>;
     /** Controlled static progress for deterministic reference snapshots. */
@@ -757,6 +763,7 @@ export const GlassSurface = React.memo(function GlassSurface({
     sharedSource = false,
     captureProbe = false,
     opticalProgress,
+    pointerEvent,
     opticalToggleFraction,
     opticalProgressValue,
     opticalPointX,
@@ -857,6 +864,7 @@ export const GlassSurface = React.memo(function GlassSurface({
             interactive,
             continuous,
             opticalProgress,
+            pointerEvent,
             opticalToggleFraction,
             opticalProgressValue,
             opticalPointX,
@@ -872,7 +880,7 @@ export const GlassSurface = React.memo(function GlassSurface({
             bottomInset,
             zIndex,
         });
-    }, [scopeActive, runtime?.tokens.enabled, resolvedRenderMode, resolvedInlineBackdrop, host, id, frame, frameOverride, resolvedPositioning, resolvedSamplingSource, tintColor, portalContent, contentAboveGlass, children, variant, interactive, continuous, sharedSource, captureProbe, opticalProgress, opticalToggleFraction, opticalProgressValue, opticalPointX, opticalPointY, opticalVelocityX, opticalVelocityY, opticalMotionX, opticalMotionY, materialOverrides, displacementOnlyDebug, animatedStyle, placement, bottomInset, zIndex]);
+    }, [scopeActive, runtime?.tokens.enabled, resolvedRenderMode, resolvedInlineBackdrop, host, id, frame, frameOverride, resolvedPositioning, resolvedSamplingSource, tintColor, portalContent, contentAboveGlass, children, variant, interactive, continuous, sharedSource, captureProbe, opticalProgress, pointerEvent, opticalToggleFraction, opticalProgressValue, opticalPointX, opticalPointY, opticalVelocityX, opticalVelocityY, opticalMotionX, opticalMotionY, materialOverrides, displacementOnlyDebug, animatedStyle, placement, bottomInset, zIndex]);
 
     if (!runtime?.tokens.enabled) {
         return <Animated.View style={[style, animatedStyle]}><View style={contentStyle}>{children}</View></Animated.View>;
@@ -910,6 +918,7 @@ export const GlassSurface = React.memo(function GlassSurface({
                     sharedSource={sharedSource}
                     captureProbe={captureProbe}
                     opticalProgress={opticalProgress}
+                    pointerEvent={pointerEvent}
                     opticalToggleFraction={opticalToggleFraction}
                     opticalPointX={opticalPointX}
                     opticalPointY={opticalPointY}
@@ -966,6 +975,7 @@ const InlineBackdropSurface = React.memo(function InlineBackdropSurface({
     sharedSource,
     captureProbe,
     opticalProgress,
+    pointerEvent,
     opticalToggleFraction,
     opticalPointX,
     opticalPointY,
@@ -986,6 +996,8 @@ const InlineBackdropSurface = React.memo(function InlineBackdropSurface({
     interactive: boolean;
     continuous: boolean;
     opticalProgress?: SharedValue<number>;
+    /** Pointer event stream for the native motion driver; it owns the spring. */
+    pointerEvent?: SharedValue<string>;
     opticalToggleFraction?: SharedValue<number>;
     opticalPointX?: SharedValue<number>;
     opticalPointY?: SharedValue<number>;
@@ -1009,10 +1021,11 @@ const InlineBackdropSurface = React.memo(function InlineBackdropSurface({
         interactionPointX: opticalPointX?.value,
         interactionPointY: opticalPointY?.value,
         interactionProgress: opticalProgress?.value ?? 0,
+        pointerEvent: pointerEvent?.value,
         toggleFraction: opticalToggleFraction?.value ?? 0,
         motionX: opticalMotionX ? Math.max(-1, Math.min(1, opticalMotionX.value / 1800)) : undefined,
         motionY: opticalMotionY ? Math.max(-1, Math.min(1, opticalMotionY.value / 1800)) : undefined,
-    }), [opticalPointX, opticalPointY, opticalVelocityX, opticalVelocityY, opticalProgress, opticalToggleFraction, opticalMotionX, opticalMotionY]);
+    }), [opticalPointX, opticalPointY, opticalVelocityX, opticalVelocityY, opticalProgress, pointerEvent, opticalToggleFraction, opticalMotionX, opticalMotionY]);
     if (!runtime) return <>{children}</>;
     const { tokens, dark, reducedMotion } = runtime;
     const material = materialOverrides

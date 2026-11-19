@@ -86,6 +86,7 @@ internal class ExpoGlassCoreModule : Module() {
             Prop("interactionPointX") { view: ExpoGlassSurfaceCoreView, value: Float? -> view.setInteractionPointX(value) }
             Prop("interactionPointY") { view: ExpoGlassSurfaceCoreView, value: Float? -> view.setInteractionPointY(value) }
             Prop("interactionProgress") { view: ExpoGlassSurfaceCoreView, value: Float? -> view.setInteractionProgress(value) }
+            Prop("pointerEvent") { view: ExpoGlassSurfaceCoreView, value: String? -> view.forwardPointer(value) }
             Prop("interactionVelocityX") { view: ExpoGlassSurfaceCoreView, value: Float? -> view.setInteractionVelocityX(value) }
             Prop("interactionVelocityY") { view: ExpoGlassSurfaceCoreView, value: Float? -> view.setInteractionVelocityY(value) }
             Prop("saturation") { view: ExpoGlassSurfaceCoreView, value: Float? -> view.setSaturation(value) }

@@ -200,6 +200,17 @@ public class GlassMotionDriver(
     public val isRunning: Boolean get() = running
 
     /**
+     * True once a pointer or a programmatic press has driven this surface.
+     *
+     * The renderer needs to distinguish "this surface animates itself" from "this
+     * surface is a slave to a value coming from JS" — a toggle's lens is positioned
+     * by its selection fraction, not by a pointer. Before any input arrives the
+     * driver holds nothing authoritative, so the caller may seed it.
+     */
+    public var hasInput: Boolean = false
+        private set
+
+    /**
      * Pointer down. Records the down point as the shape-local origin of the
      * drag, clears stale velocity and retargets press + scale.
      *
@@ -209,6 +220,8 @@ public class GlassMotionDriver(
      * would displace the body toward the screen corner on every press.
      */
     public fun onPointerDown(localX: Float, localY: Float, eventTimeMillis: Long) {
+        syncToNow()
+        hasInput = true
         velocityTracker.reset()
         velocityTracker.add(eventTimeMillis, localX, localY)
         downX = localX
@@ -226,14 +239,26 @@ public class GlassMotionDriver(
         pressTarget = 1f
         opticalTarget = 1f
         scaleTarget = pressedScale
+        pointerHeld = true
         retargetAll()
     }
 
     private var downX = 0f
     private var downY = 0f
 
+    /**
+     * True while the finger owns the pointer offset.
+     *
+     * During a drag the offset is written straight through to the pointer, so the
+     * pointer springs must not also advance: `advance` would overwrite the live
+     * position with an evaluation of the previous press's start values, and the
+     * body would fight the finger and keep a velocity it should not have at release.
+     */
+    private var pointerHeld = false
+
     /** Pointer moved. Updates the offset and the velocity estimate immediately. */
     public fun onPointerMove(localX: Float, localY: Float, eventTimeMillis: Long) {
+        syncToNow()
         velocityTracker.add(eventTimeMillis, localX, localY)
         val velocity = velocityTracker.estimate()
         state.velocityX = velocity.first
@@ -251,10 +276,21 @@ public class GlassMotionDriver(
     }
 
     /**
-     * Pointer up. The release inherits the tracked velocity, which is what makes
-     * a flick continue in the direction of travel before the spring pulls home.
+     * Pointer up.
+     *
+     * The reference's `InteractiveHighlight` snaps the offset to the pointer on
+     * every drag event, and `snapTo` resets the Animatable's velocity to zero, so
+     * its release spring starts from rest rather than carrying the drag velocity.
+     * The offset therefore springs home from where the finger left it with no
+     * extra throw. Inheriting the drag velocity here made the body overshoot past
+     * its resting place, which the reference never does for a button.
+     *
+     * The tracked velocity is still reported on the state: it is what a knob
+     * consumes for its shear, and dropping it entirely would leave the toggle and
+     * slider without their velocity response.
      */
     public fun onPointerUp(eventTimeMillis: Long) {
+        syncToNow()
         velocityTracker.add(eventTimeMillis, downX + state.pointerX, downY + state.pointerY)
         val velocity = velocityTracker.estimate()
         state.velocityX = velocity.first
@@ -262,15 +298,48 @@ public class GlassMotionDriver(
         pressTarget = 0f
         opticalTarget = 0f
         scaleTarget = 1f
+        // Release ownership first: the offset springs home from where the finger
+        // left it, so the spring's start value must be the live offset and not a
+        // re-evaluation of the drag's own start point.
+        pointerHeld = false
+        pointerX.velocity = 0f
+        pointerY.velocity = 0f
+        retargetAll()
+        // retargetAll captured the pointer while it still pointed at the finger, so
+        // the spring would hold the drag offset as its start and never return. Clear
+        // the target and recapture from the released position.
         pointerTargetX = 0f
         pointerTargetY = 0f
-        pointerX.velocity = velocity.first
-        pointerY.velocity = velocity.second
-        retargetAll()
+        pointerXStart = pointerX.value
+        pointerYStart = pointerY.value
+        pointerXVelocityStart = 0f
+        pointerYVelocityStart = 0f
+    }
+
+    /**
+     * Applies a pointer event forwarded from the JS touch source.
+     *
+     * The surface's native view does not own the hit target in a portal layout —
+     * the control that draws is composited above the page while the pressable that
+     * accepts input lives in the page tree. So the JS side is an *event source*
+     * only: it reports where and when the finger is, and this driver remains the
+     * one and only place a spring is evaluated. Forwarding a progress value instead
+     * would put a second spring on the JS runtime and reintroduce the double
+     * animation this engine exists to remove.
+     */
+    public fun applyPointerEvent(phase: Int, localX: Float, localY: Float, eventTimeMillis: Long) {
+        when (phase) {
+            0 -> onPointerDown(localX, localY, eventTimeMillis)
+            1 -> if (hasInput) onPointerMove(localX, localY, eventTimeMillis)
+            2 -> if (hasInput) onPointerUp(eventTimeMillis)
+            3 -> onPointerCancel()
+        }
     }
 
     /** Gesture cancelled — identical to up except the velocity is dropped. */
     public fun onPointerCancel() {
+        syncToNow()
+        pointerHeld = false
         velocityTracker.reset()
         state.velocityX = 0f
         state.velocityY = 0f
@@ -286,6 +355,7 @@ public class GlassMotionDriver(
 
     /** Programmatic press for controls that animate without a pointer (a tap). */
     public fun press() {
+        hasInput = true
         pressTarget = 1f
         opticalTarget = 1f
         scaleTarget = pressedScale
@@ -325,8 +395,7 @@ public class GlassMotionDriver(
             return
         }
         val now = clockNanos()
-        // Always resync to the retarget instant, whether or not a spring was in
-        // flight: captureCurrent advances to `now` first, so the new targets take
+        // The caller has already synced to this instant, so the new targets take
         // over from the position the user is actually looking at and inherit the
         // velocity that was already moving.
         captureCurrent(now)
@@ -336,10 +405,23 @@ public class GlassMotionDriver(
         scheduleFrame()
     }
 
+    /**
+     * Advances the springs to the current instant under the *old* targets.
+     *
+     * Every input handler calls this before it writes a new target. Without it the
+     * subsequent capture mixes a fresh target with the previous segment's start
+     * values, and the spring evaluates a segment it never actually travelled —
+     * which is why an interrupting tap teleported the body to its full press size
+     * and a rapid sequence lost the press entirely.
+     */
+    private fun syncToNow() {
+        val now = clockNanos()
+        if (!hasAnimation) return
+        if (now > startedAtNanos) advance(now)
+    }
+
     private fun captureCurrent(nowNanos: Long) {
-        // Advance to the retarget instant first so a retarget mid-flight starts
-        // from the position the user is actually looking at.
-        if (hasAnimation && nowNanos > startedAtNanos) advance(nowNanos)
+        // The state is already current: syncToNow() ran before the targets moved.
         pressStart = press.value
         pressVelocityStart = press.velocity
         scaleXStart = scaleX.value
@@ -408,25 +490,39 @@ public class GlassMotionDriver(
         scaleY.value = scaleTarget + evaluate[0]
         scaleY.velocity = evaluateVelocity[0]
 
-        val pointerXMoving = pointerSpec.evaluate(
-            pointerXStart - pointerTargetX,
-            pointerXVelocityStart,
-            elapsed,
-            evaluate,
-            evaluateVelocity,
-        )
-        pointerX.value = pointerTargetX + evaluate[0]
-        pointerX.velocity = evaluateVelocity[0]
+        val pointerXMoving: Boolean
+        val pointerYMoving: Boolean
+        if (pointerHeld) {
+            // The finger is the authority on where the press is. There is nothing
+            // to spring toward, and pretending otherwise would move the body off
+            // the pointer it is supposed to be following.
+            pointerX.value = pointerTargetX
+            pointerY.value = pointerTargetY
+            pointerX.velocity = 0f
+            pointerY.velocity = 0f
+            pointerXMoving = false
+            pointerYMoving = false
+        } else {
+            pointerXMoving = pointerSpec.evaluate(
+                pointerXStart - pointerTargetX,
+                pointerXVelocityStart,
+                elapsed,
+                evaluate,
+                evaluateVelocity,
+            )
+            pointerX.value = pointerTargetX + evaluate[0]
+            pointerX.velocity = evaluateVelocity[0]
 
-        val pointerYMoving = pointerSpec.evaluate(
-            pointerYStart - pointerTargetY,
-            pointerYVelocityStart,
-            elapsed,
-            evaluate,
-            evaluateVelocity,
-        )
-        pointerY.value = pointerTargetY + evaluate[0]
-        pointerY.velocity = evaluateVelocity[0]
+            pointerYMoving = pointerSpec.evaluate(
+                pointerYStart - pointerTargetY,
+                pointerYVelocityStart,
+                elapsed,
+                evaluate,
+                evaluateVelocity,
+            )
+            pointerY.value = pointerTargetY + evaluate[0]
+            pointerY.velocity = evaluateVelocity[0]
+        }
 
         val opticalMoving = opticalSpec.evaluate(
             opticalStart - opticalTarget,
@@ -461,6 +557,14 @@ public class GlassMotionDriver(
         state.pointerY = pointerY.value
         state.opticalProgress = optical.value.coerceIn(0f, 1f)
         evaluateTransform()
+        // The deformation's own translation is what the renderer moves the node by.
+        // Publishing it here is what makes the geometry and the optics one state:
+        // the shader reads the same pointer offsets and the same press progress that
+        // produced this translation.
+        state.translationX = transform.translationX
+        state.translationY = transform.translationY
+        state.deformationScaleX = transform.scaleX
+        state.deformationScaleY = transform.scaleY
     }
 
     private fun evaluateTransform() {

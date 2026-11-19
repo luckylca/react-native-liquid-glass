@@ -1,6 +1,7 @@
 package com.newhu.liquidglass.rendering
 
 import android.graphics.Bitmap
+import kotlin.math.abs
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.RenderEffect
@@ -203,6 +204,14 @@ internal class GlassSurfaceRenderer {
     var isShaderUnavailable: Boolean = false
         private set
 
+    /** Number of RuntimeShaderEffect allocations; the animation cost under test. */
+    var shaderEffectCreations: Int = 0
+        private set
+
+    /** Number of chain (or bare) effect assignments presented to the node. */
+    var chainEffectCreations: Int = 0
+        private set
+
     /** Diagnostic hook: last draw's shader source length, for the parity harness. */
     var shaderCharacterCount: Int = 0
         private set
@@ -246,7 +255,24 @@ internal class GlassSurfaceRenderer {
         } finally {
             node.endRecording()
         }
-        canvas.drawRenderNode(node)
+        // The silhouette travels and squashes with the interaction state. Applying it
+        // here rather than to the View keeps layout and hit-testing untouched, and it
+        // is the same state the uniforms are bound from, so the shape, its refraction
+        // band and its highlight cannot drift apart by a frame.
+        val motion = descriptor.motion
+        val scaleX = motion.deformationScaleX.coerceAtLeast(1e-4f)
+        val scaleY = motion.deformationScaleY.coerceAtLeast(1e-4f)
+        val identity = abs(scaleX - 1f) < 1e-5f && abs(scaleY - 1f) < 1e-5f &&
+            abs(motion.translationX) < 1e-4f && abs(motion.translationY) < 1e-4f
+        if (identity) {
+            canvas.drawRenderNode(node)
+        } else {
+            val save = canvas.save()
+            canvas.translate(motion.translationX, motion.translationY)
+            canvas.scale(scaleX, scaleY, width * 0.5f, height * 0.5f)
+            canvas.drawRenderNode(node)
+            canvas.restoreToCount(save)
+        }
         return true
     }
 
@@ -319,10 +345,12 @@ internal class GlassSurfaceRenderer {
             .createRuntimeShaderEffect(shader, GlassOpticsShader.CONTENT)
             .also {
                 opticsEffect = it
+                shaderEffectCreations++
                 chainDirty = true
             }
 
         if (chainedEffect == null || chainDirty) {
+            chainEffectCreations++
             val blur = blurEffect
             chainedEffect = if (blur != null) {
                 // The reference blurs first and refracts the blurred result, so
