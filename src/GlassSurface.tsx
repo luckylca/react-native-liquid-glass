@@ -933,6 +933,7 @@ export const GlassSurface = React.memo(function GlassSurface({
                     opticalProgress={opticalProgress}
                     pointerEvent={pointerEvent}
                     pointerEventValue={pointerEventValue}
+                    valueEvent={valueEvent}
                     opticalToggleFraction={opticalToggleFraction}
                     opticalPointX={opticalPointX}
                     opticalPointY={opticalPointY}
@@ -1104,6 +1105,7 @@ const InlineBackdropSurface = React.memo(function InlineBackdropSurface({
                 bodyRefractionAmount={(material.refractionBodyAmount ?? 2.5) * qualityScale}
                 interactionProgress={0}
                 pointerEvent={pointerEventValue}
+                valueEvent={valueEvent}
                 saturation={material.saturation}
                 chromaticAberration={material.opticsModel === 'referenceParity' || tokens.quality === 'high' || variant === 'tabSelectionLens' ? material.chromaticAberration : 0}
                 highlightAlpha={material.highlightAlpha}

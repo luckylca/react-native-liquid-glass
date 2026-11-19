@@ -28,6 +28,10 @@ public class GlassMotionDriver(
     private val density: Float,
 ) {
 
+    /** Which deformation this driver runs. Read-only; the host installs one per kind. */
+    public fun kindOf(): GlassInteractionKind = kind
+
+
     public val state: GlassMotionState = GlassMotionState()
 
     /** Portable transform written by [evaluateTransform]. */
@@ -383,31 +387,27 @@ public class GlassMotionDriver(
     }
 
     /**
-     * Drag the lens straight to [travel] with no spring.
+     * Retarget the value spring while a finger owns the control.
      *
-     * This is the finger-down path: while a pointer owns the control the lens must
-     * sit exactly under it. A spring here would make the thumb lag the finger and
-     * read as input latency, which is the same rule the reference follows when it
-     * writes its dragged fraction directly and only springs on release.
+     * The reference does not write the dragged value straight through: its `onDrag`
+     * updates a fraction and `updateValue` immediately calls `animateTo` with the
+     * value spring, so the lens trails the finger by a few frames. That is the
+     * behaviour the class is named for (`DampedDragAnimation`), and replicating it
+     * matters because a write-through lens reads as a raw input device rather than
+     * as a weighted object. The spring is fast (ratio 1.0, stiffness 1000) so the
+     * trail is short, and each retarget keeps its inherited velocity, which is what
+     * makes a rapid reversal feel continuous instead of restarting.
      */
     public fun dragValueTravel(travel: Float, trackLength: Float) {
-        syncToNow()
-        this.trackLength = trackLength
-        valueTravel = travel
-        value.value = if (trackLength > 0f) (travel / trackLength).coerceIn(0f, 1f) else 0f
-        valueStart = value.value
-        valueVelocityStart = 0f
-        publish()
-        onFrame?.invoke()
+        // No explicit velocity: the retarget inherits whatever the spring already has.
+        animateValueTravel(travel, trackLength)
     }
 
     /**
-     * Set the lens travel and spring to it. This is the settle path: a release, a
-     * tap, or a programmatic value change.
+     * Set the lens travel and spring to it: a release, a tap, or a programmatic change.
      *
-     * [selectionProgressTarget] is where the lens is heading, 0..1 along the track;
-     * the spring integrates from wherever the lens currently is, so an interrupted
-     * animation continues from its real position instead of restarting.
+     * [velocity] is the finger's own value velocity at the moment of release, used to
+     * continue past the point it stopped. Pass 0 for a drag retarget.
      */
     public fun animateValueTravel(
         travel: Float,
@@ -417,16 +417,17 @@ public class GlassMotionDriver(
         syncToNow()
         this.trackLength = trackLength
         val target = if (trackLength > 0f) (travel / trackLength).coerceIn(0f, 1f) else 0f
-        if (valueTarget == target && !valueMoving()) {
-            valueTravel = travel
+        val arriving = kotlin.math.abs(target - valueTarget) < 1e-6f
+        valueTarget = target
+        if (velocity != 0f) {
+            valueVelocityStart = velocity
+            value.velocity = velocity
+        }
+        hasInput = true
+        if (arriving && !valueMoving()) {
+            publish()
             return
         }
-        valueTarget = target
-        // Inheriting the drag velocity is what makes a flick continue past where the
-        // finger stopped; without it every release snaps dead regardless of speed.
-        valueVelocityStart = velocity
-        value.velocity = velocity
-        hasInput = true
         retargetAll()
     }
 
@@ -635,6 +636,7 @@ public class GlassMotionDriver(
         // velocity shear that deforms it on the same clock — the reference reads both
         // from one DampedDragAnimation for exactly this reason.
         state.selectionProgress = value.value.coerceIn(0f, 1f)
+
         if (kind == GlassInteractionKind.TOGGLE_KNOB ||
             kind == GlassInteractionKind.SLIDER_KNOB ||
             kind == GlassInteractionKind.TAB_LENS
@@ -673,14 +675,16 @@ public class GlassMotionDriver(
             width = width,
             height = height,
             density = density,
-            valueTravel = if (kind == GlassInteractionKind.BUTTON ||
-                kind == GlassInteractionKind.STATIC
-            ) {
-                valueTravel
-            } else {
-                value.value * trackLength
+            valueTravel = when (kind) {
+                GlassInteractionKind.BUTTON, GlassInteractionKind.STATIC -> valueTravel
+                // Reference `LiquidSlider` centres its knob on the value rather than
+                // insetting it from the start, so its offset is half a knob behind the
+                // value's own position.
+                GlassInteractionKind.SLIDER_KNOB -> value.value * trackLength - width / 2f
+                else -> value.value * trackLength
             },
             out = transform,
+            trackLength = trackLength,
         )
     }
 

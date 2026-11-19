@@ -129,6 +129,8 @@ export { GlassButton } from './components/GlassButton';
 export type { GlassButtonAppearance, GlassButtonProps, GlassButtonShape, GlassButtonSize } from './components/GlassButton';
 export { GlassSwitch } from './components/GlassSwitch';
 export type { GlassSwitchProps } from './components/GlassSwitch';
+export { GlassSlider } from './components/GlassSlider';
+export type { GlassSliderProps } from './components/GlassSlider';
 export { useGlassKnobMotion } from './useGlassKnobMotion';
 export type { GlassKnobMotion } from './useGlassKnobMotion';
 export { GlassFab } from './components/GlassFab';

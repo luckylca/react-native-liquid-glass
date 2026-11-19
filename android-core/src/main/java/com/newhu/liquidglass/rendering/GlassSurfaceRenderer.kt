@@ -262,13 +262,16 @@ internal class GlassSurfaceRenderer {
         val motion = descriptor.motion
         val scaleX = motion.deformationScaleX.coerceAtLeast(1e-4f)
         val scaleY = motion.deformationScaleY.coerceAtLeast(1e-4f)
-        val identity = abs(scaleX - 1f) < 1e-5f && abs(scaleY - 1f) < 1e-5f &&
-            abs(motion.translationX) < 1e-4f && abs(motion.translationY) < 1e-4f
+        // Translation is deliberately not applied here. A knob travels by moving its
+        // View, which is also what the reference does, so translating the recorded node
+        // as well would move it twice; and inside a knob-sized clip the offset would be
+        // discarded anyway. Scale stays because it is anchored at the node's centre and
+        // belongs to the painted silhouette.
+        val identity = abs(scaleX - 1f) < 1e-5f && abs(scaleY - 1f) < 1e-5f
         if (identity) {
             canvas.drawRenderNode(node)
         } else {
             val save = canvas.save()
-            canvas.translate(motion.translationX, motion.translationY)
             canvas.scale(scaleX, scaleY, width * 0.5f, height * 0.5f)
             canvas.drawRenderNode(node)
             canvas.restoreToCount(save)

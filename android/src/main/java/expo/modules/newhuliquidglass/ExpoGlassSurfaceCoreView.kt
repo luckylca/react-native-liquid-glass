@@ -182,10 +182,15 @@ internal class ExpoGlassSurfaceCoreView(
         if (payload == null) return
         val parts = payload.split(',')
         if (parts.size != 4) return
-        val travel = parts[0].toFloatOrNull() ?: return
-        val trackLength = parts[1].toFloatOrNull() ?: return
+        // React Native reports layout in dp; the motion driver works in pixels, like
+        // every other geometry value it receives. Mixing the two put a slider's track at
+        // 272px when the rail on screen was 1016px wide, so the knob's travel was a
+        // quarter of what the value implied and its offset never matched the rail fill.
+        val density = resources.displayMetrics.density
+        val travel = (parts[0].toFloatOrNull() ?: return) * density
+        val trackLength = (parts[1].toFloatOrNull() ?: return) * density
         val animate = parts[2].toIntOrNull() == 1
-        val velocity = parts[3].toFloatOrNull() ?: 0f
+        val velocity = (parts[3].toFloatOrNull() ?: 0f) * density
         glass.forwardValue(travel, trackLength, animate, velocity)
     }
 

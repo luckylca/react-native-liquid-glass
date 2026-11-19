@@ -45,8 +45,14 @@ export function useGlassKnobMotion(initial = 0, trackLengthPx = 0): GlassKnobMot
     const spoken = useRef(initial);
 
     const emit = useCallback((travelPx: number, lengthPx: number, animate: boolean, velocity: number) => {
-        track.current = lengthPx;
-        current.current = lengthPx > 0 ? Math.min(1, Math.max(0, travelPx / lengthPx)) : 0;
+        // A zero-length track means layout has not run yet, not that the value is zero.
+        // Deriving the fraction from it would discard the caller's value and park the
+        // lens at the start until something else happened to change it — invisible on a
+        // switch, permanent on a controlled slider whose parent never changes.
+        if (lengthPx > 0) {
+            track.current = lengthPx;
+            current.current = Math.min(1, Math.max(0, travelPx / lengthPx));
+        }
         // The native prop is written on every frame: that is a Fabric prop update on
         // one view, not a React render, and it is what the spring needs.
         setValueEvent(`${travelPx},${lengthPx},${animate ? 1 : 0},${velocity}`);
@@ -88,7 +94,11 @@ export function useGlassKnobMotion(initial = 0, trackLengthPx = 0): GlassKnobMot
     const setValue = useCallback((next: number, trackLengthPx: number) => {
         const clamped = Math.min(1, Math.max(0, next));
         track.current = trackLengthPx;
-        emit(clamped * trackLengthPx, trackLengthPx, true, 0);
+        // Animate only when there is a track to animate along. Before layout the
+        // length is 0, and emitting a spring towards 0 would leave the lens parked at
+        // the start until the next value change — which on a controlled slider is
+        // never, because the parent's value did not change.
+        emit(clamped * trackLengthPx, trackLengthPx, trackLengthPx > 0, 0);
     }, [emit]);
 
     return { valueEvent, value, begin, drag, release, setValue };

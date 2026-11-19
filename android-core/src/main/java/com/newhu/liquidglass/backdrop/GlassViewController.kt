@@ -81,10 +81,12 @@ public class GlassViewController(private val host: View) {
     public fun engineHostForInstrumentation(): com.newhu.liquidglass.rendering.GlassSurfaceHost = engine
 
     private val engine by lazy {
-        com.newhu.liquidglass.rendering.GlassSurfaceHost(host.resources.displayMetrics.density).also {
+        com.newhu.liquidglass.rendering.GlassSurfaceHost(host.resources.displayMetrics.density).also { engineHost ->
             // Each spring step must paint. Invalidate is a coalesced request on the
             // view, so several steps inside one frame still cost one traversal.
-            it.onMotionFrame = { host.invalidate() }
+            engineHost.onMotionFrame = {
+                host.invalidate()
+            }
         }
     }
 
@@ -431,19 +433,47 @@ public class GlassViewController(private val host: View) {
      * and the renderer reads the result, which keeps the value's motion in the same
      * integrator as the press and the shear.
      */
+    private var pendingValueTravel = 0f
+    private var pendingValueTrackLength = 0f
+    private var pendingValueAnimate = true
+    private var pendingValueVelocity = 0f
+    private var pendingValueDirty = false
+
+    /**
+     * Applies the last value the control reported, if a driver can take it yet.
+     *
+     * Separated from [forwardValue] because the two can arrive in either order: a
+     * controlled slider publishes its value during layout, which happens before the
+     * first draw installs the material that creates the driver.
+     */
+    private fun applyPendingValue() {
+        if (!pendingValueDirty) return
+        val motion = engine.motion
+        if (motion.kindOf() == com.newhu.liquidglass.motion.GlassInteractionKind.STATIC) return
+        pendingValueDirty = false
+        if (pendingValueAnimate) {
+            motion.animateValueTravel(pendingValueTravel, pendingValueTrackLength, pendingValueVelocity)
+            motion.release()
+        } else {
+            motion.dragValueTravel(pendingValueTravel, pendingValueTrackLength)
+            motion.press()
+        }
+    }
+
     public fun forwardValue(travel: Float, trackLength: Float, animate: Boolean, velocity: Float = 0f) {
         if (!useV3Engine) return
         if (!com.newhu.liquidglass.rendering.GlassEngineSelection.supportsEngine(Build.VERSION.SDK_INT)) return
-        if (animate) {
-            engine.motion.animateValueTravel(travel, trackLength, velocity)
-            engine.motion.release()
-        } else {
-            engine.motion.dragValueTravel(travel, trackLength)
-            // A drag on a value-driven control *is* the press. The reference starts its
-            // press spring in onDragStart, so driving it from the value channel keeps
-            // one gesture producing one press rather than needing a second event.
-            engine.motion.press()
-        }
+        // Recorded unconditionally. A prop can arrive before the first draw has
+        // installed the material, and the material is what gives the host a driver of
+        // the right kind; applying the value to a STATIC driver would be dropped and
+        // the control would open at rest and never correct itself. The pending value is
+        // replayed by drawWithV3Engine once a driver for a travelling kind exists.
+        pendingValueTravel = travel
+        pendingValueTrackLength = trackLength
+        pendingValueAnimate = animate
+        pendingValueVelocity = velocity
+        pendingValueDirty = true
+        applyPendingValue()
         host.invalidate()
     }
 
@@ -906,6 +936,7 @@ public class GlassViewController(private val host: View) {
         // that animate the value and the press are already running by the time the
         // parity shader reads them. Only the drawing is delegated.
         if (frame.opticsModel == GlassOpticsModel.REFERENCE_PARITY && frame.referenceInteractionProfile != 0) {
+            applyPendingValue()
             return false
         }
         engine.setContentScale(frame.contentScaleX, frame.contentScaleY)
@@ -993,6 +1024,17 @@ public class GlassViewController(private val host: View) {
         val interactionScale = interactionScale()
         frame.layerScaleX = interactionScale.first
         frame.layerScaleY = interactionScale.second
+        // A travelling knob's offset belongs to the motion state, which is the single
+        // writer of the value. Reading it here rather than trusting host.translationX
+        // means a knob that was never touched still opens at its value: a controlled
+        // slider publishes a value during layout, before any gesture exists.
+        val motionKind = engine.motion.kindOf()
+        val travels = motionKind == com.newhu.liquidglass.motion.GlassInteractionKind.SLIDER_KNOB ||
+            motionKind == com.newhu.liquidglass.motion.GlassInteractionKind.TOGGLE_KNOB
+        if (travels && useV3Engine) {
+            host.translationX = engine.motion.state.translationX
+            host.translationY = engine.motion.state.translationY
+        }
         frame.layerTranslationXPx = host.translationX
         frame.layerTranslationYPx = host.translationY
         frame.saturation = saturation
@@ -1298,10 +1340,22 @@ public class GlassViewController(private val host: View) {
             host.scaleX = interactionScale.first
             host.scaleY = interactionScale.second
         } else {
-            // Toggle and slider motion is driven by their UI-thread animated
-            // values; the native touch response remains a small press cue.
-            host.translationX = 0f
-            host.translationY = 0f
+            // A knob's position is the motion state's, not a fixed zero. This branch
+            // used to clear the translation every frame, which is correct for a glass
+            // that stays where layout put it and wrong for one that travels: the value,
+            // the rail fill and the label all advanced while the lens stayed at the
+            // rail's start, because this line rewrote what the spring had produced.
+            val travelling = engine.motion.kindOf() ==
+                com.newhu.liquidglass.motion.GlassInteractionKind.SLIDER_KNOB ||
+                engine.motion.kindOf() ==
+                com.newhu.liquidglass.motion.GlassInteractionKind.TOGGLE_KNOB
+            if (travelling && useV3Engine) {
+                host.translationX = engine.motion.state.translationX
+                host.translationY = engine.motion.state.translationY
+            } else {
+                host.translationX = 0f
+                host.translationY = 0f
+            }
             host.scaleX = interactionScale.first
             host.scaleY = interactionScale.second
         }

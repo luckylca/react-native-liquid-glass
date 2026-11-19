@@ -8,6 +8,7 @@ import {
     Dialog,
     Divider,
     GlassButton,
+    GlassSlider,
     GlassSwitch,
     GlassFab,
     GlassSurface,
@@ -78,6 +79,7 @@ function Demo() {
     const [dialog, setDialog] = useState(false);
     const [sheet, setSheet] = useState(false);
     const [controlledSwitch, setControlledSwitch] = React.useState(true);
+    const [sliderValue, setSliderValue] = React.useState(0.35);
     const [snack, setSnack] = useState('');
 
     return (
@@ -159,6 +161,24 @@ function Demo() {
                                         <Text type="body1">玻璃开关</Text>
                                         <GlassSwitch accessibilityLabel="开关（启用）" defaultValue />
                                     </View>
+                                </GlassSurface>
+
+                                <GlassSurface variant="preferencePanel" sampling="backdrop" style={{ padding: theme.spacing.lg, gap: theme.spacing.md }}>
+                                    <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+                                        <Text type="body1">玻璃滑块</Text>
+                                        <Text type="body2" color={theme.colors.onGlassSecondary}>{Math.round(sliderValue * 100)}%</Text>
+                                    </View>
+                                    <GlassSlider
+                                        accessibilityLabel="玻璃滑块"
+                                        value={sliderValue}
+                                        onValueChange={setSliderValue}
+                                    />
+                                    <GlassSlider
+                                        accessibilityLabel="步进滑块"
+                                        defaultValue={0.4}
+                                        step={0.2}
+                                        onValueChange={(next) => setSnack(`步进 ${Math.round(next * 100)}%`)}
+                                    />
                                 </GlassSurface>
                             </>
                         ) : null}

@@ -212,6 +212,7 @@ public object InteractionDeformation {
         density: Float,
         valueTravel: Float,
         out: LayerTransform,
+        trackLength: Float = 0f,
     ) {
         out.reset()
         if (width <= 0f || height <= 0f) return
@@ -230,15 +231,30 @@ public object InteractionDeformation {
                 out = out,
             )
 
-            GlassInteractionKind.SLIDER_KNOB -> applyTravellingKnob(
-                state,
-                width,
-                height,
-                valueTravel,
-                pressedScale = KNOB_PRESSED_SCALE,
-                velocityDivisor = KNOB_VELOCITY_DIVISOR,
-                out = out,
-            )
+            GlassInteractionKind.SLIDER_KNOB -> {
+                applyTravellingKnob(
+                    state,
+                    width,
+                    height,
+                    valueTravel,
+                    pressedScale = KNOB_PRESSED_SCALE,
+                    velocityDivisor = KNOB_VELOCITY_DIVISOR,
+                    out = out,
+                )
+                // Reference `LiquidSlider` centres its knob on the value and then clamps
+                // the travel so the knob cannot hang off either end of the rail:
+                //   (-size/2 + trackWidth * progress).coerceIn(-size/4, trackWidth - 3*size/4)
+                // The knob's View sits at -size/2, so the first term is already what
+                // applyTravellingKnob produced; only the clamp is missing. Applying it
+                // here keeps the position authoritative in one place instead of having
+                // JS clamp a number the spring then integrates past.
+                if (trackLength > 0f) {
+                    out.translationX = out.translationX.coerceIn(
+                        -width / 4f,
+                        trackLength - width * 3f / 4f,
+                    )
+                }
+            }
 
             GlassInteractionKind.TAB_LENS -> applyTravellingKnob(
                 state,
