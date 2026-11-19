@@ -423,6 +423,30 @@ public class GlassViewController(private val host: View) {
         host.invalidate()
     }
 
+    /**
+     * Knob value channel: travel along the track in px, and the track length.
+     *
+     * A switch or slider's lens is positioned by a value, not by where a pointer is,
+     * so it cannot use [forwardPointer]'s offset. The driver springs to the target
+     * and the renderer reads the result, which keeps the value's motion in the same
+     * integrator as the press and the shear.
+     */
+    public fun forwardValue(travel: Float, trackLength: Float, animate: Boolean, velocity: Float = 0f) {
+        if (!useV3Engine) return
+        if (!com.newhu.liquidglass.rendering.GlassEngineSelection.supportsEngine(Build.VERSION.SDK_INT)) return
+        if (animate) {
+            engine.motion.animateValueTravel(travel, trackLength, velocity)
+            engine.motion.release()
+        } else {
+            engine.motion.dragValueTravel(travel, trackLength)
+            // A drag on a value-driven control *is* the press. The reference starts its
+            // press spring in onDragStart, so driving it from the value channel keeps
+            // one gesture producing one press rather than needing a second event.
+            engine.motion.press()
+        }
+        host.invalidate()
+    }
+
     /** Keep a cropped backdrop region current while an interactive lens is mounted. */
     public var continuousBackdrop: Boolean = false
         set(value) {
@@ -871,6 +895,19 @@ public class GlassViewController(private val host: View) {
                 interactionProfile = referenceInteractionProfile,
             ),
         )
+        // A toggle or slider surface asks for the reference's own composite: one pass
+        // that lerps the rail colour by the value, places the thumb by it, samples a
+        // scaled copy of the rail and fades the idle white overlay. That pass already
+        // exists in `ReferenceParityGlassShader`, and the v3 core implements a generic
+        // single-shape optic with no notion of a value or a second layer.
+        //
+        // The material has been installed above on purpose: installing it is what
+        // creates this host's motion driver with the travelling kind, so the springs
+        // that animate the value and the press are already running by the time the
+        // parity shader reads them. Only the drawing is delegated.
+        if (frame.opticsModel == GlassOpticsModel.REFERENCE_PARITY && frame.referenceInteractionProfile != 0) {
+            return false
+        }
         engine.setContentScale(frame.contentScaleX, frame.contentScaleY)
         engine.setContentOffset(frame.contentOffsetXPx, frame.contentOffsetYPx)
         engine.setScene(providerNode, frame.relativeX, frame.relativeY)
@@ -941,7 +978,18 @@ public class GlassViewController(private val host: View) {
         frame.contentScaleY = referenceContentScaleY
         frame.contentOffsetXPx = referenceSampleOffsetXDp * density
         frame.contentOffsetYPx = referenceSampleOffsetYDp * density
-        frame.interactionProgress = maxOf(interactionProgress, pressAmount)
+        // For a value-driven control the press belongs to the motion driver, which
+        // integrates it alongside the value. Reading the controller's own press
+        // spring here as well would give the same quantity two authors and make the
+        // thumb's scale disagree with the rail it magnifies.
+        val driverOwnsPress = useV3Engine &&
+            com.newhu.liquidglass.rendering.GlassEngineSelection.supportsEngine(Build.VERSION.SDK_INT) &&
+            referenceInteractionProfile != 0 && engine.motion.hasInput
+        frame.interactionProgress = if (driverOwnsPress) {
+            engine.motion.state.pressProgress
+        } else {
+            maxOf(interactionProgress, pressAmount)
+        }
         val interactionScale = interactionScale()
         frame.layerScaleX = interactionScale.first
         frame.layerScaleY = interactionScale.second
@@ -957,7 +1005,19 @@ public class GlassViewController(private val host: View) {
         frame.referenceHighlightFalloff = referenceHighlightFalloff
         frame.referenceHighlightColor = referenceHighlightColor
         frame.referenceInteractionProfile = referenceInteractionProfile
-        frame.referenceToggleFraction = referenceToggleFraction
+        // The rail's colour, the thumb's offset and the magnified track all read this
+        // one fraction. Taking it from the motion driver keeps them on the same spring
+        // as the press: previously the fraction came from a JS shared value and the
+        // press from a native spring, so a release animated the two independently and
+        // the colour arrived before the thumb.
+        frame.referenceToggleFraction = if (useV3Engine &&
+            com.newhu.liquidglass.rendering.GlassEngineSelection.supportsEngine(Build.VERSION.SDK_INT) &&
+            referenceInteractionProfile != 0 && engine.motion.hasInput
+        ) {
+            engine.motion.state.selectionProgress
+        } else {
+            referenceToggleFraction
+        }
         frame.referenceToggleTrackColorOff = referenceToggleTrackColorOff ?: Color.TRANSPARENT
         frame.referenceToggleTrackColorOn = referenceToggleTrackColorOn ?: Color.TRANSPARENT
         frame.referenceToggleTrackWidthPx = referenceToggleTrackWidthDp * density

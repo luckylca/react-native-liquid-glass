@@ -8,6 +8,7 @@ import {
     Dialog,
     Divider,
     GlassButton,
+    GlassSwitch,
     GlassFab,
     GlassSurface,
     LiquidGlassProvider,
@@ -76,6 +77,7 @@ function Demo() {
     const [query, setQuery] = useState('');
     const [dialog, setDialog] = useState(false);
     const [sheet, setSheet] = useState(false);
+    const [controlledSwitch, setControlledSwitch] = React.useState(true);
     const [snack, setSnack] = useState('');
 
     return (
@@ -135,6 +137,29 @@ function Demo() {
                                         打开面板
                                     </GlassButton>
                                 </View>
+
+                                <GlassSurface variant="preferencePanel" sampling="backdrop" style={{ padding: theme.spacing.lg, gap: theme.spacing.md }}>
+                                    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+                                        <Text type="body1">免打扰</Text>
+                                        <GlassSwitch
+                                            accessibilityLabel="免打扰"
+                                            defaultValue={false}
+                                            onValueChange={(next) => setSnack(next ? '免打扰已开启' : '免打扰已关闭')}
+                                        />
+                                    </View>
+                                    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+                                        <Text type="body1">受控开关</Text>
+                                        <GlassSwitch
+                                            accessibilityLabel="受控开关"
+                                            value={controlledSwitch}
+                                            onValueChange={setControlledSwitch}
+                                        />
+                                    </View>
+                                    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+                                        <Text type="body1">玻璃开关</Text>
+                                        <GlassSwitch accessibilityLabel="开关（启用）" defaultValue />
+                                    </View>
+                                </GlassSurface>
                             </>
                         ) : null}
 

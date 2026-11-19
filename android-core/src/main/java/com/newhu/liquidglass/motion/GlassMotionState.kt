@@ -49,6 +49,28 @@ public class GlassMotionState {
     /** Selection progress for controls whose lens moves between slots, 0..1. */
     public var selectionProgress: Float = 0f
 
+    /**
+     * Scale of the *track* as sampled by a travelling knob, x and y.
+     *
+     * Reference `LiquidToggle` / `LiquidSlider` composite a scaled copy of the track
+     * into the knob's backdrop rather than sampling the raw scene, which is what
+     * makes the thumb look like a lens over a magnified rail instead of a plain
+     * bubble. Both are 1 at rest for non-knob kinds.
+     */
+    public var trackSampleScaleX: Float = 1f
+    public var trackSampleScaleY: Float = 1f
+
+    /**
+     * True when the shader, not the canvas, places the travelling element.
+     *
+     * Reference `LiquidToggle` keeps its thumb View at the rail's start and moves the
+     * *sampled* track under it as the fraction changes, so the thumb's screen position
+     * and the part of the rail it refracts stay together. Translating the node as well
+     * would move the thumb twice, so the canvas must skip the translation for these
+     * kinds and let the shader's own offset do the work.
+     */
+    public var travelsInShader: Boolean = false
+
     /** Optical state, 0..1. Feeds refraction height, dispersion and rim light. */
     public var opticalProgress: Float = 0f
 
@@ -71,6 +93,10 @@ public class GlassMotionState {
         deformationScaleX = 1f
         deformationScaleY = 1f
         pressProgress = 0f
+        selectionProgress = 0f
+        trackSampleScaleX = 1f
+        trackSampleScaleY = 1f
+        travelsInShader = false
         opticalProgress = 0f
         pointerX = 0f
         pointerY = 0f

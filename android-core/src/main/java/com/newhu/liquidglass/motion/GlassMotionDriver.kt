@@ -39,6 +39,7 @@ public class GlassMotionDriver(
     /** Called once when the springs come to rest and the callback stops. */
     public var onSettled: (() -> Unit)? = null
 
+    private val value = SpringState()
     private val press = SpringState()
     private val scaleX = SpringState()
     private val scaleY = SpringState()
@@ -48,18 +49,22 @@ public class GlassMotionDriver(
 
     private val velocityTracker = PointerVelocityTracker()
 
+    private var valueSpec: SpringSpec = GlassSprings.value(GlassSprings.REST_THRESHOLD)
     private var pressSpec: SpringSpec = GlassSprings.pressProgress
     private var scaleXSpec: SpringSpec = GlassSprings.scaleX
     private var scaleYSpec: SpringSpec = GlassSprings.scaleY
     private var pointerSpec: SpringSpec = GlassSprings.highlightPosition
     private var opticalSpec: SpringSpec = GlassSprings.pressProgress
 
+    private var valueTarget = 0f
     private var pressTarget = 0f
     private var opticalTarget = 0f
     private var scaleTarget = 1f
     private var pointerTargetX = 0f
     private var pointerTargetY = 0f
 
+    private var valueStart = 0f
+    private var valueVelocityStart = 0f
     private var pressStart = 0f
     private var pressVelocityStart = 0f
     private var scaleXStart = 1f
@@ -81,6 +86,12 @@ public class GlassMotionDriver(
 
     /** Distance the lens has travelled along its track, px. Set by travelling kinds. */
     public var valueTravel: Float = 0f
+
+    /** Full length of the track the lens travels along, px. 0 until a caller sets it. */
+    public var trackLength: Float = 0f
+        set(value) {
+            field = value.coerceAtLeast(0f)
+        }
 
     /**
      * Resting scale the press springs drive toward, per reference component.
@@ -372,15 +383,66 @@ public class GlassMotionDriver(
     }
 
     /**
-     * Sets the lens travel for controls that move along a track. Selection
-     * progress is derived from the travel so the optics can follow it.
+     * Drag the lens straight to [travel] with no spring.
+     *
+     * This is the finger-down path: while a pointer owns the control the lens must
+     * sit exactly under it. A spring here would make the thumb lag the finger and
+     * read as input latency, which is the same rule the reference follows when it
+     * writes its dragged fraction directly and only springs on release.
+     */
+    public fun dragValueTravel(travel: Float, trackLength: Float) {
+        syncToNow()
+        this.trackLength = trackLength
+        valueTravel = travel
+        value.value = if (trackLength > 0f) (travel / trackLength).coerceIn(0f, 1f) else 0f
+        valueStart = value.value
+        valueVelocityStart = 0f
+        publish()
+        onFrame?.invoke()
+    }
+
+    /**
+     * Set the lens travel and spring to it. This is the settle path: a release, a
+     * tap, or a programmatic value change.
+     *
+     * [selectionProgressTarget] is where the lens is heading, 0..1 along the track;
+     * the spring integrates from wherever the lens currently is, so an interrupted
+     * animation continues from its real position instead of restarting.
+     */
+    public fun animateValueTravel(
+        travel: Float,
+        trackLength: Float,
+        velocity: Float = 0f,
+    ) {
+        syncToNow()
+        this.trackLength = trackLength
+        val target = if (trackLength > 0f) (travel / trackLength).coerceIn(0f, 1f) else 0f
+        if (valueTarget == target && !valueMoving()) {
+            valueTravel = travel
+            return
+        }
+        valueTarget = target
+        // Inheriting the drag velocity is what makes a flick continue past where the
+        // finger stopped; without it every release snaps dead regardless of speed.
+        valueVelocityStart = velocity
+        value.velocity = velocity
+        hasInput = true
+        retargetAll()
+    }
+
+    private fun valueMoving(): Boolean =
+        hasAnimation && kotlin.math.abs(value.value - valueTarget) > GlassSprings.REST_THRESHOLD
+
+    /**
+     * Legacy entry point: sets the travel and lets the caller decide. Kept because
+     * surfaces driven from JS props (a controlled switch re-rendered by its parent)
+     * have no gesture of their own and simply publish the value they were given.
      */
     public fun setValueTravel(travel: Float, trackLength: Float) {
-        if (valueTravel == travel) return
-        valueTravel = travel
-        if (trackLength > 0f) {
-            state.selectionProgress = (travel / trackLength).coerceIn(0f, 1f)
-        }
+        if (valueTravel == travel && valueTarget ==
+            (if (trackLength > 0f) (travel / trackLength).coerceIn(0f, 1f) else 0f)
+        ) return
+        animateValueTravel(travel, trackLength)
     }
 
     private fun retargetAll() {
@@ -422,6 +484,8 @@ public class GlassMotionDriver(
 
     private fun captureCurrent(nowNanos: Long) {
         // The state is already current: syncToNow() ran before the targets moved.
+        valueStart = value.value
+        valueVelocityStart = value.velocity
         pressStart = press.value
         pressVelocityStart = press.velocity
         scaleXStart = scaleX.value
@@ -460,6 +524,16 @@ public class GlassMotionDriver(
     public fun advance(nowNanos: Long): Boolean {
         if (!hasAnimation) return false
         val elapsed = ((nowNanos - startedAtNanos).coerceAtLeast(0L) / 1e9f)
+        val valueMoving = valueSpec.evaluate(
+            valueStart - valueTarget,
+            valueVelocityStart,
+            elapsed,
+            evaluate,
+            evaluateVelocity,
+        )
+        value.value = valueTarget + evaluate[0]
+        value.velocity = evaluateVelocity[0]
+
         val pressMoving = pressSpec.evaluate(
             pressStart - pressTarget,
             pressVelocityStart,
@@ -534,8 +608,8 @@ public class GlassMotionDriver(
         optical.value = opticalTarget + evaluate[0]
         optical.velocity = evaluateVelocity[0]
 
-        if (!pressMoving && !scaleXMoving && !scaleYMoving && !pointerXMoving &&
-            !pointerYMoving && !opticalMoving
+        if (!valueMoving && !pressMoving && !scaleXMoving && !scaleYMoving &&
+            !pointerXMoving && !pointerYMoving && !opticalMoving
         ) {
             state.isSettled = true
             startedAtNanos = 0L
@@ -556,6 +630,31 @@ public class GlassMotionDriver(
         state.pointerX = pointerX.value
         state.pointerY = pointerY.value
         state.opticalProgress = optical.value.coerceIn(0f, 1f)
+        // The travelling kinds position themselves from the value spring. Publishing
+        // the travel and the value's own velocity here keeps the lens geometry and the
+        // velocity shear that deforms it on the same clock — the reference reads both
+        // from one DampedDragAnimation for exactly this reason.
+        state.selectionProgress = value.value.coerceIn(0f, 1f)
+        if (kind == GlassInteractionKind.TOGGLE_KNOB ||
+            kind == GlassInteractionKind.SLIDER_KNOB ||
+            kind == GlassInteractionKind.TAB_LENS
+        ) {
+            state.velocityX = -value.velocity * trackLength
+        }
+        // The knob's sampled backdrop is a scaled copy of the track, not the scene.
+        // Publishing the scale here is what makes the thumb read as a detached bubble
+        // at rest and as a window into a magnified track while pressed. Derived from
+        // the same press spring that drives the silhouette, so the sample cannot widen
+        // while the shape stays put.
+        if (kind == GlassInteractionKind.TOGGLE_KNOB) {
+            val sample = InteractionDeformation.toggleTrackSampleScale(press.value)
+            state.trackSampleScaleX = sample.first
+            state.trackSampleScaleY = sample.second
+        } else if (kind == GlassInteractionKind.SLIDER_KNOB) {
+            val sample = InteractionDeformation.sliderTrackSampleScale(press.value)
+            state.trackSampleScaleX = sample.first
+            state.trackSampleScaleY = sample.second
+        }
         evaluateTransform()
         // The deformation's own translation is what the renderer moves the node by.
         // Publishing it here is what makes the geometry and the optics one state:
@@ -574,7 +673,13 @@ public class GlassMotionDriver(
             width = width,
             height = height,
             density = density,
-            valueTravel = valueTravel,
+            valueTravel = if (kind == GlassInteractionKind.BUTTON ||
+                kind == GlassInteractionKind.STATIC
+            ) {
+                valueTravel
+            } else {
+                value.value * trackLength
+            },
             out = transform,
         )
     }

@@ -84,6 +84,15 @@ export interface NativeGlassSurfaceProps extends ViewProps {
      * owns the spring, so this carries the gesture rather than a progress value.
      */
     pointerEvent?: string;
+    /**
+     * Knob value stream: "travel,trackLength,animate,velocity".
+     *
+     * The switch thumb, slider knob and tab lens are positioned by a value rather
+     * than by a pointer, so they cannot use `pointerEvent`. This carries the value
+     * and lets the native driver spring to it, which is what keeps the lens's
+     * motion in the same integrator as the press and the shear.
+     */
+    valueEvent?: string;
     displacementOnlyDebug?: boolean;
     sdfDisplacementMapDebug?: boolean;
     continuous?: boolean;

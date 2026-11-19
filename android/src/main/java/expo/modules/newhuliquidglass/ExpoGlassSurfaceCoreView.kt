@@ -171,6 +171,24 @@ internal class ExpoGlassSurfaceCoreView(
      * meaningful together: the bridge delivers props independently, and a phase that
      * arrives before its coordinates would place the press at the previous point.
      */
+    /**
+     * Knob value channel, as "travel,trackLength,animate,velocity".
+     *
+     * One string for the same reason as [forwardPointer]: the values are only
+     * meaningful together, and a travel arriving before the track length it is
+     * relative to would place the lens using the previous track.
+     */
+    fun forwardValue(payload: String?) {
+        if (payload == null) return
+        val parts = payload.split(',')
+        if (parts.size != 4) return
+        val travel = parts[0].toFloatOrNull() ?: return
+        val trackLength = parts[1].toFloatOrNull() ?: return
+        val animate = parts[2].toIntOrNull() == 1
+        val velocity = parts[3].toFloatOrNull() ?: 0f
+        glass.forwardValue(travel, trackLength, animate, velocity)
+    }
+
     fun forwardPointer(payload: String?) {
         if (payload == null) return
         val parts = payload.split(',')

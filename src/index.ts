@@ -127,6 +127,10 @@ export type { SettingsSectionProps } from './components/pages/SettingsSection';
 // ---- Glass-only components -----------------------------------------------
 export { GlassButton } from './components/GlassButton';
 export type { GlassButtonAppearance, GlassButtonProps, GlassButtonShape, GlassButtonSize } from './components/GlassButton';
+export { GlassSwitch } from './components/GlassSwitch';
+export type { GlassSwitchProps } from './components/GlassSwitch';
+export { useGlassKnobMotion } from './useGlassKnobMotion';
+export type { GlassKnobMotion } from './useGlassKnobMotion';
 export { GlassFab } from './components/GlassFab';
 export type { GlassFabProps } from './components/GlassFab';
 export { ReferenceSlider } from './components/ReferenceSlider';
