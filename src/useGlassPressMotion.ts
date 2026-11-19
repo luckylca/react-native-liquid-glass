@@ -1,4 +1,4 @@
-import { useCallback, useRef } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import type { GestureResponderEvent } from 'react-native';
 import { useSharedValue } from 'react-native-reanimated';
 import type { SharedValue } from 'react-native-reanimated';
@@ -15,6 +15,8 @@ export interface GlassPressMotion {
      * UI runtime and reintroduce the double animation this engine removes.
      */
     pointerEvent: SharedValue<string>;
+    /** The same stream as plain state, for the native prop that must receive it. */
+    pointerEventValue: string;
     /**
      * Press progress, kept for the surfaces that still read it.
      *
@@ -40,6 +42,13 @@ export interface GlassPressMotion {
  */
 export function useGlassPressMotion(initialX = 0, initialY = 0): GlassPressMotion {
     const pointerEvent = useSharedValue('');
+    // A plain React state alongside the shared value.
+    //
+    // Reanimated's animatedProps channel does not reach an Expo Modules view's prop
+    // setter, so a value written only to the shared value never arrives natively.
+    // The state copy is what the prop actually reads; the shared value stays for
+    // the paths that do go through Reanimated.
+    const [pointerEventValue, setPointerEventValue] = useState('');
     const progress = useSharedValue(0);
     const pointX = useSharedValue(initialX);
     const pointY = useSharedValue(initialY);
@@ -71,7 +80,9 @@ export function useGlassPressMotion(initialX = 0, initialY = 0): GlassPressMotio
 
     const emit = useCallback((phase: number, event: GestureResponderEvent) => {
         const { locationX, locationY, timestamp } = event.nativeEvent;
-        pointerEvent.value = `${phase},${locationX},${locationY},${Math.round(timestamp)}`;
+        const payload = `${phase},${locationX},${locationY},${Math.round(timestamp)}`;
+        pointerEvent.value = payload;
+        setPointerEventValue(payload);
     }, [pointerEvent]);
 
     const onPressIn = useCallback((event: GestureResponderEvent) => {
@@ -95,5 +106,5 @@ export function useGlassPressMotion(initialX = 0, initialY = 0): GlassPressMotio
         emit(2, event);
     }, [emit, recordPointer]);
 
-    return { pointerEvent, progress, pointX, pointY, velocityX, velocityY, onPressIn, onTouchMove, onPressOut };
+    return { pointerEvent, pointerEventValue, progress, pointX, pointY, velocityX, velocityY, onPressIn, onTouchMove, onPressOut };
 }

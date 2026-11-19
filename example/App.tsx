@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ImageBackground, ScrollView, View } from 'react-native';
+import { Image, ScrollView, StyleSheet, View } from 'react-native';
 import {
     BottomSheet,
     Button,
@@ -46,7 +46,12 @@ export default function App() {
             {/* SafeAreaView reads from context; without a provider above it the demo
                 crashes on mount with "No safe area value available". */}
             <SafeAreaProvider>
-                <LiquidGlassProvider mode="system" inlineBackdropByDefault>
+                {/* The scene has to be handed to the provider as `backdrop`: that is
+                    what mounts the capture source and the surface host. Without it the
+                    provider only supplies theme tokens, every surface resolves to the
+                    local renderer, and the controls draw their material through a view
+                    that owns no motion springs. */}
+                <LiquidGlassProvider mode="system" backdrop={<SceneImage />} inlineBackdropByDefault>
                     <Demo />
                 </LiquidGlassProvider>
             </SafeAreaProvider>
@@ -55,6 +60,13 @@ export default function App() {
 }
 
 const TABS = ['材质', '控件', '设置'];
+
+const SCENE_URI = 'https://picsum.photos/1200/2400';
+
+/** The fixed scene the glass samples. Rendered by the provider as `backdrop`. */
+function SceneImage() {
+    return <Image source={{ uri: SCENE_URI }} style={StyleSheet.absoluteFill} resizeMode="cover" />;
+}
 
 function Demo() {
     const theme = useLiquidGlassTheme();
@@ -68,12 +80,12 @@ function Demo() {
 
     return (
         <View style={{ flex: 1, backgroundColor: theme.colors.background }}>
+            {/* The scene is shown here and handed to the provider as `backdrop`.
+                The backdrop prop mounts the capture source, which records the scene
+                for the glass to sample; it does not paint it on screen. */}
+            <SceneImage />
             {/* Fixed scene behind the surfaces: this is what the material samples. */}
-            <ImageBackground
-                source={{ uri: 'https://picsum.photos/1200/2400' }}
-                style={{ flex: 1 }}
-                resizeMode="cover"
-            >
+            <View style={{ flex: 1 }}>
                 <SafeAreaView style={{ flex: 1 }}>
                     <TopAppBar
                         title="Liquid Glass"
@@ -201,7 +213,7 @@ function Demo() {
                         <Text type="headline1" color={theme.colors.onGlass}>+</Text>
                     </GlassFab>
                 </SafeAreaView>
-            </ImageBackground>
+            </View>
 
             <Dialog
                 visible={dialog}

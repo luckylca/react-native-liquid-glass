@@ -76,6 +76,8 @@ interface SurfaceEntry {
     opticalProgress?: SharedValue<number>;
     /** Pointer event stream for the native motion driver; it owns the spring. */
     pointerEvent?: SharedValue<string>;
+    /** The same stream as plain state; this is what the native prop receives. */
+    pointerEventValue?: string;
     opticalToggleFraction?: SharedValue<number>;
     /** Deterministic progress used by reference-capture fixtures. */
     opticalProgressValue?: number;
@@ -147,7 +149,7 @@ function sameSurface(previous: SurfaceEntry, next: SurfaceEntry) {
         previous.contentAboveGlass === next.contentAboveGlass && previous.content === next.content &&
         previous.variant === next.variant && previous.interactive === next.interactive && previous.continuous === next.continuous &&
         previous.sharedSource === next.sharedSource && previous.captureProbe === next.captureProbe &&
-        previous.opticalProgress === next.opticalProgress && previous.pointerEvent === next.pointerEvent && previous.opticalToggleFraction === next.opticalToggleFraction && previous.opticalProgressValue === next.opticalProgressValue && previous.opticalPointX === next.opticalPointX && previous.opticalPointY === next.opticalPointY && previous.opticalMotionX === next.opticalMotionX && previous.opticalMotionY === next.opticalMotionY &&
+        previous.opticalProgress === next.opticalProgress && previous.pointerEvent === next.pointerEvent && previous.pointerEventValue === next.pointerEventValue && previous.opticalToggleFraction === next.opticalToggleFraction && previous.opticalProgressValue === next.opticalProgressValue && previous.opticalPointX === next.opticalPointX && previous.opticalPointY === next.opticalPointY && previous.opticalMotionX === next.opticalMotionX && previous.opticalMotionY === next.opticalMotionY &&
         previous.opticalVelocityX === next.opticalVelocityX && previous.opticalVelocityY === next.opticalVelocityY &&
         previous.materialOverrides === next.materialOverrides && previous.displacementOnlyDebug === next.displacementOnlyDebug &&
         previous.animatedStyle === next.animatedStyle && previous.placement === next.placement &&
@@ -219,6 +221,9 @@ function NativeBackdropSurface({
     ...props
 }: NativeBackdropSurfaceProps) {
     const nativeEngine = useContext(GlassNativeEngineContext);
+    // 'core' is the default, but the core view only exists on Android. Falling back
+    // to the legacy view there keeps iOS and any missing registration drawing
+    // something instead of nothing.
     if (nativeEngine === 'core' && AnimatedCoreGlassSurfaceView) {
         return (
             <AnimatedCoreGlassSurfaceView
@@ -462,6 +467,7 @@ const PortalGlassSurface = React.memo(function PortalGlassSurface({ providerId, 
     const runtime = useContext(GlassRuntimeContext);
     const opticalProgress = entry.opticalProgress;
     const pointerEvent = entry.pointerEvent;
+    const pointerEventValue = entry.pointerEventValue;
     const opticalToggleFraction = entry.opticalToggleFraction;
     const opticalProgressValue = entry.opticalProgressValue;
     const opticalPointX = entry.opticalPointX;
@@ -480,7 +486,7 @@ const PortalGlassSurface = React.memo(function PortalGlassSurface({ providerId, 
         toggleFraction: opticalToggleFraction?.value ?? 0,
         motionX: opticalMotionX ? Math.max(-1, Math.min(1, opticalMotionX.value / 1800)) : undefined,
         motionY: opticalMotionY ? Math.max(-1, Math.min(1, opticalMotionY.value / 1800)) : undefined,
-    }), [opticalPointX, opticalPointY, opticalVelocityX, opticalVelocityY, opticalProgress, pointerEvent, opticalToggleFraction, opticalProgressValue, opticalMotionX, opticalMotionY]);
+    }), [opticalPointX, opticalPointY, opticalVelocityX, opticalVelocityY, opticalProgress, pointerEvent, pointerEventValue, opticalToggleFraction, opticalProgressValue, opticalMotionX, opticalMotionY]);
     if (!runtime) return null;
     const { tokens, dark, reducedMotion } = runtime;
     const material = entry.materialOverrides
@@ -525,6 +531,11 @@ const PortalGlassSurface = React.memo(function PortalGlassSurface({ providerId, 
             refractionAmount={material.refractionAmount * qualityScale}
             bodyRefractionAmount={(material.refractionBodyAmount ?? 2.5) * qualityScale}
             interactionProgress={opticalProgressValue ?? 0}
+            // The pointer stream must be a real prop, not only an animated one:
+            // Reanimated's animatedProps path does not reach an Expo Modules view's
+            // prop setter, so a gesture sent only there is silently dropped and the
+            // native driver never sees a single event.
+            pointerEvent={entry.pointerEventValue}
             saturation={material.saturation}
             chromaticAberration={material.opticsModel === 'referenceParity' || tokens.quality === 'high' || entry.variant === 'tabSelectionLens'
                 ? material.chromaticAberration
@@ -706,6 +717,8 @@ export interface GlassSurfaceProps {
     opticalProgress?: SharedValue<number>;
     /** Pointer event stream for the native motion driver; it owns the spring. */
     pointerEvent?: SharedValue<string>;
+    /** The same stream as plain state; this is what the native prop receives. */
+    pointerEventValue?: string;
     /** Live thumb fraction for CombinedBackdrop controls such as Toggle. */
     opticalToggleFraction?: SharedValue<number>;
     /** Controlled static progress for deterministic reference snapshots. */
@@ -764,6 +777,7 @@ export const GlassSurface = React.memo(function GlassSurface({
     captureProbe = false,
     opticalProgress,
     pointerEvent,
+    pointerEventValue,
     opticalToggleFraction,
     opticalProgressValue,
     opticalPointX,
@@ -865,6 +879,7 @@ export const GlassSurface = React.memo(function GlassSurface({
             continuous,
             opticalProgress,
             pointerEvent,
+            pointerEventValue,
             opticalToggleFraction,
             opticalProgressValue,
             opticalPointX,
@@ -880,7 +895,7 @@ export const GlassSurface = React.memo(function GlassSurface({
             bottomInset,
             zIndex,
         });
-    }, [scopeActive, runtime?.tokens.enabled, resolvedRenderMode, resolvedInlineBackdrop, host, id, frame, frameOverride, resolvedPositioning, resolvedSamplingSource, tintColor, portalContent, contentAboveGlass, children, variant, interactive, continuous, sharedSource, captureProbe, opticalProgress, pointerEvent, opticalToggleFraction, opticalProgressValue, opticalPointX, opticalPointY, opticalVelocityX, opticalVelocityY, opticalMotionX, opticalMotionY, materialOverrides, displacementOnlyDebug, animatedStyle, placement, bottomInset, zIndex]);
+    }, [scopeActive, runtime?.tokens.enabled, resolvedRenderMode, resolvedInlineBackdrop, host, id, frame, frameOverride, resolvedPositioning, resolvedSamplingSource, tintColor, portalContent, contentAboveGlass, children, variant, interactive, continuous, sharedSource, captureProbe, opticalProgress, pointerEvent, pointerEventValue, opticalToggleFraction, opticalProgressValue, opticalPointX, opticalPointY, opticalVelocityX, opticalVelocityY, opticalMotionX, opticalMotionY, materialOverrides, displacementOnlyDebug, animatedStyle, placement, bottomInset, zIndex]);
 
     if (!runtime?.tokens.enabled) {
         return <Animated.View style={[style, animatedStyle]}><View style={contentStyle}>{children}</View></Animated.View>;
@@ -891,26 +906,16 @@ export const GlassSurface = React.memo(function GlassSurface({
     // backdrop-sampling panel in place, which is what left an empty 344x55dp
     // pill on Home belonging to the User page. Fall back to the local material so
     // layout and content are untouched while the page is off-screen.
-    if (resolvedRenderMode === 'local' || !host || !scopeActive) {
-        return (
-            <LocalGlassSurface
-                variant={variant}
-                surfaceRole={surfaceRole}
-                style={style}
-                contentStyle={contentStyle}
-                animatedStyle={animatedStyle}
-                pointerEvents={pointerEvents}
-            >
-                {children}
-            </LocalGlassSurface>
-        );
-    }
-
-    if (resolvedInlineBackdrop) {
+    // The inline path samples a provider id directly and needs no host, so it must
+    // be checked before the host guard. Ordered the other way, a provider that
+    // supplies no backdrop recorder could never reach its own inline material:
+    // every surface fell through to the local renderer and no native view, no
+    // motion driver and no press animation was ever created.
+    if (resolvedInlineBackdrop && scopeActive) {
         return (
             <Animated.View pointerEvents={pointerEvents} style={[style, animatedStyle]}>
                 <InlineBackdropSurface
-                    providerId={resolvedSamplingSource === 'themeBackdrop' ? host.themeBackdropProviderId : captureSourceProviderId ?? host.routeSceneProviderId ?? host.themeBackdropProviderId}
+                    providerId={resolvedSamplingSource === 'themeBackdrop' ? host?.themeBackdropProviderId ?? '' : captureSourceProviderId ?? host?.routeSceneProviderId ?? host?.themeBackdropProviderId ?? ''}
                     variant={variant}
                     tintColor={tintColor}
                     interactive={interactive}
@@ -919,6 +924,7 @@ export const GlassSurface = React.memo(function GlassSurface({
                     captureProbe={captureProbe}
                     opticalProgress={opticalProgress}
                     pointerEvent={pointerEvent}
+                    pointerEventValue={pointerEventValue}
                     opticalToggleFraction={opticalToggleFraction}
                     opticalPointX={opticalPointX}
                     opticalPointY={opticalPointY}
@@ -935,6 +941,21 @@ export const GlassSurface = React.memo(function GlassSurface({
                     {children}
                 </InlineBackdropSurface>
             </Animated.View>
+        );
+    }
+
+    if (resolvedRenderMode === 'local' || !host || !scopeActive) {
+        return (
+            <LocalGlassSurface
+                variant={variant}
+                surfaceRole={surfaceRole}
+                style={style}
+                contentStyle={contentStyle}
+                animatedStyle={animatedStyle}
+                pointerEvents={pointerEvents}
+            >
+                {children}
+            </LocalGlassSurface>
         );
     }
 
@@ -976,6 +997,7 @@ const InlineBackdropSurface = React.memo(function InlineBackdropSurface({
     captureProbe,
     opticalProgress,
     pointerEvent,
+    pointerEventValue,
     opticalToggleFraction,
     opticalPointX,
     opticalPointY,
@@ -998,6 +1020,8 @@ const InlineBackdropSurface = React.memo(function InlineBackdropSurface({
     opticalProgress?: SharedValue<number>;
     /** Pointer event stream for the native motion driver; it owns the spring. */
     pointerEvent?: SharedValue<string>;
+    /** The same stream as plain state; this is what the native prop receives. */
+    pointerEventValue?: string;
     opticalToggleFraction?: SharedValue<number>;
     opticalPointX?: SharedValue<number>;
     opticalPointY?: SharedValue<number>;
@@ -1025,7 +1049,7 @@ const InlineBackdropSurface = React.memo(function InlineBackdropSurface({
         toggleFraction: opticalToggleFraction?.value ?? 0,
         motionX: opticalMotionX ? Math.max(-1, Math.min(1, opticalMotionX.value / 1800)) : undefined,
         motionY: opticalMotionY ? Math.max(-1, Math.min(1, opticalMotionY.value / 1800)) : undefined,
-    }), [opticalPointX, opticalPointY, opticalVelocityX, opticalVelocityY, opticalProgress, pointerEvent, opticalToggleFraction, opticalMotionX, opticalMotionY]);
+    }), [opticalPointX, opticalPointY, opticalVelocityX, opticalVelocityY, opticalProgress, pointerEvent, pointerEventValue, opticalToggleFraction, opticalMotionX, opticalMotionY]);
     if (!runtime) return <>{children}</>;
     const { tokens, dark, reducedMotion } = runtime;
     const material = materialOverrides
@@ -1068,6 +1092,7 @@ const InlineBackdropSurface = React.memo(function InlineBackdropSurface({
                 refractionAmount={material.refractionAmount * qualityScale}
                 bodyRefractionAmount={(material.refractionBodyAmount ?? 2.5) * qualityScale}
                 interactionProgress={0}
+                pointerEvent={pointerEventValue}
                 saturation={material.saturation}
                 chromaticAberration={material.opticsModel === 'referenceParity' || tokens.quality === 'high' || variant === 'tabSelectionLens' ? material.chromaticAberration : 0}
                 highlightAlpha={material.highlightAlpha}

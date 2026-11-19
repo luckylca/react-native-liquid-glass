@@ -75,6 +75,15 @@ export interface NativeGlassSurfaceProps extends ViewProps {
     /** Gesture velocity in local dp/s for the reference drag spring. */
     interactionVelocityX?: number;
     interactionVelocityY?: number;
+    /**
+     * Pointer event stream for the native motion driver: "phase,x,y,timeMillis".
+     *
+     * One string because the four values are only meaningful together; the bridge
+     * delivers separate props independently and a phase arriving before its
+     * coordinates would place the press at the previous point. The native driver
+     * owns the spring, so this carries the gesture rather than a progress value.
+     */
+    pointerEvent?: string;
     displacementOnlyDebug?: boolean;
     sdfDisplacementMapDebug?: boolean;
     continuous?: boolean;
