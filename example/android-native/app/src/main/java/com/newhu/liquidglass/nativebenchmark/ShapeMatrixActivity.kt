@@ -57,23 +57,39 @@ internal class ShapeMatrixActivity : Activity() {
         engine = GlassEngine(root)
 
         val bandHeightPx = dp(FIXTURE_HEIGHT_DP)
+        // FixtureBackdropView draws the bitmap in a 240dp band centred inside
+        // its full-screen source view. The original single-shape placement only
+        // centred the consumer within that band, but omitted the band's screen
+        // origin, so it sampled the dark root background above the actual image.
+        // Keep the source and consumer in the same window coordinates.
+        val bandTopPx = (resources.displayMetrics.heightPixels - bandHeightPx) / 2
         val sourceContent = FrameLayout(this).apply {
             addView(FixtureBackdropView(this@ShapeMatrixActivity, backdrop), FrameLayout.LayoutParams(-1, -1))
         }
         val source = engine!!.createBackdropSource(sourceContent)
 
         val requested = intent.getStringExtra("preset") ?: "capsule"
+        val displacementDebug = intent.getBooleanExtra("displacement", false)
+        val debugStage = intent.getIntExtra("debugStage", 0).toFloat()
         val presets = if (requested == "all") presetNames else arrayOf(if (requested in presetNames) requested else "capsule")
 
         presets.forEachIndexed { slot, name ->
             val shape = SHAPES.getValue(if (name == "capsule") "small" else name)
             val params = FrameLayout.LayoutParams(dp(shape.widthDp), dp(shape.heightDp), Gravity.CENTER_HORIZONTAL)
             params.topMargin = if (requested == "all") {
-                dp(FIXTURE_HEIGHT_DP / 2) - dp(shape.heightDp) / 2 + dp(slot * STACK_STEP_DP)
+                bandTopPx + dp(FIXTURE_HEIGHT_DP / 2) - dp(shape.heightDp) / 2 + dp(slot * STACK_STEP_DP)
             } else {
-                (bandHeightPx - dp(shape.heightDp)) / 2
+                bandTopPx + (bandHeightPx - dp(shape.heightDp)) / 2
             }
-            val glass = engine!!.createBackdropSurface(source, materialFor(shape.radiusDp), params)
+            val glass = engine!!.createBackdropSurface(
+                source,
+                com.newhu.liquidglass.core.GlassSurfaceState(
+                    material = materialFor(shape.radiusDp),
+                    displacementOnlyDebug = displacementDebug,
+                ),
+                params,
+            )
+            if (debugStage > 0f) glass.controller.engineHostForInstrumentation().setDebugStage(debugStage)
             glass.contentDescription = "shape-$name"
             Log.i(TAG, "[GLASS_SHAPE] preset=$name size=${shape.widthDp}x${shape.heightDp}dp radius=${shape.radiusDp}dp")
         }
@@ -108,7 +124,7 @@ internal class ShapeMatrixActivity : Activity() {
         refractionHeight = 12f,
         refractionAmount = -24f,
         saturation = 1.5f,
-        chromaticAberration = 1f,
+        chromaticAberration = 0f,
         highlightStyle = GlassHighlightStyle.DEFAULT,
         highlightStrength = 0.5f,
         highlightWidth = 0.5f,
