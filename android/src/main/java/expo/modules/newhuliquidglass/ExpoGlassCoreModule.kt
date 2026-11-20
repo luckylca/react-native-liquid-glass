@@ -51,6 +51,8 @@ internal class ExpoGlassCoreModule : Module() {
         View(ExpoGlassSurfaceCoreView::class) {
             Name("GlassSurface")
             Prop("providerId") { view: ExpoGlassSurfaceCoreView, id: String -> view.providerId = id }
+            Prop("sharedPassOrder") { view: ExpoGlassSurfaceCoreView, value: Int? -> view.sharedPassOrder = value ?: 0 }
+            Prop("sharedPassZIndex") { view: ExpoGlassSurfaceCoreView, value: Float? -> view.sharedPassZIndex = kotlin.math.round(value ?: 1f).toInt() }
             Prop("cornerRadius") { view: ExpoGlassSurfaceCoreView, value: Float? -> view.setCornerRadius(value) }
             Prop("opticsModel") { view: ExpoGlassSurfaceCoreView, value: String? -> view.setOpticsModel(value) }
             Prop("highlightStyle") { view: ExpoGlassSurfaceCoreView, value: String? -> view.setHighlightStyle(value) }

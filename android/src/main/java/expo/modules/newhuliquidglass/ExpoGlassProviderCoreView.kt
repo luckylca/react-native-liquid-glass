@@ -484,16 +484,11 @@ internal class ExpoGlassProviderCoreView(
             // painted with this provider's empty scene - transparent glass over the bar.
             .filterIsInstance<ExpoGlassSurfaceCoreView>()
             .filter { view -> view.glass.provider === this }
-            .sortedBy { view ->
-                var depth = 0
-                var parent = view.parent
-                while (parent != null && parent !== this) {
-                    depth++
-                    parent = parent.parent
-                }
-                depth
-            }
             .mapNotNull { view -> view.sharedPassEntry()?.let { entry -> view to entry } }
+            .sortedWith(
+                compareBy<Pair<ExpoGlassSurfaceCoreView, com.newhu.liquidglass.core.SharedGlassEntry>> { it.first.sharedPassZIndex }
+                    .thenBy { it.first.sharedPassOrder },
+            )
 
     internal fun sharedPassEntries(): List<com.newhu.liquidglass.core.SharedGlassEntry> =
         sharedPassSurfaceEntries().map { it.second }
@@ -788,19 +783,9 @@ internal class ExpoGlassProviderCoreView(
             backdropDirty = false
             if (captureMode == "oneShot") oneShotCaptured = true
         }
-        // Composite parents before children: the selection lens is a descendant of
-        // the tab bar shell, so a map's arbitrary order can paint them inverted.
-        val sharedShapes = consumerBounds.keys
-            .sortedBy { view ->
-                var depth = 0
-                var parent = view.parent
-                while (parent != null && parent !== this) {
-                    depth++
-                    parent = parent.parent
-                }
-                depth
-            }
-            .mapNotNull { view -> (view as? ExpoGlassSurfaceCoreView)?.sharedPassEntry() }
+        // Use the React portal's explicit z-index and child order before assigning
+        // slots: the consumer registry itself is an unordered identity map.
+        val sharedShapes = sharedPassSurfaceEntries().map { it.second }
         val useSharedPass = com.newhu.liquidglass.core.SharedGlassPass.ENABLED && sharedShapes.size >= com.newhu.liquidglass.core.SharedGlassPass.MIN_SHAPES
         if (com.newhu.liquidglass.core.SharedGlassPass.ENABLED) {
             if (DEBUG_SHARED_PASS) {

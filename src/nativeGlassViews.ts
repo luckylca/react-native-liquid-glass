@@ -16,6 +16,10 @@ export interface GlassCaptureSourceProps extends ViewProps {
 
 export interface NativeGlassSurfaceProps extends ViewProps {
     providerId: string;
+    /** Portal paint order used by the Android shared multi-surface composite. */
+    sharedPassOrder?: number;
+    /** Portal z-index used by the Android shared multi-surface composite. */
+    sharedPassZIndex?: number;
     /** Sample the provider's shared recording instead of a per-consumer crop. */
     sharedSource?: boolean;
     captureProbe?: boolean;

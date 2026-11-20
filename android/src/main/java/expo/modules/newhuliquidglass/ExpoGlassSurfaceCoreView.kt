@@ -58,6 +58,10 @@ internal class ExpoGlassSurfaceCoreView(
      */
     var sharedPassHandled = false
 
+    /** Mirrors the React portal wrapper's ordering for the provider's batch. */
+    var sharedPassOrder: Int = 0
+    var sharedPassZIndex: Int = 1
+
 
     private val sharedPassValuesBuffer = FloatArray(
         com.newhu.liquidglass.core.SharedGlassPass.VALUE_COUNT,

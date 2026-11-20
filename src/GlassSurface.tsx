@@ -220,6 +220,8 @@ function NativeBackdropSurface({
     sdfOuterShadowOffsetY,
     sdfInnerShadowAlpha,
     sdfInnerShadowExtent,
+    sharedPassOrder,
+    sharedPassZIndex,
     ...props
 }: NativeBackdropSurfaceProps) {
     const nativeEngine = useContext(GlassNativeEngineContext);
@@ -230,6 +232,8 @@ function NativeBackdropSurface({
         return (
             <AnimatedCoreGlassSurfaceView
                 {...props}
+                sharedPassOrder={sharedPassOrder}
+                sharedPassZIndex={sharedPassZIndex}
                 opticsModel={opticsModel}
                 sdfDisplacementMapDebug={sdfDisplacementMapDebug}
                 sdfContrast={sdfContrast}
@@ -435,11 +439,12 @@ function GlassSurfacePortalLayer({ registry, tokens }: { registry: EntryRegistry
     return (
         <View pointerEvents="none" style={StyleSheet.absoluteFill}>
             {/* Portal consumers only render optics; source-tree controls own all hit targets. */}
-            {entries.map(([id, entry]) => (
+            {entries.map(([id, entry], drawOrder) => (
                 <PortalGlassSurface
                     key={id}
                     providerId={entry.samplingProviderId}
                     entry={entry}
+                    drawOrder={drawOrder}
                     shaderEnabled={tokens.quality === 'high' || (tokens.quality === 'balanced' && balancedShaderSurfaces.has(id))}
                 />
             ))}
@@ -465,7 +470,7 @@ const RouteOverlayView = React.memo(function RouteOverlayView({ entry }: { entry
     );
 });
 
-const PortalGlassSurface = React.memo(function PortalGlassSurface({ providerId, entry, shaderEnabled }: { providerId: string; entry: SurfaceEntry; shaderEnabled: boolean }) {
+const PortalGlassSurface = React.memo(function PortalGlassSurface({ providerId, entry, drawOrder, shaderEnabled }: { providerId: string; entry: SurfaceEntry; drawOrder: number; shaderEnabled: boolean }) {
     const runtime = useContext(GlassRuntimeContext);
     const opticalProgress = entry.opticalProgress;
     const pointerEvent = entry.pointerEvent;
@@ -504,6 +509,8 @@ const PortalGlassSurface = React.memo(function PortalGlassSurface({ providerId, 
     const nativeSurface = (
         <NativeBackdropSurface
             providerId={providerId}
+            sharedPassZIndex={entry.zIndex}
+            sharedPassOrder={drawOrder}
             opticsModel={material.opticsModel}
             depthEffect={material.referenceDepthEffect ?? false}
             highlightStyle={material.referenceHighlightStyle}

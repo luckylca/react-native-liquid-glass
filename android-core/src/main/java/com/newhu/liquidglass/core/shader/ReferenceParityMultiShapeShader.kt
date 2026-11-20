@@ -99,7 +99,9 @@ internal object ReferenceParityMultiShapeShader {
                     .append(slot).append(".y && world.x <= rect").append(slot).append(".z && world.y <= rect")
                     .append(slot).append(".w) {\n")
                 append("            half4 layer").append(slot).append(" = shapeSample").append(slot).append("(fragCoord);\n")
-                append("            result = layer").append(slot).append(";\n")
+                // Shape samples are premultiplied RGBA. SrcOver preserves an
+                // earlier surface through transparent G2 corners of a later one.
+                append("            result = layer").append(slot).append(" + result * (1.0 - layer").append(slot).append(".a);\n")
                 append("        }\n")
                 append("    }\n")
             }
