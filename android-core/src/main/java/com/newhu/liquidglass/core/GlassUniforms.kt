@@ -34,7 +34,7 @@ public object GlassUniforms {
     /** Width (px) of the refracting band along the rim. */
     public const val REFRACTION_HEIGHT: String = "refractionHeight"
 
-    /** Peak refraction displacement (px). Positive bends inward, negative outward. */
+    /** Peak refraction displacement (px) along the outward normal; negative samples inward. */
     public const val REFRACTION_AMOUNT: String = "refractionAmount"
 
     /** Broad rounded-rect coordinate remapping across the full lens body (px). */

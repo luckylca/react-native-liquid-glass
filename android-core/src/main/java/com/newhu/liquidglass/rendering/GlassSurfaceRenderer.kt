@@ -13,6 +13,8 @@ import com.newhu.liquidglass.optics.GlassShapeGeometry
 import com.newhu.liquidglass.optics.GlassOpticsShader
 import com.newhu.liquidglass.optics.GlassSurfaceDescriptor
 import com.newhu.liquidglass.optics.GlassUniformBinder
+import kotlin.math.ceil
+import kotlin.math.max
 
 /**
  * Draws one glass surface over a recorded scene, in a single effect chain.
@@ -57,7 +59,11 @@ internal class GlassSurfaceRenderer {
      * than comparing object identity matters because a caller may mutate or replace a
      * material without telling the renderer, and the frame must still be correct.
      */
-    private fun opticalSignature(material: GlassMaterial, opticalProgress: Float): Int {
+    private fun opticalSignature(
+        material: GlassMaterial,
+        opticalProgress: Float,
+        backdropAlreadyBlurred: Boolean,
+    ): Int {
         var result = material.cornerRadiusDp.hashCode()
         result = 31 * result + material.blurRadiusPx.hashCode()
         result = 31 * result + material.refractionHeightPx.hashCode()
@@ -74,6 +80,7 @@ internal class GlassSurfaceRenderer {
         result = 31 * result + material.highlightAlpha.hashCode()
         result = 31 * result + material.innerShadow.hashCode()
         result = 31 * result + opticalProgress.hashCode()
+        result = 31 * result + backdropAlreadyBlurred.hashCode()
         return result
     }
 
@@ -236,10 +243,27 @@ internal class GlassSurfaceRenderer {
         val height = descriptor.heightPx.toInt()
         if (width <= 0 || height <= 0) return false
 
-        val effect = ensureEffect(descriptor, originX, originY) ?: return false
+        // Keep a local source region around the surface instead of drawing a full
+        // screen/provider RenderNode at (0, 0) into a surface-sized layer. The
+        // latter clips the source at the origin while the shader samples using
+        // provider coordinates, so color lookups outside the layer become
+        // transparent even though the displacement field itself is nonzero.
+        val margin = ceil(
+            descriptor.material.blurRadiusPx * 3f +
+                abs(descriptor.material.refractionAmountPx) +
+                descriptor.material.highlightWidthPx + 2f,
+        ).toInt().coerceAtLeast(0)
+        val leftInset = margin + ceil(max(-descriptor.contentOffsetXPx, 0f)).toInt()
+        val topInset = margin + ceil(max(-descriptor.contentOffsetYPx, 0f)).toInt()
+        val rightInset = margin + ceil(max(descriptor.contentOffsetXPx, 0f)).toInt()
+        val bottomInset = margin + ceil(max(descriptor.contentOffsetYPx, 0f)).toInt()
+        val layerWidth = width + leftInset + rightInset
+        val layerHeight = height + topInset + bottomInset
+        if (layerWidth <= 0 || layerHeight <= 0) return false
+        val effect = ensureEffect(descriptor, leftInset.toFloat(), topInset.toFloat()) ?: return false
         val node = glassNode ?: RenderNode("LiquidGlassSurface").also { glassNode = it }
 
-        node.setPosition(0, 0, width, height)
+        node.setPosition(0, 0, layerWidth, layerHeight)
         // Guarding this on identity was wrong. `bind` writes new uniforms into the
         // same RuntimeShader every frame, so the RenderEffect object is unchanged
         // while the values behind it are not. Skipping setRenderEffect when the
@@ -249,8 +273,9 @@ internal class GlassSurfaceRenderer {
         // uniforms on the current bind the ones the frame uses.
         node.setRenderEffect(effect)
         appliedEffect = effect
-        val recording = node.beginRecording(width, height)
+        val recording = node.beginRecording(layerWidth, layerHeight)
         try {
+            recording.translate(leftInset - originX, topInset - originY)
             recording.drawRenderNode(scene)
         } finally {
             node.endRecording()
@@ -268,14 +293,14 @@ internal class GlassSurfaceRenderer {
         // discarded anyway. Scale stays because it is anchored at the node's centre and
         // belongs to the painted silhouette.
         val identity = abs(scaleX - 1f) < 1e-5f && abs(scaleY - 1f) < 1e-5f
-        if (identity) {
-            canvas.drawRenderNode(node)
-        } else {
-            val save = canvas.save()
-            canvas.scale(scaleX, scaleY, width * 0.5f, height * 0.5f)
-            canvas.drawRenderNode(node)
-            canvas.restoreToCount(save)
-        }
+        val save = canvas.save()
+        if (!identity) canvas.scale(scaleX, scaleY, width * 0.5f, height * 0.5f)
+        // Keep the output shape at the surface's local origin. The RenderNode is
+        // expanded to give the shader a larger *input* crop, but the shader's
+        // geometry is still defined in surface-local coordinates; translating the
+        // whole node by the crop inset moves the mask out from under the View clip.
+        canvas.drawRenderNode(node)
+        canvas.restoreToCount(save)
         return true
     }
 
@@ -318,7 +343,11 @@ internal class GlassSurfaceRenderer {
 
         var chainDirty = false
         val material = descriptor.material
-        val requestedBlur = if (material.blurRadiusPx > 0.05f) material.blurRadiusPx else 0f
+        val requestedBlur = if (!descriptor.backdropAlreadyBlurred && material.blurRadiusPx > 0.05f) {
+            material.blurRadiusPx
+        } else {
+            0f
+        }
         if (requestedBlur != blurRadius) {
             blurRadius = requestedBlur
             blurEffect = if (requestedBlur > 0f) {
@@ -337,7 +366,11 @@ internal class GlassSurfaceRenderer {
         // signature too: without it a press would change the uniform and the frame
         // would keep drawing the old value, freezing the optical response at the
         // start of the gesture.
-        val signature = opticalSignature(descriptor.material, descriptor.motion.opticalProgress)
+        val signature = opticalSignature(
+            descriptor.material,
+            descriptor.motion.opticalProgress,
+            descriptor.backdropAlreadyBlurred,
+        )
         if (signature != opticalSignature) {
             opticalSignature = signature
             chainDirty = true

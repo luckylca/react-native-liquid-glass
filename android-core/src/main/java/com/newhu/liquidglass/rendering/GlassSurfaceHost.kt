@@ -126,10 +126,16 @@ public class GlassSurfaceHost(
      * Records the scene this surface samples, and where that scene's origin sits
      * in the surface's own coordinate space.
      */
-    public fun setScene(node: RenderNode?, originX: Float, originY: Float) {
+    public fun setScene(
+        node: RenderNode?,
+        originX: Float,
+        originY: Float,
+        backdropAlreadyBlurred: Boolean = false,
+    ) {
         sceneNode = node
         sceneOriginX = originX
         sceneOriginY = originY
+        descriptor.backdropAlreadyBlurred = backdropAlreadyBlurred
     }
 
     /** True when a scene is available and the shader can run on this API level. */
@@ -234,7 +240,11 @@ public class GlassSurfaceHost(
             cornerRadiusDp = cornerRadiusDp,
             blurRadiusPx = blurRadiusDp * density,
             refractionHeightPx = refractionHeightDp * density,
-            refractionAmountPx = -refractionAmountDp * density,
+            // The legacy controller and the reference shader already use the
+            // same signed normal direction. Negating here made the V3 renderer
+            // sample outward where the reference samples inward for its negative
+            // catalogue amount.
+            refractionAmountPx = refractionAmountDp * density,
             depthEffect = depthEffect,
             chromaticAberration = chromaticAberration,
             saturation = saturation,

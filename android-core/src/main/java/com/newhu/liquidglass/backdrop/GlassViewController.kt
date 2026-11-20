@@ -186,7 +186,7 @@ public class GlassViewController(private val host: View) {
     public var refractionHeightDp: Float = 10f
         set(value) = invalidating(field, value, GlassDirtyKind.OPTICS_DIRTY) { field = it }
 
-    /** Peak refraction displacement in dp (negative bends outward). */
+    /** Peak refraction displacement in dp along the outward normal; negative samples inward. */
     public var refractionAmountDp: Float = 12f
         set(value) = invalidating(field, value, GlassDirtyKind.OPTICS_DIRTY) { field = it }
 
@@ -941,7 +941,12 @@ public class GlassViewController(private val host: View) {
         }
         engine.setContentScale(frame.contentScaleX, frame.contentScaleY)
         engine.setContentOffset(frame.contentOffsetXPx, frame.contentOffsetYPx)
-        engine.setScene(providerNode, frame.relativeX, frame.relativeY)
+        engine.setScene(
+            providerNode,
+            frame.relativeX,
+            frame.relativeY,
+            backdropAlreadyBlurred = frame.backdropAlreadyBlurred,
+        )
 
         // The engine's motion driver is the single owner of interaction state when
         // it is running. Overwriting its state from the controller's own springs — as

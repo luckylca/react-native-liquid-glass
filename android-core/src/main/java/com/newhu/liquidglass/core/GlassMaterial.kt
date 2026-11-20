@@ -49,6 +49,7 @@ public enum class GlassInteractionProfile(internal val shaderValue: Int) {
 
 public data class GlassMaterial(
     val blurRadiusDp: Float = 20f,
+    /** Signed amount along the outward edge normal; negative samples inward like the reference catalogue. */
     val refractionAmount: Float = 12f,
     val refractionHeight: Float = 10f,
     val bodyRefractionAmount: Float = 2.5f,

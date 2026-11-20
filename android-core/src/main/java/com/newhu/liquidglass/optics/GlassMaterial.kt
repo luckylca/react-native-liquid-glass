@@ -36,10 +36,10 @@ public class GlassMaterial(
     public val refractionHeightPx: Float = 12f,
 
     /**
-     * Peak displacement at the edge, in px. Positive bends the sample inward
-     * (the glass appears to pull its surroundings under it), negative pushes
-     * outward. The reference passes a negative amount for its catalogue
-     * materials, so the sign is part of the look, not a bug.
+     * Peak displacement at the edge, in px, applied along the outward SDF
+     * normal. Positive samples farther outward; negative samples toward the
+     * surface interior. The reference catalogue uses a negative amount, which
+     * pulls the background under the glass from its rim.
      */
     public val refractionAmountPx: Float = 24f,
 

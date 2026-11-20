@@ -41,7 +41,7 @@ public open class LiquidGlassView @JvmOverloads constructor(
     /** Width of the refracting band along the rim, in dp. */
     public var refractionHeightDp: Float by controller::refractionHeightDp
 
-    /** Peak refraction displacement in dp (negative bends outward). */
+    /** Peak refraction displacement in dp along the outward normal; negative samples inward. */
     public var refractionAmountDp: Float by controller::refractionAmountDp
 
     /** Backdrop saturation boost; 1 leaves color untouched. */

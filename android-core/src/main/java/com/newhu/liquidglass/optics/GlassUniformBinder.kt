@@ -25,6 +25,8 @@ public class GlassSurfaceDescriptor(
     public var contentOffsetYPx: Float = 0f,
     public var layerScaleX: Float = 1f,
     public var layerScaleY: Float = 1f,
+    /** True when the supplied scene node already contains the material blur. */
+    public var backdropAlreadyBlurred: Boolean = false,
     public var debugStage: Float = GlassOpticsShader.DebugStage.FINAL,
 )
 
