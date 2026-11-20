@@ -41,6 +41,10 @@ internal class ExpoGlassProviderCoreView(
     private val sourceLocation = IntArray(2)
     private val consumerLocation = IntArray(2)
     private val consumerBounds = IdentityHashMap<View, Rect>()
+    /** Consumers that the current dispatch will actually composite in SharedGlassPass. */
+    private val sharedPassEligibleConsumers = java.util.Collections.newSetFromMap(
+        IdentityHashMap<View, Boolean>(),
+    )
     private var frozenBackdrop: FrozenBackdrop? = null
     private var backdropDirty = true
     private var oneShotCaptured = false
@@ -473,12 +477,13 @@ internal class ExpoGlassProviderCoreView(
         android.util.Log.i("LiquidGlassShared", "pass " + reason + " id=" + providerId + " consumers=" + consumerBounds.size)
     }
 
-    internal fun sharedPassEntries(): List<com.newhu.liquidglass.core.SharedGlassEntry> =
+    private fun sharedPassSurfaceEntries(): List<Pair<ExpoGlassSurfaceCoreView, com.newhu.liquidglass.core.SharedGlassEntry>> =
         consumerBounds.keys
             // A pass composites this provider's own recorded scene. Surfaces that sample
             // a *different* provider's scene (the tab bar reads routeScene) would be
             // painted with this provider's empty scene - transparent glass over the bar.
-            .filter { view -> (view as? ExpoGlassSurfaceCoreView)?.glass?.provider === this }
+            .filterIsInstance<ExpoGlassSurfaceCoreView>()
+            .filter { view -> view.glass.provider === this }
             .sortedBy { view ->
                 var depth = 0
                 var parent = view.parent
@@ -488,7 +493,10 @@ internal class ExpoGlassProviderCoreView(
                 }
                 depth
             }
-            .mapNotNull { view -> (view as? ExpoGlassSurfaceCoreView)?.sharedPassEntry() }
+            .mapNotNull { view -> view.sharedPassEntry()?.let { entry -> view to entry } }
+
+    internal fun sharedPassEntries(): List<com.newhu.liquidglass.core.SharedGlassEntry> =
+        sharedPassSurfaceEntries().map { it.second }
 
     internal fun ensureSharedPassScene(): Boolean {
         if (recorder.contentNode != null) return true
@@ -512,7 +520,7 @@ internal class ExpoGlassProviderCoreView(
     /** Surfaces whose bounds the last pass node actually covered. */
     internal fun passCoveredViews(): List<android.view.View> {
         val rect = com.newhu.liquidglass.core.SharedGlassPass.lastPassRect
-        return passConsumerViews().filter { candidate ->
+        return sharedPassEligibleConsumers.filter { candidate ->
             if (candidate.width <= 0 || candidate.height <= 0) return@filter false
             val location = IntArray(2)
             candidate.getLocationInWindow(location)
@@ -526,11 +534,9 @@ internal class ExpoGlassProviderCoreView(
 
     /** True when this surface should wait for the provider's pass instead of drawing. */
     internal fun passCovers(view: android.view.View): Boolean =
-        com.newhu.liquidglass.core.SharedGlassPass.ENABLED &&
-            consumerBounds.containsKey(view) &&
-            sharedPassWanted()
+        sharedPassEligibleConsumers.contains(view)
 
-    internal fun setPassConsumersHidden(hidden: Boolean) {
+    internal fun setPassConsumersHidden(hidden: Boolean, views: Iterable<View> = consumerBounds.keys) {
         if (hidden && SharedGlassPassProbeLog.DEBUG_ENABLED) {
             SharedGlassPassProbeLog.log(
                 "hide id=" + providerId + " consumers=" + consumerBounds.keys.joinToString(",") { view ->
@@ -538,7 +544,7 @@ internal class ExpoGlassProviderCoreView(
                 },
             )
         }
-        for (view in consumerBounds.keys) {
+        for (view in views) {
             (view as? ExpoGlassSurfaceCoreView)?.sharedPassHandled = hidden
         }
     }
@@ -614,6 +620,7 @@ internal class ExpoGlassProviderCoreView(
     }
 
     private fun dispatchProviderChildren(canvas: Canvas) {
+        sharedPassEligibleConsumers.clear()
         val tracing = LiquidGlassTrace.isEnabled()
         if (tracing) {
             val prefix = traceProviderId()
@@ -734,11 +741,13 @@ internal class ExpoGlassProviderCoreView(
             // consumer samples the separately retained one-shot RenderNode.
             LiquidGlassPerfTelemetry.routeTreeTraversal()
             if (sharedPassWanted()) {
-                val sharedShapes = sharedPassEntries()
+                val sharedEntries = sharedPassSurfaceEntries()
+                val sharedShapes = sharedEntries.map { it.second }
                 if (sharedShapes.size >= com.newhu.liquidglass.core.SharedGlassPass.MIN_SHAPES &&
                     recorder.hasRecording
                 ) {
-                    setPassConsumersHidden(true)
+                    sharedEntries.forEach { (surface, _) -> sharedPassEligibleConsumers.add(surface) }
+                    setPassConsumersHidden(true, sharedPassEligibleConsumers)
                     dispatchPassThroughScreenTree(canvas)
                     val sharedDrawn = com.newhu.liquidglass.core.SharedGlassPass.draw(
                         canvas,
@@ -763,6 +772,7 @@ internal class ExpoGlassProviderCoreView(
                     }
                     // Rare (first-time shader link failure). Redraw with consumers
                     // visible rather than leave a frame without glass.
+                    sharedPassEligibleConsumers.clear()
                     setPassConsumersHidden(false)
                     dispatchPassThroughScreenTree(canvas)
                     return
