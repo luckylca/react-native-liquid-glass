@@ -47,24 +47,30 @@ NewHu 使用 `npm run android:release:arm64` 全量冷构建，Metro 记录约 2
 
 ### 固定六形状 WebGL 对比
 
-原生 demo 和固定 WebGL 提交 `martin65536/liquid-glass-webgl@0b90f9fc1cea8c7e59825f9aff1cbb96674b5b80` 使用相同的 1440 × 840 fixture、六组尺寸和固定材质。Android Release 原生 demo APK SHA-256：`7c2e0f76f5ba57ead2fef6f1d0d4109dcde53c9ca8d4f910576f4d1c2598c412`。重新核对 WebGL viewport 与 Android 屏幕坐标后确认：WebGL fixture crop 从 `y=1181` 开始，Android crop 从 `y=1180` 开始，二者均为 `1440 × 840`，不缩放。先前把两张全屏截图都从 `y=1180` 裁出，导致参考整体错位 1 px；旧表数值作废。下表来自忽略目录 `.perf-runs/liquid-glass-visual-audit-20261120/phase-b/final-comparison/aligned-y1/`；contact sheet 为 `six-shape-contact-sheet.png`，中心剖面为 `line-profiles.csv`。
+NewHu Release 和固定 WebGL 提交 `martin65536/liquid-glass-webgl@0b90f9fc1cea8c7e59825f9aff1cbb96674b5b80` 使用相同的 1440 × 840 fixture、六组尺寸和默认静态材质。逐行核对原始 PNG 后确认，WebGL `y=1181` 是页面底色与 fixture 的混合边界，`y=1182` 才是素材第 0 行；Android fixture 从 `y=1180` 开始。比较统一使用 WebGL `y=1182`、Android `y=1180`，均为 `1440 × 840`、不缩放。
 
-| 形状 | ROI RGB MAE ↓ | PSNR dB ↑ | SSIM ↑ | 内区 MAE ↓ |
-|---|---:|---:|---:|---:|
-| small | 9.292 | 22.249 | 0.7493 | 6.559 |
-| long | 7.525 | 25.482 | 0.7927 | 5.761 |
-| circle | 8.079 | 24.667 | 0.7716 | 7.117 |
-| rect | 5.916 | 26.491 | 0.8191 | 4.856 |
-| dialog | 6.230 | 26.525 | 0.7977 | 5.556 |
-| capsule | 6.160 | 26.220 | 0.8109 | 5.282 |
+复核 pinned WebGL 源码时发现其 `GLASS_PARAMS.chromaticAberration` 为 `false`，而此前 NewHu fixture 写成 `1`。因此此前 `phase-b/final-comparison/aligned-y2/` 中的 `MAE 6.557` 数据材质不一致，不能作为静态基准。已将开发页默认值改为 `0`，采集脚本显式带 `pass=0`，并重建 Release。新 APK 与设备安装 `base.apk` 的 SHA-256 均为 `275c0bce03919f239066124220d74fa5dba346fa8fa164c9dd0d0e6ef3c715a3`。K70 Pro 六张冷启动截图的完整 Intent 均已由 `dumpsys activity activities` 核对；捕获期间临时设为物理 `1440 × 3200` / `560 dpi` 并关闭 Eye Comfort，完成后恢复 `1224 × 2912` / `520 dpi` 和 Eye Comfort 开启。截图及 manifest 位于忽略目录 `.perf-runs/liquid-glass-visual-audit-20261120/phase-c/chromatic-off-pass0/`。
 
-六形状均值为 ROI MAE `7.201`、SSIM `0.7902`、内区 MAE `5.855`。接触图和中心剖面显示条纹位移方向及主要下缘暗带大体相符，但这些差值仍明显，不能判作高保真通过。
+| 形状 | ROI RGB MAE ↓ | PSNR dB ↑ | SSIM ↑ | ROI 向内 inset 12 px MAE ↓ | 控制带 MAE |
+|---|---:|---:|---:|---:|---:|
+| small | 10.228 | 22.885 | 0.7656 | 8.459 | 0.875 |
+| long | 8.471 | 25.482 | 0.8026 | 7.134 | 1.154 |
+| circle | 8.912 | 24.662 | 0.7987 | 8.437 | 0.875 |
+| rect | 7.025 | 26.353 | 0.8313 | 6.245 | 0.875 |
+| dialog | 7.751 | 25.951 | 0.8055 | 7.243 | 0.956 |
+| capsule | 7.385 | 26.078 | 0.8235 | 6.776 | 0.875 |
 
-背景控制 ROI 的 Android 对源 fixture MAE 为 `0.0387/255`；WebGL 对源 fixture 约为 `2.17/255`，WebGL 对 Android 约为 `2.14/255`。原先记录的 WebGL 控制 `7.430/255` 同样受 1 px 错位影响，现已更正。剩余约 `2.14/255` 是跨浏览器与原生截图的控制差异，目前未归因；它构成比较的误差底噪之一，不能把 shape MAE 全归给玻璃，也不能据此宣称二者已完全色彩归一化。
+六形状均值为 ROI MAE `8.295`、PSNR `25.235 dB`、SSIM `0.8045`、inset 内区 MAE `7.383`。inset 指 ROI 矩形四边各向内 12 px，并非按曲面 SDF 计算的严格玻璃内区。六个 changed-region mask 的 IoU 与 1 px boundary F1 均为 `1.0`，说明几何覆盖对齐；但 contact sheet 的热图显示玻璃内部棋盘格、色条和边缘带仍有明显偏差，当前材质没有通过高保真验收。contact sheet、叠图、热图和逐形状 metrics 位于 `.perf-runs/liquid-glass-visual-audit-20261120/phase-c/chromatic-off-pass0/aligned-y2/`。
+
+在同一设备、同一 Release APK、同一材质与 `pass=0` 下完成三轮完整六形状冷启动采集（一轮直接采集，两轮通过更新后的 matrix wrapper）。每个形状三轮的 MAE 与 SSIM 数值精确相同到六位小数，截图原始哈希不同但 fixture 区域稳定。为补齐 manifest 中的 native renderer、blur shader、optics shader、uniform binder 与 controller 源码哈希，又通过 matrix wrapper 完成一轮六形状采集；六个 ROI 指标仍精确复现，报告位于 `.perf-runs/liquid-glass-visual-audit-20261120/phase-c/final-provenance/`。这些重复用于确认静态图对照可复现，不代表滚动或动画性能结论。
+
+为判断剩余差异是否来自 blur，在相同设备、fixture、矩形 ROI、`pass=0` 和色散关闭条件下做了两个单图负向对照。V3 `blurRadius=0dp` 的 MAE/SSIM 为 `14.994/0.70306`，而默认 `2dp` 为 `7.025/0.83129`；两张图对源背景的 MAE 都为 `0.039`。因此 blur 对匹配有实质贡献，不能通过关闭 blur 修残差。另把开发 fixture 整体切到 legacy renderer（其 parity blur 是 16 点 Gaussian disc）得到 `18.505/0.70706`。这次 engine 切换同时改变了渲染链其它部分，不能单独归因到 blur kernel；它只证明 legacy 整体不是当前 core 的视觉修复。APK 与截图保存在忽略目录 `.perf-runs/liquid-glass-visual-audit-20261120/phase-c/blur-ab/` 和 `phase-c/engine-ab/`。后续仍需在 core 内隔离比较 blur kernel，不能把旧 renderer 的分数当作 core kernel A/B。
+
+无遮挡控制带 `x=0..63` 跨整个 fixture 高度测量：WebGL 相对源图 MAE 均值 `0.941/255`，Android `0.007/255`，WebGL 与 Android 之间 `0.935/255`，单形状范围 `0.875–1.154/255`。六次 Android 采集对源图的就绪控制 ROI `x=0..119,y=0..99` MAE 均为 `0.039/255`。该控制带只量化屏幕采集与颜色转换底噪，不代表玻璃材质匹配。
 
 ## 后续门槛
 
-1. 继续定位约 `2.14/255` 的背景控制差异，并结合已对齐的六形状指标、contact sheet、边缘剖面判断玻璃自身残差；需要以截图和轮廓证据共同验收。
+1. 以 `chromaticAberration=false`、`pass=0` 和 WebGL `y=1182` / Android `y=1180` 为固定条件，分离验证 blur、饱和度、折射方向/幅度与高光；本轮平均 ROI MAE `8.295/255` 仍需下降，不能只凭轮廓重合认定完成。
 2. 补测独立前景文字/图标、多 Provider 和 source 顺序/采样坐标；同 Provider 的双层遮挡已完成一组静态验证，仍需增加形状、材质和 Provider 覆盖。
 3. 为默认色散关闭和开启分别建立参考；分开复核色散通道、深度效果、阴影和高光。
 4. 在同设备真实手势下检查 press/drag/release 的 G2 形变和光学状态；滚动与动画帧率依赖 FrameTimeline/真实触摸验收，当前没有性能结论。
@@ -75,7 +81,8 @@ NewHu 使用 `npm run android:release:arm64` 全量冷构建，Metro 记录约 2
 - Glass 独立包：`npm run typecheck`、`npm test`（20/20）、`npm run build`、`npm pack` 均通过。新 tarball 共 567 个文件、583.9 kB；包含更新后的 Android Core、Expo Android 模块、JS source 和 `lib`。归档位于 `.perf-runs/liquid-glass-visual-audit-20261120/phase-b/overlap-probe/package-final-v2/newhu-react-native-liquid-glass-0.2.0.tgz`，SHA-256 `eea206bcf00e82624ecf112fbdd3b002679645a47343d5734784f205a49f7547`。
 - 原生 Core：`./gradlew :liquidglass-core:testDebugUnitTest` 通过，89 项测试、0 failures，新增 slot SrcOver 回归检查。
 - NewHu：完整 `npm run check` 通过，包含 Glass 20 项测试、Hyper UI 19 项测试、157 项应用测试、10 项性能 gate，以及 TypeScript 和 lint。
-- Release：`npm run android:release:arm64` 已成功。交叠场景截图使用的临时诊断 APK 与当时设备 `base.apk` SHA-256 均为 `bdd0781512da840b74b7f8dfe81853defb8fd81a9415575a4e0c891f6a6a6047`；恢复诊断页后的最终源码重新构建并安装，当前本地 APK 与设备 `base.apk` SHA-256 均为 `cca1c327bbdc273de365c07f2abd21d2cf5a3035b7bbc98fddf880b77cda284d`。
+- Release：`npm run android:release:arm64` 已成功。交叠场景截图使用的临时诊断 APK 与当时设备 `base.apk` SHA-256 均为 `bdd0781512da840b74b7f8dfe81853defb8fd81a9415575a4e0c891f6a6a6047`；阶段 B 恢复诊断页后构建并安装的 APK 与设备 `base.apk` SHA-256 均为 `cca1c327bbdc273de365c07f2abd21d2cf5a3035b7bbc98fddf880b77cda284d`。静态 parity fixture 后续重建的 APK 哈希见下条。
+- 静态 WebGL parity fixture 后续将默认 `chromaticAberration` 由 `1` 改为与 pinned 源一致的 `0`，并在六形状 matrix 中固定 `pass=0`。该 fixture Release 与设备安装 `base.apk` SHA-256 均为 `275c0bce03919f239066124220d74fa5dba346fa8fa164c9dd0d0e6ef3c715a3`；更新后的 matrix wrapper 四轮采集均通过控制带和 no-regression gate。完整 `npm run check` 通过：Glass 20 项、Hyper UI 19 项、应用 157 项测试通过，TypeScript、lint 与 10 项性能 gate 通过。
 - 子仓库 `git diff --check` 通过。没有执行 `git push`。
 
 设备设置已恢复为审计前的 `1224x2912`、`520 dpi`、Xiaomi Eye Comfort 开启；ADB reverse 列表为空，本机 WebGL server 已退出，设备回到 Home。截图阶段曾关闭 Eye Comfort 以中和颜色采样，恢复值为 `screen_paper_mode_enabled=1`。
