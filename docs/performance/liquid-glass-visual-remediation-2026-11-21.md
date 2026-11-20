@@ -34,24 +34,24 @@ NewHu 使用 `npm run android:release:arm64` 全量冷构建，Metro 记录约 2
 
 ### 固定六形状 WebGL 对比
 
-原生 demo 和固定 WebGL 提交 `martin65536/liquid-glass-webgl@0b90f9fc1cea8c7e59825f9aff1cbb96674b5b80` 使用相同的 1440 × 840 fixture、六组尺寸和固定材质。Android Release 原生 demo APK SHA-256：`7c2e0f76f5ba57ead2fef6f1d0d4109dcde53c9ca8d4f910576f4d1c2598c412`。比较使用全屏截图中相同 fixture crop `(0,1180,1440,840)`，再使用下表 shape ROI；未缩放截图。局部差异图、并排 contact sheet、PSNR/SSIM 和中心线 profile CSV 都保存在忽略目录 `.perf-runs/liquid-glass-visual-audit-20261120/phase-b/final-comparison/`。
+原生 demo 和固定 WebGL 提交 `martin65536/liquid-glass-webgl@0b90f9fc1cea8c7e59825f9aff1cbb96674b5b80` 使用相同的 1440 × 840 fixture、六组尺寸和固定材质。Android Release 原生 demo APK SHA-256：`7c2e0f76f5ba57ead2fef6f1d0d4109dcde53c9ca8d4f910576f4d1c2598c412`。重新核对 WebGL viewport 与 Android 屏幕坐标后确认：WebGL fixture crop 从 `y=1181` 开始，Android crop 从 `y=1180` 开始，二者均为 `1440 × 840`，不缩放。先前把两张全屏截图都从 `y=1180` 裁出，导致参考整体错位 1 px；旧表数值作废。下表来自忽略目录 `.perf-runs/liquid-glass-visual-audit-20261120/phase-b/final-comparison/aligned-y1/`；contact sheet 为 `six-shape-contact-sheet.png`，中心剖面为 `line-profiles.csv`。
 
 | 形状 | ROI RGB MAE ↓ | PSNR dB ↑ | SSIM ↑ | 内区 MAE ↓ |
 |---|---:|---:|---:|---:|
-| small | 10.42 | 21.40 | 0.735 | 7.39 |
-| long | 8.44 | 24.55 | 0.787 | 6.51 |
-| circle | 9.13 | 23.59 | 0.754 | 7.94 |
-| rect | 6.67 | 25.49 | 0.811 | 5.50 |
-| dialog | 6.98 | 25.68 | 0.791 | 6.26 |
-| capsule | 6.94 | 25.22 | 0.801 | 5.97 |
+| small | 9.292 | 22.249 | 0.7493 | 6.559 |
+| long | 7.525 | 25.482 | 0.7927 | 5.761 |
+| circle | 8.079 | 24.667 | 0.7716 | 7.117 |
+| rect | 5.916 | 26.491 | 0.8191 | 4.856 |
+| dialog | 6.230 | 26.525 | 0.7977 | 5.556 |
+| capsule | 6.160 | 26.220 | 0.8109 | 5.282 |
 
-真机画面中六种形状都出现连续折射和明确的下缘厚度带；对照图里 Android 的条纹位移方向和主要暗带与 WebGL 参考相符。当前剩余 6.67–10.42 的 ROI MAE 与 0.735–0.811 的 SSIM 表明高保真接近但仍有明显像素差异，尤其需要继续核对边缘剖面、背景 blur、色彩合成与光照宽度。
+六形状均值为 ROI MAE `7.201`、SSIM `0.7902`、内区 MAE `5.855`。接触图和中心剖面显示条纹位移方向及主要下缘暗带大体相符，但这些差值仍明显，不能判作高保真通过。
 
-背景控制也暴露出参考渲染路径差异：同一 fixture 的普通区域，Android 截图相对源图 MAE 为 `0.039/255`，WebGL 浏览器截图为 `7.430/255`。这说明浏览器参考的显示/颜色处理还未与 Android 采集严格归一化；上表可用于确认本轮方向和回归，不能单独作为严格像素通过结论。
+背景控制 ROI 的 Android 对源 fixture MAE 为 `0.0387/255`；WebGL 对源 fixture 约为 `2.17/255`，WebGL 对 Android 约为 `2.14/255`。原先记录的 WebGL 控制 `7.430/255` 同样受 1 px 错位影响，现已更正。剩余约 `2.14/255` 是跨浏览器与原生截图的控制差异，目前未归因；它构成比较的误差底噪之一，不能把 shape MAE 全归给玻璃，也不能据此宣称二者已完全色彩归一化。
 
 ## 后续门槛
 
-1. 对浏览器参考的颜色与 fixture 缩放差异作可复现归因，再用真正匹配的 control ROI 重算六形状指标；人工检查边缘剖面与差异图。
+1. 继续定位约 `2.14/255` 的背景控制差异，并结合已对齐的六形状指标、contact sheet、边缘剖面判断玻璃自身残差；需要以截图和轮廓证据共同验收。
 2. 用统一 APK 补测独立前景文字/图标、两层重叠与多 Provider，核对 source 顺序、遮挡和采样坐标。
 3. 为默认色散关闭和开启分别建立参考；分开复核色散通道、深度效果、阴影和高光。
 4. 在同设备真实手势下检查 press/drag/release 的 G2 形变和光学状态；滚动与动画帧率依赖 FrameTimeline/真实触摸验收，当前没有性能结论。
