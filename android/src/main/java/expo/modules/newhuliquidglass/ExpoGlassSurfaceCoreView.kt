@@ -191,6 +191,7 @@ internal class ExpoGlassSurfaceCoreView(
         val trackLength = (parts[1].toFloatOrNull() ?: return) * density
         val animate = parts[2].toIntOrNull() == 1
         val velocity = (parts[3].toFloatOrNull() ?: 0f) * density
+        android.util.Log.i("GlassValue", "tabbar travel=$travel len=$trackLength anim=$animate")
         glass.forwardValue(travel, trackLength, animate, velocity)
     }
 

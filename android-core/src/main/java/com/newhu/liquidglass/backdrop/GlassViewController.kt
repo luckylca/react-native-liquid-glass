@@ -1029,8 +1029,13 @@ public class GlassViewController(private val host: View) {
         // means a knob that was never touched still opens at its value: a controlled
         // slider publishes a value during layout, before any gesture exists.
         val motionKind = engine.motion.kindOf()
+        // TAB_LENS belongs here with the other travelling knobs: its View moves by the
+        // same motion state, and leaving it out pinned the tab lens to the first tab
+        // forever — measured on device, native received travel=820.5 while the lens
+        // stayed put and the accent copy showed through a glass parked at tab 0.
         val travels = motionKind == com.newhu.liquidglass.motion.GlassInteractionKind.SLIDER_KNOB ||
-            motionKind == com.newhu.liquidglass.motion.GlassInteractionKind.TOGGLE_KNOB
+            motionKind == com.newhu.liquidglass.motion.GlassInteractionKind.TOGGLE_KNOB ||
+            motionKind == com.newhu.liquidglass.motion.GlassInteractionKind.TAB_LENS
         if (travels && useV3Engine) {
             host.translationX = engine.motion.state.translationX
             host.translationY = engine.motion.state.translationY
@@ -1345,10 +1350,10 @@ public class GlassViewController(private val host: View) {
             // that stays where layout put it and wrong for one that travels: the value,
             // the rail fill and the label all advanced while the lens stayed at the
             // rail's start, because this line rewrote what the spring had produced.
-            val travelling = engine.motion.kindOf() ==
-                com.newhu.liquidglass.motion.GlassInteractionKind.SLIDER_KNOB ||
-                engine.motion.kindOf() ==
-                com.newhu.liquidglass.motion.GlassInteractionKind.TOGGLE_KNOB
+            val kindNow = engine.motion.kindOf()
+            val travelling = kindNow == com.newhu.liquidglass.motion.GlassInteractionKind.SLIDER_KNOB ||
+                kindNow == com.newhu.liquidglass.motion.GlassInteractionKind.TOGGLE_KNOB ||
+                kindNow == com.newhu.liquidglass.motion.GlassInteractionKind.TAB_LENS
             if (travelling && useV3Engine) {
                 host.translationX = engine.motion.state.translationX
                 host.translationY = engine.motion.state.translationY

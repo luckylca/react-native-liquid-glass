@@ -8,6 +8,7 @@ import {
     Dialog,
     Divider,
     GlassButton,
+    GlassReferenceTabBar,
     GlassSlider,
     GlassSwitch,
     GlassFab,
@@ -162,6 +163,17 @@ function Demo() {
                                         <GlassSwitch accessibilityLabel="开关（启用）" defaultValue />
                                     </View>
                                 </GlassSurface>
+
+                                <GlassReferenceTabBar
+                                    accessibilityLabel="玻璃标签栏"
+                                    items={[
+                                        { label: '首页' },
+                                        { label: '主题' },
+                                        { label: '设置' },
+                                        { label: '关于' },
+                                    ]}
+                                    onSelect={(next) => setSnack(`标签 ${next + 1}`)}
+                                />
 
                                 <GlassSurface variant="preferencePanel" sampling="backdrop" style={{ padding: theme.spacing.lg, gap: theme.spacing.md }}>
                                     <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>

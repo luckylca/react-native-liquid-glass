@@ -130,6 +130,14 @@ export type { GlassButtonAppearance, GlassButtonProps, GlassButtonShape, GlassBu
 export { GlassSwitch } from './components/GlassSwitch';
 export type { GlassSwitchProps } from './components/GlassSwitch';
 export { GlassSlider } from './components/GlassSlider';
+// The reference-parity tab bar. Kept under a distinct name because `GlassTabBar`
+// already names the Reanimated-driven bar; this one runs on the shared motion driver,
+// which is the single writer of the selection fraction.
+export { GlassTabBar as GlassReferenceTabBar } from './components/GlassTabBar';
+export type {
+    GlassTabBarProps as GlassReferenceTabBarProps,
+    GlassTabItem as GlassReferenceTabItem,
+} from './components/GlassTabBar';
 export type { GlassSliderProps } from './components/GlassSlider';
 export { useGlassKnobMotion } from './useGlassKnobMotion';
 export type { GlassKnobMotion } from './useGlassKnobMotion';
