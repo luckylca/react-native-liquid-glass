@@ -142,6 +142,7 @@ export const SearchBar = React.memo(function SearchBar({
                     variant={usesGlassMaterial ? 'search' : 'control'}
                     positioning={theme.presentation.search.defaultMode}
                     sampling={usesGlassMaterial ? glassRenderMode ?? 'backdrop' : 'local'}
+                    contentPlacement={usesGlassMaterial && glassRenderMode !== 'local' ? 'aboveGlass' : 'inFlow'}
                     inlineBackdrop={usesGlassMaterial}
                     interactive={false}
                     opticalProgress={pressMotion.progress}

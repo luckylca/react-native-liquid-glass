@@ -1,11 +1,8 @@
 # Liquid Glass demo
 
-A standalone Expo app that exercises the glass controls and the native rendering
-engine. It consumes the package from a packed tarball, so the Android native
-module sources ship as they would to an outside project.
-
-A standalone Expo app that consumes `@newhu/react-native-liquid-glass` the way an outside
-project does: from a packed tarball, never from this source tree.
+A standalone Expo app that consumes `@newhu/react-native-liquid-glass` from an
+npm tarball. Android native module sources arrive through the package archive,
+as they do for an outside project.
 
 ## Run
 
@@ -15,8 +12,8 @@ npm install
 npx expo run:android      # builds the native module; iOS uses the system glass
 ```
 
-`vendor/@newhu/react-native-liquid-glass-0.2.0.tgz` is produced by `npm pack` in the package
-root. Regenerate it after changing the package:
+`vendor/newhu-react-native-liquid-glass-0.2.0.tgz` is produced by `npm pack` in
+the package root. Regenerate it after changing the package:
 
 ```bash
 cd ..

@@ -437,8 +437,11 @@ function GlassSurfacePortalLayer({ registry, tokens }: { registry: EntryRegistry
     const balancedShaderSurfaces = useMemo(() => selectBalancedShaderSurfaces(entries), [entries]);
     if (!tokens.enabled) return null;
     return (
-        <View pointerEvents="none" style={StyleSheet.absoluteFill}>
-            {/* Portal consumers only render optics; source-tree controls own all hit targets. */}
+        <View pointerEvents="box-none" style={StyleSheet.absoluteFill}>
+            {/* The layer itself must not claim the screen, but its portaled
+                above-glass content and explicitly interactive native surfaces
+                still need to receive touches. Measure-only source copies remain
+                hit-transparent. */}
             {entries.map(([id, entry], drawOrder) => (
                 <PortalGlassSurface
                     key={id}

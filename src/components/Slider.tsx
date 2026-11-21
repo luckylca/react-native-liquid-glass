@@ -335,7 +335,11 @@ export const Slider = memo(function Slider({
                         <GlassSurface
                             variant="tabSelectionLens"
                             positioning="inFlow"
-                            sampling="local"
+                            // The thumb is a small optical control over the route.
+                            // Sample the visible scene instead of the local
+                            // procedural material used by non-optical fallbacks.
+                            sampling="backdrop"
+                            samplingSource="routeScene"
                             pointerEvents="none"
                             opticalProgress={glassPressProgress}
                             materialOverrides={{

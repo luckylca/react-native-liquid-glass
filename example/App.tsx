@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { Image, ScrollView, StyleSheet, View } from 'react-native';
+import { Image, Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
+import { useSharedValue, withSpring } from 'react-native-reanimated';
 import {
     BottomSheet,
     Button,
@@ -39,9 +40,8 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
  * Runs against this package alone: the controls, the theme and the optical
  * surface all come from one install. No other UI library is present.
  *
- * `inlineBackdrop` renders the material against a fixed image so the demo shows
- * real optics without mounting the route-scene recorder. A production app passes
- * a `backdrop` to sample the live scene instead.
+ * The fixed fixture is mounted as the provider's real native capture source, so
+ * this standalone consumer exercises the same route-scene path as an app page.
  */
 export default function App() {
     return (
@@ -54,7 +54,7 @@ export default function App() {
                     provider only supplies theme tokens, every surface resolves to the
                     local renderer, and the controls draw their material through a view
                     that owns no motion springs. */}
-                <LiquidGlassProvider mode="system" backdrop={<SceneImage />} inlineBackdropByDefault>
+                <LiquidGlassProvider mode="system" backdrop={<SceneImage />}>
                     <Demo />
                 </LiquidGlassProvider>
             </SafeAreaProvider>
@@ -64,14 +64,24 @@ export default function App() {
 
 const TABS = ['材质', '控件', '设置'];
 
-const SCENE_URI = 'https://picsum.photos/1200/2400';
+const FIXTURE_HEIGHT = 240;
 
-/** The fixed scene the glass samples. Rendered by the provider as `backdrop`. */
+/** Shared WebGL/native/npm visual fixture, drawn into the same 240 dp band. */
 function SceneImage() {
-    return <Image source={{ uri: SCENE_URI }} style={StyleSheet.absoluteFill} resizeMode="cover" />;
+    const { width, height } = useWindowDimensions();
+    return (
+        <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: '#152033' }]}>
+            <Image
+                source={require('./assets/liquid-glass-reference-fixture.png')}
+                style={{ position: 'absolute', left: 0, top: (height - FIXTURE_HEIGHT) / 2, width, height: FIXTURE_HEIGHT }}
+                resizeMode="stretch"
+            />
+        </View>
+    );
 }
 
 function Demo() {
+    const { width, height } = useWindowDimensions();
     const theme = useLiquidGlassTheme();
     const [tab, setTab] = useState(0);
     const [notify, setNotify] = useState(true);
@@ -82,14 +92,93 @@ function Demo() {
     const [controlledSwitch, setControlledSwitch] = React.useState(true);
     const [sliderValue, setSliderValue] = React.useState(0.35);
     const [snack, setSnack] = useState('');
+    // Start on the single-surface verification screen so a fresh install shows
+    // the real Core lens immediately. The library catalog remains reachable from
+    // the screen's back control.
+    const [showParity, setShowParity] = useState(true);
+    const [parityTaps, setParityTaps] = useState(0);
+    const interactionProgress = useSharedValue(0);
+    const interactionPointX = useSharedValue(56);
+    const interactionPointY = useSharedValue(26);
+
+    if (showParity) {
+        return (
+            <View style={{ flex: 1, backgroundColor: '#152033' }}>
+                <SceneImage />
+                <Text
+                    type="footnote1"
+                    color="#FFFFFF"
+                    style={{ position: 'absolute', top: 24, left: 16 }}
+                >
+                    npm tarball · GlassSurface · 112 × 52 dp · touch {parityTaps}
+                </Text>
+                <GlassSurface
+                    variant="control"
+                    positioning="floating"
+                    sampling="backdrop"
+                    samplingSource="routeScene"
+                    contentPlacement="aboveGlass"
+                    interactive
+                    opticalProgress={interactionProgress}
+                    opticalPointX={interactionPointX}
+                    opticalPointY={interactionPointY}
+                    materialOverrides={{
+                        opticsModel: 'referenceParity',
+                        referenceHighlightStyle: 'default',
+                        referenceInteractionProfile: 'button',
+                        radius: 26,
+                        surfaceColor: { light: 'transparent', dark: 'transparent' },
+                        opacity: 1,
+                        blurRadius: 2,
+                        refractionHeight: 12,
+                        refractionAmount: -24,
+                        saturation: 1.5,
+                        chromaticAberration: 0,
+                        highlightAlpha: 0.5,
+                        highlightWidth: 0.5,
+                        innerShadowStrength: 0,
+                        shadowOpacity: 0.1,
+                        shadowRadius: 24,
+                        shadowOffsetY: 4,
+                        tintAlpha: 0,
+                    }}
+                    style={{
+                        position: 'absolute',
+                        left: (width - 112) / 2,
+                        top: (height - 52) / 2,
+                        width: 112,
+                        height: 52,
+                        borderRadius: 26,
+                    }}
+                >
+                    <Pressable
+                        onPressIn={(event) => {
+                            interactionPointX.value = event.nativeEvent.locationX;
+                            interactionPointY.value = event.nativeEvent.locationY;
+                            interactionProgress.value = withSpring(0.72, { damping: 18, stiffness: 260 });
+                        }}
+                        onPressOut={() => {
+                            interactionProgress.value = withSpring(0, { damping: 18, stiffness: 220 });
+                            setParityTaps((count) => count + 1);
+                        }}
+                        style={StyleSheet.absoluteFill}
+                    />
+                </GlassSurface>
+                <Pressable
+                    onPress={() => setShowParity(false)}
+                    style={{ position: 'absolute', left: 16, bottom: 30, padding: 12 }}
+                >
+                    <Text type="body1" color="#FFFFFF">返回组件目录</Text>
+                </Pressable>
+            </View>
+        );
+    }
 
     return (
         <View style={{ flex: 1, backgroundColor: theme.colors.background }}>
-            {/* The scene is shown here and handed to the provider as `backdrop`.
-                The backdrop prop mounts the capture source, which records the scene
-                for the glass to sample; it does not paint it on screen. */}
             <SceneImage />
-            {/* Fixed scene behind the surfaces: this is what the material samples. */}
+            {/* The provider backdrop is the visible route source and the native
+                RenderNode that backdrop GlassSurfaces sample. */}
             <View style={{ flex: 1 }}>
                 <SafeAreaView style={{ flex: 1 }}>
                     <TopAppBar
@@ -109,6 +198,9 @@ function Demo() {
 
                         {tab === 0 ? (
                             <>
+                                <Button type="primary" onPress={() => setShowParity(true)}>
+                                    显示固定参考场景透镜
+                                </Button>
                                 {/*
                                  * One material profile per role. `variant` picks the
                                  * optical parameters; `sampling` picks what it samples.

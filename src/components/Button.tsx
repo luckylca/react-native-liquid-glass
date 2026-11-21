@@ -142,7 +142,12 @@ export const Button = memo(function Button({ type = 'default', onPress, disabled
             <GlassSurface
                 variant="control"
                 positioning="inFlow"
-                sampling="local"
+                // A standalone page control reads the actual scene beneath it.
+                // Its label is composited above the lens so the route recorder
+                // cannot capture the button's own text and refract it twice.
+                sampling="backdrop"
+                samplingSource="routeScene"
+                contentPlacement="aboveGlass"
                 interactive={false}
                 opticalProgress={pressMotion.progress}
                 opticalPointX={pressMotion.pointX}
