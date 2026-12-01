@@ -10,21 +10,26 @@ const AnimatedPath = Animated.createAnimatedComponent(Path);
 
 export interface AppCheckboxProps {
     value?: boolean;
+    /** Initial state when `value` is uncontrolled. */
+    defaultValue?: boolean;
     onValueChange?: (value: boolean) => void;
     disabled?: boolean;
     accessibilityLabel?: string;
 }
 
 /** MIUIX 26dp circular checkbox with sink press feedback and animated checkmark. */
-export const Checkbox = React.memo(function Checkbox({ value = false, onValueChange, disabled = false, accessibilityLabel }: AppCheckboxProps) {
+export const Checkbox = React.memo(function Checkbox({ value, defaultValue = false, onValueChange, disabled = false, accessibilityLabel }: AppCheckboxProps) {
     const theme = useTheme();
     const reduced = useReducedMotionPreference();
-    const checked = useSharedValue(value ? 1 : 0);
+    const controlled = value !== undefined;
+    const [internalValue, setInternalValue] = React.useState(defaultValue);
+    const checkedValue = value ?? internalValue;
+    const checked = useSharedValue(checkedValue ? 1 : 0);
     const pressed = useSharedValue(0);
 
     React.useEffect(() => {
-        checked.value = reduced ? (value ? 1 : 0) : withTiming(value ? 1 : 0, checkboxColor);
-    }, [checked, reduced, value]);
+        checked.value = reduced ? (checkedValue ? 1 : 0) : withTiming(checkedValue ? 1 : 0, checkboxColor);
+    }, [checked, checkedValue, reduced]);
 
     const containerStyle = useAnimatedStyle(() => ({
         backgroundColor: interpolateColor(
@@ -46,10 +51,14 @@ export const Checkbox = React.memo(function Checkbox({ value = false, onValueCha
         <Pressable
             accessibilityRole="checkbox"
             accessibilityLabel={accessibilityLabel}
-            accessibilityState={{ checked: value, disabled }}
+            accessibilityState={{ checked: checkedValue, disabled }}
             disabled={disabled}
             hitSlop={8}
-            onPress={() => onValueChange?.(!value)}
+            onPress={() => {
+                const next = !checkedValue;
+                if (!controlled) setInternalValue(next);
+                onValueChange?.(next);
+            }}
             onPressIn={() => (pressed.value = 1)}
             onPressOut={() => (pressed.value = 0)}
         >

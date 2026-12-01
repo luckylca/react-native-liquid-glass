@@ -1,7 +1,10 @@
 import React, { createContext, useContext, useMemo } from 'react';
 import { FlashList } from '@shopify/flash-list';
 import type { FlashListProps, FlashListRef, ListRenderItem } from '@shopify/flash-list';
-import { RouteGlassCaptureScope, RouteGlassCaptureSource } from '../GlassSurface';
+import { runOnJS, useAnimatedScrollHandler, useSharedValue } from 'react-native-reanimated';
+import Animated from 'react-native-reanimated';
+import type { NativeScrollEvent, NativeSyntheticEvent } from 'react-native';
+import { GlassPortalScrollScope, RouteGlassCaptureScope, RouteGlassCaptureSource } from '../GlassSurface';
 import { FlatList, ScrollView, StyleSheet, View } from 'react-native';
 import type { FlatListProps, ScrollViewProps, StyleProp, ViewStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -93,10 +96,40 @@ export interface PageScrollViewProps extends ScrollViewProps {
     pageScrollRef?: React.Ref<ScrollView>;
 }
 
-export function PageScrollView({ pageScrollRef, contentContainerStyle, ...props }: PageScrollViewProps) {
+export function PageScrollView({ pageScrollRef, contentContainerStyle, onScroll, onContentSizeChange, scrollEventThrottle, ...props }: PageScrollViewProps) {
     const inset = usePageContentInset();
     const adjustedStyle = useMemo(() => withTopInset(contentContainerStyle, inset), [contentContainerStyle, inset]);
-    return <ScrollView {...props} ref={pageScrollRef} style={[styles.scroll, props.style]} contentContainerStyle={adjustedStyle} />;
+    const scrollOffset = useSharedValue(0);
+    const [layoutRevision, setLayoutRevision] = React.useState(0);
+    const onScrollRef = React.useRef(onScroll);
+    onScrollRef.current = onScroll;
+    const forwardScroll = React.useCallback((nativeEvent: NativeScrollEvent) => {
+        onScrollRef.current?.({ nativeEvent } as NativeSyntheticEvent<NativeScrollEvent>);
+    }, []);
+    const hasOnScroll = onScroll != null;
+    const scrollHandler = useAnimatedScrollHandler({
+        onScroll: (event) => {
+            scrollOffset.value = event.contentOffset.y;
+            if (hasOnScroll) runOnJS(forwardScroll)(event);
+        },
+    }, [forwardScroll, hasOnScroll]);
+    const handleContentSizeChange = React.useCallback((width: number, height: number) => {
+        setLayoutRevision((current) => current + 1);
+        onContentSizeChange?.(width, height);
+    }, [onContentSizeChange]);
+    return (
+        <GlassPortalScrollScope scrollOffset={scrollOffset} layoutRevision={layoutRevision}>
+            <Animated.ScrollView
+                {...props}
+                ref={pageScrollRef as unknown as React.Ref<React.ComponentRef<typeof Animated.ScrollView>>}
+                style={[styles.scroll, props.style]}
+                contentContainerStyle={adjustedStyle}
+                onScroll={scrollHandler}
+                onContentSizeChange={handleContentSizeChange}
+                scrollEventThrottle={scrollEventThrottle ?? 16}
+            />
+        </GlassPortalScrollScope>
+    );
 }
 
 /** FlatList equivalent of PageScrollView for pages built around virtualized data. */
@@ -178,7 +211,7 @@ export function PageContent({ style, children }: { style?: StyleProp<ViewStyle>;
 
 export function withTopInset(style: ScrollViewProps['contentContainerStyle'] | FlatListProps<unknown>['contentContainerStyle'], inset: number) {
     if (inset <= 0) return style;
-    const flattened = StyleSheet.flatten(style) ?? {};
+    const flattened = (StyleSheet.flatten(style) || {}) as ViewStyle;
     const currentTop = typeof flattened.paddingTop === 'number' ? flattened.paddingTop : 0;
     return [style, { paddingTop: currentTop + inset }];
 }

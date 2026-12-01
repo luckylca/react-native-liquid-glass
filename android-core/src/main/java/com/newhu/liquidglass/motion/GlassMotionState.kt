@@ -43,7 +43,7 @@ public class GlassMotionState {
     public var deformationScaleX: Float = 1f
     public var deformationScaleY: Float = 1f
 
-    /** Pointer-relative deformation amount, 0..1, driven by [pressProgress]. */
+    /** Pointer-relative deformation amount driven by [pressProgress]. */
     public var pressProgress: Float = 0f
 
     /** Selection progress for controls whose lens moves between slots, 0..1. */
@@ -289,7 +289,7 @@ public object InteractionDeformation {
     ) {
         val minDimension = min(width, height).coerceAtLeast(1f)
         val maxDimension = max(width, height).coerceAtLeast(1f)
-        val press = state.pressProgress.coerceIn(0f, 1f)
+        val press = state.pressProgress
         val growth = BUTTON_PRESS_GROWTH_DP * density
         val scale = 1f + (growth / height) * press
 

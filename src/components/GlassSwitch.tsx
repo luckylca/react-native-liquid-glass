@@ -1,11 +1,13 @@
-import React, { memo, useCallback, useMemo, useRef } from 'react';
+import React, { memo, useCallback, useEffect, useMemo, useRef } from 'react';
 import { View } from 'react-native';
+import type { LayoutChangeEvent } from 'react-native';
 import type { StyleProp, ViewStyle } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
-import { runOnJS } from 'react-native-reanimated';
+import Animated, { interpolateColor, runOnJS, useAnimatedStyle, useSharedValue, withDelay, withSpring } from 'react-native-reanimated';
 import { GlassSurface } from '../GlassSurface';
 import { useGlassKnobMotion } from '../useGlassKnobMotion';
 import { useTheme } from '../theme';
+import { pointerXInView } from '../pointerGeometry';
 
 /**
  * Liquid Glass switch — pinned reference `LiquidToggle`.
@@ -61,6 +63,8 @@ const ACCENT_DARK = '#30D158';
 /** Reference rail: 0xFF787878 at 20% light, 0xFF787880 at 36% dark. */
 const RAIL_OFF_LIGHT = 'rgba(120,120,120,0.20)';
 const RAIL_OFF_DARK = 'rgba(120,120,128,0.36)';
+const VALUE_SPRING = { damping: 2 * Math.sqrt(1000), stiffness: 1000, mass: 1 };
+const PRESS_RELEASE_DELAY_MS = 180;
 
 export const GlassSwitch = memo(function GlassSwitch({
     value,
@@ -80,11 +84,21 @@ export const GlassSwitch = memo(function GlassSwitch({
     const controlled = value !== undefined;
     const [internal, setInternal] = React.useState(defaultValue);
     const checked = controlled ? value : internal;
-    const checkedRef = useRef(checked);
-    checkedRef.current = checked;
-    const didDrag = useRef(false);
+    const didDrag = useSharedValue(false);
+    const railProgress = useSharedValue(checked ? 1 : 0);
+    const pressProgress = useSharedValue(0);
+    const gestureFinished = useSharedValue(false);
+    const pendingGestureValue = useRef<boolean | null>(null);
+    const railRef = useRef<View>(null);
+    const railLeftRef = useRef(0);
+    const railLeft = useSharedValue(0);
 
-    const knob = useGlassKnobMotion(checked ? TRAVEL : 0, TRAVEL);
+    const knob = useGlassKnobMotion(checked ? 1 : 0, TRAVEL);
+    const releaseKnob = knob.release;
+    const setKnobValue = knob.setValue;
+    const fallbackThumbStyle = useAnimatedStyle(() => ({
+        transform: [{ translateX: knob.fallbackProgress.value * TRAVEL }],
+    }), [knob.fallbackProgress]);
 
     const commit = useCallback((next: boolean) => {
         if (!controlled) setInternal(next);
@@ -96,79 +110,159 @@ export const GlassSwitch = memo(function GlassSwitch({
      * which inverts the current state. A tap never moves the value, so `didDrag` is
      * what distinguishes "let go of a drag" from "tapped the control".
      */
-    const settle = useCallback((travelPx: number, velocityNormalised: number) => {
+    const settle = useCallback((travelPx: number, velocityNormalised: number, dragged: boolean, wasChecked: boolean) => {
         const flick = Math.abs(velocityNormalised) > 1.5;
         const next = flick
             ? velocityNormalised > 0
-            : didDrag.current
+            : dragged
                 ? travelPx / TRAVEL >= 0.5
-                : !checkedRef.current;
-        didDrag.current = false;
+                : !wasChecked;
+        pendingGestureValue.current = next;
+        // The native release spring targets the selected endpoint and inherits
+        // the sampled finger velocity. Sending the raw release position here
+        // left the thumb between endpoints once the controlled-value sync was
+        // correctly suppressed below.
+        releaseKnob(next ? TRAVEL : 0, TRAVEL);
         commit(next);
-    }, [commit]);
+    }, [commit, releaseKnob]);
 
-    // Gesture callbacks run on the UI thread and must not capture fresh closures per
-    // render, or a parent re-render mid-drag would rebuild the gesture under the
-    // finger. The refs are stable; the callbacks inside them are not.
-    const beginRef = useRef(knob.begin);
-    beginRef.current = knob.begin;
-    const dragRef = useRef(knob.drag);
-    dragRef.current = knob.drag;
-    const releaseRef = useRef(knob.release);
-    releaseRef.current = knob.release;
-    const settleRef = useRef(settle);
-    settleRef.current = settle;
+    // runOnJS callbacks are captured as JS functions. Refs are only read inside
+    // these JS callbacks; the UI worklet never dereferences a React ref.
+    const begin = knob.begin;
+    const drag = knob.drag;
+    const beginAt = useCallback((absoluteX: number) => {
+        const localX = pointerXInView(absoluteX, railLeftRef.current, RAIL_WIDTH);
+        begin(Math.min(TRAVEL, Math.max(0, localX - INSET - THUMB_WIDTH / 2)), Date.now());
+    }, [begin]);
+    const dragAt = useCallback((travelPx: number) => drag(travelPx, Date.now()), [drag]);
+    const toggleFromAccessibility = useCallback(() => {
+        if (disabled) return;
+        const next = !checked;
+        pendingGestureValue.current = next;
+        railProgress.value = withSpring(next ? 1 : 0, VALUE_SPRING);
+        setKnobValue(next ? 1 : 0, TRAVEL);
+        commit(next);
+    }, [checked, commit, disabled, railProgress, setKnobValue]);
+
+    const onLayout = useCallback((_event: LayoutChangeEvent) => {
+        railRef.current?.measureInWindow((left) => {
+            railLeftRef.current = left;
+            railLeft.value = left;
+        });
+    }, [railLeft]);
+
+    const cancelGesture = useCallback((travelPx: number, dragged: boolean) => {
+        if (dragged) {
+            const next = travelPx / TRAVEL >= 0.5;
+            pendingGestureValue.current = next;
+            railProgress.value = withSpring(next ? 1 : 0, VALUE_SPRING);
+            releaseKnob(next ? TRAVEL : 0, TRAVEL);
+            commit(next);
+            return;
+        }
+        railProgress.value = withSpring(checked ? 1 : 0, VALUE_SPRING);
+        releaseKnob(checked ? TRAVEL : 0, TRAVEL);
+    }, [checked, commit, railProgress, releaseKnob]);
 
     const gesture = useMemo(() => {
         const pan = Gesture.Pan()
             .enabled(!disabled)
-            // minDistance 0 so the press spring starts on touch-down, the way the
-            // reference's onDragStart fires before any movement.
-            .minDistance(0)
+            // Claim clear horizontal drags while letting the surrounding vertical
+            // PageScrollView keep ownership of vertical movement. Tap's onBegin
+            // still starts the press spring immediately on touch-down.
+            .activeOffsetX([-4, 4])
+            .failOffsetY([-12, 12])
+            .shouldCancelWhenOutside(false)
             .onBegin((event) => {
-                didDrag.current = false;
-                runOnJS(beginRef.current)(event.x, Date.now());
+                didDrag.value = false;
+                gestureFinished.value = false;
+                pressProgress.value = withSpring(1, VALUE_SPRING);
+                runOnJS(beginAt)(event.absoluteX);
             })
             .onUpdate((event) => {
-                if (Math.abs(event.translationX) > 0.5) didDrag.current = true;
-                const travel = Math.min(TRAVEL, Math.max(0, event.x - INSET - THUMB_WIDTH / 2));
-                runOnJS(dragRef.current)(travel, Date.now());
+                if (Math.abs(event.translationX) > 0.5) didDrag.value = true;
+                const localX = Math.min(RAIL_WIDTH, Math.max(0, event.absoluteX - railLeft.value));
+                const travel = Math.min(TRAVEL, Math.max(0, localX - INSET - THUMB_WIDTH / 2));
+                railProgress.value = travel / TRAVEL;
+                runOnJS(dragAt)(travel);
             })
             .onEnd((event) => {
-                const travel = Math.min(TRAVEL, Math.max(0, event.x - INSET - THUMB_WIDTH / 2));
-                const normalised = TRAVEL > 0 ? (event.velocityX / 1000) / TRAVEL : 0;
-                runOnJS(releaseRef.current)(travel, TRAVEL);
-                runOnJS(settleRef.current)(travel, normalised);
+                gestureFinished.value = true;
+                const localX = Math.min(RAIL_WIDTH, Math.max(0, event.absoluteX - railLeft.value));
+                const travel = Math.min(TRAVEL, Math.max(0, localX - INSET - THUMB_WIDTH / 2));
+                // RNGH reports point units per second, while TRAVEL is in points.
+                // Dividing by 1000 here made real flicks 1000× too small, so the
+                // direction rule always fell back to the midpoint on release.
+                const normalised = TRAVEL > 0 ? event.velocityX / TRAVEL : 0;
+                const dragged = didDrag.value;
+                const flick = Math.abs(normalised) > 1.5;
+                const next = flick
+                    ? normalised > 0
+                    : dragged
+                        ? travel / TRAVEL >= 0.5
+                        : !checked;
+                railProgress.value = withSpring(next ? 1 : 0, VALUE_SPRING);
+                runOnJS(settle)(travel, normalised, dragged, checked);
+                didDrag.value = false;
+            })
+            .onFinalize(() => {
+                if (!gestureFinished.value) {
+                    gestureFinished.value = true;
+                    runOnJS(cancelGesture)(railProgress.value * TRAVEL, didDrag.value);
+                }
+                pressProgress.value = withDelay(PRESS_RELEASE_DELAY_MS, withSpring(0, VALUE_SPRING));
             });
 
         const tap = Gesture.Tap()
             .enabled(!disabled)
             .maxDistance(8)
-            .onBegin((event) => {
-                didDrag.current = false;
-                runOnJS(beginRef.current)(event.x, Date.now());
-            })
+            // The web reference ends its press on pointer-up regardless of hold
+            // time. Keep a stationary touch from timing out and leaving the
+            // native knob's press spring without a matching release.
+            .maxDuration(60_000)
             .onEnd(() => {
-                const at = checkedRef.current ? TRAVEL : 0;
-                runOnJS(releaseRef.current)(at, TRAVEL);
-                runOnJS(settleRef.current)(at, 0);
+                gestureFinished.value = true;
+                const at = checked ? TRAVEL : 0;
+                railProgress.value = withSpring(checked ? 0 : 1, VALUE_SPRING);
+                runOnJS(settle)(at, 0, false, checked);
+            })
+            .onFinalize(() => {
+                pressProgress.value = withDelay(PRESS_RELEASE_DELAY_MS, withSpring(0, VALUE_SPRING));
             });
 
-        return Gesture.Exclusive(pan, tap);
-    }, [disabled]);
+        return Gesture.Race(pan, tap);
+    }, [beginAt, cancelGesture, checked, didDrag, disabled, dragAt, gestureFinished, pressProgress, railLeft, railProgress, settle]);
+
+    const railStyle = useAnimatedStyle(() => ({
+        backgroundColor: interpolateColor(railProgress.value, [0, 1], [railOff, accent]),
+    }), [accent, railOff, railProgress]);
 
     // A controlled change from the parent moves the thumb through the same spring, so
     // a programmatic toggle glides instead of jumping while a gesture would not.
     // Depending on `knob` would re-emit on every render and restart the spring under
     // the finger, so the value is the only trigger.
-    const setKnobValue = knob.setValue;
-    React.useEffect(() => {
+    useEffect(() => {
+        if (pendingGestureValue.current === checked) {
+            pendingGestureValue.current = null;
+            // A gesture updates the rail on the UI thread while it owns the
+            // finger. Re-sync the settled rail from the controlled value as
+            // well: otherwise a tap can move the glass thumb to `checked` while
+            // the backdrop rail keeps the previous color on some Fabric/RNGH
+            // release paths. The knob already received its release event, so
+            // leave that native spring alone here.
+            railProgress.value = withSpring(checked ? 1 : 0, VALUE_SPRING);
+            return;
+        }
+        pendingGestureValue.current = null;
+        railProgress.value = withSpring(checked ? 1 : 0, VALUE_SPRING);
         setKnobValue(checked ? 1 : 0, TRAVEL);
-    }, [checked, setKnobValue]);
+    }, [checked, railProgress, setKnobValue]);
 
     return (
         <GestureDetector gesture={gesture}>
             <View
+                ref={railRef}
+                onLayout={onLayout}
                 // RNGH needs a real native view to attach its handler to. Without
                 // this the View is collapsed away on Android and the gesture has
                 // nothing to bind to, so taps never reach it.
@@ -176,22 +270,25 @@ export const GlassSwitch = memo(function GlassSwitch({
                 accessibilityRole="switch"
                 accessibilityState={{ checked, disabled }}
                 accessibilityLabel={accessibilityLabel}
+                accessibilityActions={[{ name: 'activate', label: 'Toggle' }]}
+                onAccessibilityAction={(event) => {
+                    if (event.nativeEvent.actionName === 'activate') toggleFromAccessibility();
+                }}
                 style={[{ width: RAIL_WIDTH, height: RAIL_HEIGHT }, style]}
             >
                 {/* The rail is flat, not glass. Its colour is the only thing that
                     changes with the value here; the thumb refracts a magnified copy of
                     it through the shader. */}
-                <View
+                <Animated.View
                     pointerEvents="none"
-                    style={{
+                    style={[{
                         position: 'absolute',
                         left: 0,
                         top: 0,
                         width: RAIL_WIDTH,
                         height: RAIL_HEIGHT,
                         borderRadius: RAIL_HEIGHT / 2,
-                        backgroundColor: checked ? accent : railOff,
-                    }}
+                    }, railStyle]}
                 />
 
                 {/* The thumb stays at the rail's start; the native driver's translation
@@ -202,6 +299,8 @@ export const GlassSwitch = memo(function GlassSwitch({
                     sampling="backdrop"
                     interactive={false}
                     pointerEvents="none"
+                    opticalProgress={pressProgress}
+                    fallbackAnimatedStyle={fallbackThumbStyle}
                     style={{
                         position: 'absolute',
                         left: INSET,
@@ -226,13 +325,17 @@ export const GlassSwitch = memo(function GlassSwitch({
                         chromaticAberration: 1,
                         highlightAlpha: 1,
                         highlightWidth: 0.5 / 1.5,
-                        innerShadowStrength: 0.15,
+                        // The upstream toggle calibration raised this from the
+                        // Android source default so the pressed glass rim stays
+                        // visible against both the rail and the wallpaper.
+                        innerShadowStrength: 0.3,
                         shadowOpacity: 0.05,
                         shadowRadius: 4,
                         shadowOffsetY: 4 / 6,
                         surfaceColor: { light: '#FFFFFF', dark: '#FFFFFF' },
                     }}
                     valueEvent={knob.valueEvent}
+                    valueEventSink={knob.valueEventSink}
                 />
             </View>
         </GestureDetector>

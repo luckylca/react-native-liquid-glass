@@ -1,6 +1,7 @@
 import { Text } from '../primitives';
 import { useTheme } from '../theme';
 import React, { memo, useCallback, useEffect, useMemo } from 'react';
+import type { AccessibilityActionEvent } from 'react-native';
 import { View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, { cancelAnimation, runOnJS, useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
@@ -10,6 +11,15 @@ const ITEM_HEIGHT = 45;
 const VISIBLE_ITEM_COUNT = 5;
 const HALF_VISIBLE_COUNT = Math.floor(VISIBLE_ITEM_COUNT / 2);
 const FLING_FRICTION = 8.4;
+export interface NumberWheelProps {
+    value: number;
+    min?: number;
+    max: number;
+    step?: number;
+    accessibilityLabel?: string;
+    onChange: (value: number) => void;
+}
+
 const SPRING_CONFIG = {
     damping: 42,
     mass: 0.7,
@@ -74,22 +84,30 @@ const NumberWheel = React.memo(function NumberWheel({
     min = 0,
     max,
     step = 5,
+    accessibilityLabel = 'Number picker',
     onChange,
-}: {
-    value: number;
-    min?: number;
-    max: number;
-    step?: number;
-    onChange: (value: number) => void;
-}) {
+}: NumberWheelProps) {
     const theme = useTheme();
     const values = useMemo(() => {
-        const result: number[] = [];
-        for (let current = min; current <= max; current += step) result.push(current);
+        // A non-positive or non-finite step never advances a `current += step`
+        // loop. Fall back to unit steps so malformed input cannot hang rendering.
+        const interval = Number.isFinite(step) && step > 0 ? step : 1;
+        if (!Number.isFinite(min) || !Number.isFinite(max) || max < min) return [Number.isFinite(min) ? min : 0];
+        const ratio = (max - min) / interval;
+        const lastIndex = Math.floor(ratio + Number.EPSILON * Math.max(1, Math.abs(ratio)) * 4);
+        const result = Array.from({ length: lastIndex + 1 }, (_, index) => min + index * interval);
         return result.length > 0 ? result : [min];
     }, [max, min, step]);
 
-    const selectedIndex = Math.max(0, Math.min(values.length - 1, values.indexOf(value) < 0 ? 0 : values.indexOf(value)));
+    // The displayed wheel must remain aligned to a legal step when its owner
+    // supplies an in-between value (for example value=7 with step=5). Falling
+    // back to index 0 made every non-step value jump to the beginning of the
+    // range, even when the nearest row was right beside it.
+    const selectedIndex = Number.isFinite(value)
+        ? values.reduce((nearest, candidate, index) =>
+            Math.abs(candidate - value) < Math.abs(values[nearest] - value) ? index : nearest,
+        0)
+        : 0;
     const currentIndex = useSharedValue(selectedIndex);
     const offset = useSharedValue(0);
     const startOffset = useSharedValue(0);
@@ -109,6 +127,14 @@ const NumberWheel = React.memo(function NumberWheel({
         },
         [currentIndex, offset, onChange, selectedIndex, value, values],
     );
+
+    const onAccessibilityAction = useCallback((event: AccessibilityActionEvent) => {
+        if (event.nativeEvent.actionName !== 'increment' && event.nativeEvent.actionName !== 'decrement') return;
+        const direction = event.nativeEvent.actionName === 'increment' ? 1 : -1;
+        const nextIndex = Math.max(0, Math.min(values.length - 1, selectedIndex + direction));
+        const nextValue = values[nextIndex];
+        if (nextValue !== value) onChange(nextValue);
+    }, [onChange, selectedIndex, value, values]);
 
     const pan = useMemo(
         () => {
@@ -181,7 +207,10 @@ const NumberWheel = React.memo(function NumberWheel({
                 <View
                     accessible
                     accessibilityRole="adjustable"
-                    accessibilityLabel="缓存数量"
+                    accessibilityLabel={accessibilityLabel}
+                    accessibilityValue={{ min: values[0], max: values[values.length - 1], now: values[selectedIndex] }}
+                    accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
+                    onAccessibilityAction={onAccessibilityAction}
                     style={{ width: wheelWidth, height: '100%' }}
                 >
                     <View pointerEvents="none" style={{ width: '100%', height: '100%' }}>
@@ -192,5 +221,5 @@ const NumberWheel = React.memo(function NumberWheel({
         </View>
     );
 });
-NumberWheel.displayName = 'HyperNumberWheel';
+NumberWheel.displayName = 'LiquidGlassNumberWheel';
 export default NumberWheel;

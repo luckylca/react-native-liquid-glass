@@ -26,6 +26,11 @@ internal object ReferenceParityGlassShader {
     const val SURFACE_COLOR = "surfaceColor"
     const val DISPLACEMENT_ONLY = "displacementOnly"
     const val HIGHLIGHT = "parityHighlight"
+    const val HIGHLIGHT_PASS_PARAMS = "referenceHighlightParams"
+    const val HIGHLIGHT_PASS_STYLE = "referenceHighlightStyle"
+    const val HIGHLIGHT_PASS_FALLOFF = "referenceHighlightFalloff"
+    const val HIGHLIGHT_PASS_COLOR = "referenceHighlightColor"
+    const val TEXT_LIGHT = "textGlassLight"
     const val PRESS_GLOW = "pressGlow"
     const val HIGHLIGHT_STYLE = "highlightStyle"
     const val HIGHLIGHT_FALLOFF = "highlightFalloff"
@@ -47,12 +52,27 @@ internal object ReferenceParityGlassShader {
      * the progress crossed into the toggle branch.
      */
     const val INTERACTION_PROGRESS = "interactionProgress"
+    const val INTERACTION_PROFILE = "interactionProfile"
     const val TOGGLE_USE_SOLID = "toggleUseSolid"
     const val TOGGLE_SOLID_COLOR = "toggleSolidColor"
+    const val G2_MASK = "g2Mask"
+    const val G2_MASK_TEXTURE_SIZE = "g2MaskTextureSize"
+    const val G2_MASK_ELEMENT_SIZE = "g2MaskElementSize"
+    const val G2_MASK_ENABLED = "g2MaskEnabled"
+    const val G2_MASK_SDF_SCALE = "g2MaskSdfScale"
+    const val G2_MASK_TEXT_NORMALS = "g2MaskTextNormals"
+    const val PROGRESSIVE_BLUR_INTENSITY = "progressiveBlurIntensity"
     val G2_POINTS = (0..9).map { "g2Point$it" }
 
     val SOURCE = """
 uniform shader $CONTENT;
+uniform shader $G2_MASK;
+uniform float2 $G2_MASK_TEXTURE_SIZE;
+uniform float2 $G2_MASK_ELEMENT_SIZE;
+uniform float $G2_MASK_ENABLED;
+uniform float $G2_MASK_SDF_SCALE;
+uniform float $G2_MASK_TEXT_NORMALS;
+uniform float $PROGRESSIVE_BLUR_INTENSITY;
 uniform float2 $ORIGIN;
 uniform float2 $SIZE;
 uniform float $RADIUS;
@@ -71,6 +91,7 @@ uniform float4 $TINT;
 uniform float $TINT_ALPHA;
 uniform float4 $SURFACE_COLOR;
 uniform float $DISPLACEMENT_ONLY;
+uniform float4 $TEXT_LIGHT;
 uniform float $TOGGLE_BACKDROP_ENABLED;
 uniform float $TOGGLE_FRACTION;
 uniform float4 $TOGGLE_TRACK_COLOR_OFF;
@@ -80,6 +101,7 @@ uniform float $TOGGLE_INSET;
 uniform float $TOGGLE_BLUR_RADIUS;
 uniform float $TOGGLE_PRESS_PROGRESS;
 uniform float $INTERACTION_PROGRESS;
+uniform float $INTERACTION_PROFILE;
 uniform float $TOGGLE_USE_SOLID;
 uniform float4 $TOGGLE_SOLID_COLOR;
 ${G2_POINTS.mapIndexed { index, name -> "uniform float2 $name;" }.joinToString("\n")}
@@ -159,6 +181,25 @@ float2 roundedRectGradient(float2 p, float2 halfSize, float radius) {
     return direction * sign(p);
 }
 
+float2 referenceG2TextureCoord(float2 centeredCoord) {
+    float maxDimension = max(max($G2_MASK_ELEMENT_SIZE.x, $G2_MASK_ELEMENT_SIZE.y), 1e-4);
+    float aspectWidth = $G2_MASK_ELEMENT_SIZE.x / maxDimension;
+    float margin = 4.0;
+    float drawWidth = ($G2_MASK_TEXTURE_SIZE.x - 2.0 * margin) * aspectWidth;
+    float scale = drawWidth / max($G2_MASK_ELEMENT_SIZE.x, 1e-4);
+    return $G2_MASK_TEXTURE_SIZE * 0.5 + centeredCoord * scale;
+}
+
+float referenceG2SignedDistance(float2 centeredCoord, float radius) {
+    float g = $G2_MASK.eval(referenceG2TextureCoord(centeredCoord)).g;
+    return (g * 2.0 - 1.0) * $G2_MASK_SDF_SCALE;
+}
+
+float referenceG2Coverage(float2 centeredCoord, float2 halfSize, float radius, float fallbackDistance) {
+    if ($G2_MASK_ENABLED < 0.5) return 1.0 - smoothstep(-0.5, 0.5, fallbackDistance);
+    return $G2_MASK.eval(referenceG2TextureCoord(centeredCoord)).r;
+}
+
 float erfApprox(float value) {
     float x = abs(value);
     float t = 1.0 / (1.0 + 0.47047 * x);
@@ -167,6 +208,18 @@ float erfApprox(float value) {
 }
 
 float g2Sdf(float2 p, float2 halfSize, float radius, out float2 normal) {
+    if ($G2_MASK_ENABLED > 0.5) {
+        float distance = referenceG2SignedDistance(p, radius);
+        if ($G2_MASK_TEXT_NORMALS > 0.5) {
+            float dx = referenceG2SignedDistance(p + float2(1.0, 0.0), radius) - referenceG2SignedDistance(p - float2(1.0, 0.0), radius);
+            float dy = referenceG2SignedDistance(p + float2(0.0, 1.0), radius) - referenceG2SignedDistance(p - float2(0.0, 1.0), radius);
+            float2 gradient = float2(dx, dy);
+            normal = dot(gradient, gradient) > 1e-6 ? normalize(gradient) : float2(0.0, 1.0);
+        } else {
+            normal = roundedRectGradient(p, halfSize, min(radius * 1.5, min(halfSize.x, halfSize.y)));
+        }
+        return distance;
+    }
     if (radius < 0.001 || (abs(halfSize.x - halfSize.y) < 0.001 && radius >= min(halfSize.x, halfSize.y) - 0.001)) {
         return roundedRectSdf(p, halfSize, radius, normal);
     }
@@ -302,13 +355,50 @@ half4 main(float2 fragCoord) {
     // scale is applied to the SDF input so the shape, the edge distance and the
     // refraction band all move together - scaling the sampled coordinates instead
     // would stretch the backdrop without moving the silhouette.
-    float press = clamp($INTERACTION_PROGRESS, 0.0, 1.0);
+    // The reference button leaves its optical material unchanged while pressed:
+    // its layer transform and additive pointer glow are separate render passes.
+    float press = $INTERACTION_PROFILE < 0.5 ? clamp($INTERACTION_PROGRESS, 0.0, 1.0) : 0.0;
     float2 pressedHalf = halfSize * float2(1.0 + 0.018 * press, 1.0 - 0.032 * press);
     float2 pressLocal = local * (halfSize / max(pressedHalf, float2(1e-4)));
     float2 normal;
     float sd = g2Sdf(pressLocal, halfSize, $RADIUS, normal);
-    float coverage = 1.0 - smoothstep(-0.5, 0.5, sd);
+    float coverage = referenceG2Coverage(local, halfSize, $RADIUS, sd);
+    // Canvas2D SDF coverage is run through smoothstep(0, 1, alpha) in the
+    // pinned WebGL sampler. The glyph bitmap already contains raster AA; apply
+    // that same transfer curve before using it as the final coverage.
+    if ($G2_MASK_TEXT_NORMALS > 0.5) coverage = smoothstep(0.0, 1.0, coverage);
     if (coverage <= 0.001) return half4(0.0);
+
+    // TextGlass in the WebGL reference is a dedicated SDF-texture material,
+    // not the rounded-rectangle lens with a text-shaped clip. Keep its optical
+    // band and bevel on the glyph SDF itself: the encoded SDF spans the same
+    // eight-pixel text padding as the source page, while its screen-space
+    // gradient supplies the outward normal used for refraction and lighting.
+    if ($G2_MASK_TEXT_NORMALS > 0.5) {
+        float normalizedSdf = $G2_MASK.eval(referenceG2TextureCoord(local)).g * 2.0 - 1.0;
+        float sdfIntensity = circleMap(1.0 - min(1.0, max(-normalizedSdf, 0.0) * 1.7));
+        // The WebGL SDF sampler pins signed distance to the edge for every
+        // antialiased coverage pixel; keep the same full-strength bevel there.
+        if (coverage < 0.999) sdfIntensity = 1.0;
+        float2 textScreenCoord = sampleCenter +
+            (fragCoord - shapeCenter - normal * sdfIntensity * $REFRACTION_HEIGHT) * layerScale;
+        float2 textSampleCoord = mapContentCoord(textScreenCoord, sampleCenter, contentScale) + $CONTENT_OFFSET;
+        float4 textSource = sampleToggleCombinedBackdrop(textSampleCoord, sampleCenter, layerScale);
+        float3 rawTextColor = unpremultiply(textSource);
+        float textSurfaceAlpha = clamp($SURFACE_COLOR.a, 0.0, 1.0);
+        rawTextColor = mix(rawTextColor, $SURFACE_COLOR.rgb, textSurfaceAlpha);
+        float3 textColor = applyColorControls(rawTextColor, $BRIGHTNESS, $CONTRAST, $SATURATION);
+
+        if ($TEXT_LIGHT.x > 0.001) {
+            float2 lightDirection = normalize($TEXT_LIGHT.zw);
+            float frontBevel = clamp(dot(normal, lightDirection), 0.0, 1.0);
+            textColor *= 1.0 + 0.5 * sdfIntensity * frontBevel;
+            float backBevel = clamp(dot(normal, -lightDirection), 0.0, 1.0);
+            float bevelBand = smoothstep(1.0, 0.0, abs(sdfIntensity - 0.25) * 6.0);
+            textColor *= 1.0 + 0.5 * backBevel * bevelBand;
+        }
+        return half4(textColor * coverage, coverage);
+    }
 
     float4 sampled;
     float depth = max(-sd, 0.0);
@@ -320,7 +410,13 @@ half4 main(float2 fragCoord) {
     // The reference uses its rounded-rectangle analytic gradient for optical
     // direction even when the G2 path supplies the edge distance and mask.
     float gradRadius = min($RADIUS * 1.5, min(halfSize.x, halfSize.y));
-    float2 opticalGradient = roundedRectGradient(local, halfSize, gradRadius);
+    // TextGlass supplies a rasterized glyph SDF rather than the analytic G2
+    // rounded rectangle. Its local SDF normal is the optical normal too; using
+    // the rectangle gradient here sent every glyph edge toward one of the four
+    // enclosing-box sides and produced horizontal/vertical sampling streaks.
+    float2 opticalGradient = $G2_MASK_TEXT_NORMALS > 0.5
+        ? normal
+        : roundedRectGradient(local, halfSize, gradRadius);
     // Faithful to the pinned WebGL uDepthEffect branch: normalize(analytic
     // gradient + depthEffect * normalize(centeredCoord)). Unlike the edge
     // SDF, the optical direction intentionally uses the analytic rectangle.
@@ -372,6 +468,13 @@ half4 main(float2 fragCoord) {
         sampled = float4(applyColorControls(unpremultiply(source), $BRIGHTNESS, $CONTRAST, $SATURATION), source.a);
     }
 
+    if ($PROGRESSIVE_BLUR_INTENSITY > 0.001) {
+        float bandY = local.y + halfSize.y;
+        float fade = 1.0 - smoothstep(halfSize.y, halfSize.y * 2.0, bandY);
+        float3 progressiveColor = mix(sampled.rgb, $SURFACE_COLOR.rgb, clamp($PROGRESSIVE_BLUR_INTENSITY, 0.0, 1.0));
+        return half4(progressiveColor * fade, fade);
+    }
+
     if ($DISPLACEMENT_ONLY > 0.5) {
         return half4(sampled.rgb * coverage, coverage);
     }
@@ -402,29 +505,29 @@ half4 main(float2 fragCoord) {
     float2 local = fragCoord - $ORIGIN - halfSize;
     float2 normal;
     float sd = g2Sdf(local, halfSize, $RADIUS, normal);
-    float coverage = 1.0 - smoothstep(-0.5, 0.5, sd);
+    float coverage = referenceG2Coverage(local, halfSize, $RADIUS, sd);
     return half4(interactiveOverlay * coverage);
 }
 """.trimIndent()
 
     val HIGHLIGHT_SOURCE = SOURCE.substringBefore("float4 sampleToggleCombinedBackdrop") + """
-uniform float4 $HIGHLIGHT;
-uniform float $HIGHLIGHT_STYLE;
-uniform float $HIGHLIGHT_FALLOFF;
-uniform float4 $HIGHLIGHT_COLOR;
+uniform float4 $HIGHLIGHT_PASS_PARAMS;
+uniform float $HIGHLIGHT_PASS_STYLE;
+uniform float $HIGHLIGHT_PASS_FALLOFF;
+uniform float4 $HIGHLIGHT_PASS_COLOR;
 half4 main(float2 fragCoord) {
     float2 halfSize = $SIZE * 0.5;
     float2 local = fragCoord - $ORIGIN - halfSize;
     float2 normal;
     float sd = g2Sdf(local, halfSize, $RADIUS, normal);
     if (sd > 0.5) return half4(0.0);
-    float edgeAA = 1.0 - smoothstep(-0.5, 0.5, sd);
+    float edgeAA = referenceG2Coverage(local, halfSize, $RADIUS, sd);
     // HighlightModifier uses a centered stroke of ceil(widthPx)*2, followed
     // by a Gaussian mask blur (sigma = blurRadiusPx = widthPx/2), then clips
     // the blurred mask to the shape. Integrating the 1D Gaussian over the
     // stroke band is the analytic equivalent along the local SDF normal.
-    float strokeHalf = max(ceil($HIGHLIGHT.y), 0.5);
-    float sigma = max($HIGHLIGHT.y * 0.5, 0.01);
+    float strokeHalf = max(ceil($HIGHLIGHT_PASS_PARAMS.y), 0.5);
+    float sigma = max($HIGHLIGHT_PASS_PARAMS.y * 0.5, 0.01);
     float rootTwoSigma = 1.41421356237 * sigma;
     float stroke = 0.5 * (
         erfApprox((strokeHalf - sd) / rootTwoSigma) -
@@ -433,17 +536,17 @@ half4 main(float2 fragCoord) {
     stroke *= edgeAA;
     float gradRadius = min($RADIUS * 1.5, min(halfSize.x, halfSize.y));
     float2 gradient = roundedRectGradient(local, halfSize, gradRadius);
-    float facing = dot(gradient, normalize($HIGHLIGHT.zw));
-    float styleGain = $HIGHLIGHT.x;
-    float directionIntensity = pow(abs(facing), max($HIGHLIGHT_FALLOFF, 0.001));
+    float facing = dot(gradient, normalize($HIGHLIGHT_PASS_PARAMS.zw));
+    float styleGain = $HIGHLIGHT_PASS_PARAMS.x;
+    float directionIntensity = pow(abs(facing), max($HIGHLIGHT_PASS_FALLOFF, 0.001));
     float alpha = clamp(stroke * styleGain, 0.0, 1.0);
-    if ($HIGHLIGHT_STYLE > 0.5 && $HIGHLIGHT_STYLE < 1.5) {
+    if ($HIGHLIGHT_PASS_STYLE > 0.5 && $HIGHLIGHT_PASS_STYLE < 1.5) {
         float brightSide = step(0.0, facing);
         float ambientAlpha = clamp(directionIntensity * alpha, 0.0, 1.0);
-        return half4($HIGHLIGHT_COLOR.rgb * brightSide * ambientAlpha, ambientAlpha);
+        return half4($HIGHLIGHT_PASS_COLOR.rgb * brightSide * ambientAlpha, ambientAlpha);
     }
-    float highlight = $HIGHLIGHT_STYLE > 1.5 ? alpha : clamp(directionIntensity * alpha, 0.0, 1.0);
-    return half4($HIGHLIGHT_COLOR.rgb * highlight, highlight);
+    float highlight = $HIGHLIGHT_PASS_STYLE > 1.5 ? alpha : clamp(directionIntensity * alpha, 0.0, 1.0);
+    return half4($HIGHLIGHT_PASS_COLOR.rgb * highlight, highlight);
 }
 """.trimIndent()
 
@@ -455,7 +558,7 @@ half4 main(float2 fragCoord) {
     float2 local = fragCoord - $ORIGIN - halfSize;
     float2 normal;
     float sd = g2Sdf(local, halfSize, $RADIUS, normal);
-    float coverage = 1.0 - smoothstep(-0.5, 0.5, sd);
+    float coverage = referenceG2Coverage(local, halfSize, $RADIUS, sd);
     if (coverage <= 0.001 || $PRESS_GLOW.x <= 0.001) return half4(0.0);
     float radius = max($PRESS_GLOW.y, 0.5);
     float distanceToPointer = distance(local, $PRESS_GLOW.zw);
@@ -487,7 +590,7 @@ half4 main(float2 fragCoord) {
     float2 local = fragCoord - $ORIGIN - halfSize;
     float2 normal;
     float shapeSd = g2Sdf(local, halfSize, $RADIUS, normal);
-    float clip = 1.0 - smoothstep(-0.5, 0.5, shapeSd);
+    float clip = referenceG2Coverage(local, halfSize, $RADIUS, shapeSd);
     float2 shiftedNormal;
     float shiftedSd = g2Sdf(local - float2(0.0, $INNER_SHADOW_PARAMS.z), halfSize, $RADIUS, shiftedNormal);
     float sigma = max($INNER_SHADOW_PARAMS.y, 0.5);

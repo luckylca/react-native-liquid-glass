@@ -3,7 +3,7 @@ import { GlassSurface } from '../GlassSurface';
 import { useGlassPressMotion } from '../useGlassPressMotion';
 import { searchBarReveal } from '../motion';
 import { useTheme } from '../theme';
-import React, { useCallback, useEffect, useRef } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Pressable, TextInput, View } from 'react-native';
 import type { TextInputProps, StyleProp, ViewStyle } from 'react-native';
@@ -24,6 +24,8 @@ import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-na
 
 export interface AppSearchBarProps {
     value?: string;
+    /** Initial query when `value` is uncontrolled. */
+    defaultValue?: string;
     onChangeText?: (text: string) => void;
     onSearch?: (text: string) => void;
     /** Use the collapsed bar as a navigation action instead of an editable field. */
@@ -31,6 +33,8 @@ export interface AppSearchBarProps {
     onPressIn?: () => void;
     /** Expanded = focused; drives the Cancel slide-in + results reveal. */
     expanded?: boolean;
+    /** Initial expansion state when `expanded` is uncontrolled. */
+    defaultExpanded?: boolean;
     onExpandedChange?: (expanded: boolean) => void;
     label?: string;
     /** Text for the trailing action. `cancelText` is kept for compatibility. */
@@ -56,12 +60,14 @@ export interface AppSearchBarProps {
 }
 
 export const SearchBar = React.memo(function SearchBar({
-    value = '',
+    value: valueProp,
+    defaultValue = '',
     onChangeText,
     onSearch,
     onPress,
     onPressIn,
-    expanded = false,
+    expanded,
+    defaultExpanded = false,
     onExpandedChange,
     label = 'Search',
     actionText,
@@ -78,6 +84,26 @@ export const SearchBar = React.memo(function SearchBar({
 }: AppSearchBarProps) {
     const theme = useTheme();
     const pressMotion = useGlassPressMotion();
+    const controlledValue = valueProp !== undefined;
+    const [internalValue, setInternalValue] = useState(defaultValue);
+    const value = valueProp ?? internalValue;
+    const handleChangeText = useCallback((text: string) => {
+        if (!controlledValue) setInternalValue(text);
+        onChangeText?.(text);
+    }, [controlledValue, onChangeText]);
+    const controlledExpansion = expanded !== undefined;
+    const [internalExpanded, setInternalExpanded] = React.useState(defaultExpanded);
+    const isExpanded = controlledExpansion ? expanded : internalExpanded;
+    const expansionRef = useRef(isExpanded);
+    useEffect(() => {
+        expansionRef.current = isExpanded;
+    }, [isExpanded]);
+    const updateExpanded = useCallback((next: boolean) => {
+        if (!controlledExpansion) setInternalExpanded(next);
+        if (expansionRef.current === next) return;
+        expansionRef.current = next;
+        onExpandedChange?.(next);
+    }, [controlledExpansion, onExpandedChange]);
     const c = theme.components.searchBar;
     // A bar that samples the scene is glass on screen, so its text has to use the
     // glass foreground. onSurfaceContainerHigh (#A2A2A2) over a mid-grey lens
@@ -93,10 +119,10 @@ export const SearchBar = React.memo(function SearchBar({
     const hasText = value.length > 0;
     const showLabel = !hasText;
 
-    const cancelShown = useSharedValue(expanded ? 1 : 0);
+    const cancelShown = useSharedValue(isExpanded ? 1 : 0);
     useEffect(() => {
-        cancelShown.value = expanded ? 1 : 0;
-    }, [expanded, cancelShown]);
+        cancelShown.value = isExpanded ? 1 : 0;
+    }, [isExpanded, cancelShown]);
 
     const cancelWidthStyle = useAnimatedStyle(() => ({
         width: withSpring(cancelShown.value * actionWidth, searchBarReveal),
@@ -109,14 +135,18 @@ export const SearchBar = React.memo(function SearchBar({
     }));
 
     const handleFocus = useCallback(() => {
-        onExpandedChange?.(true);
-    }, [onExpandedChange]);
+        updateExpanded(true);
+    }, [updateExpanded]);
+    const handleBlur = useCallback((event: Parameters<NonNullable<TextInputProps['onBlur']>>[0]) => {
+        updateExpanded(false);
+        inputProps?.onBlur?.(event);
+    }, [inputProps, updateExpanded]);
 
     const handleCancel = useCallback(() => {
-        onChangeText?.('');
-        onExpandedChange?.(false);
+        handleChangeText('');
+        updateExpanded(false);
         inputRef.current?.blur();
-    }, [onChangeText, onExpandedChange]);
+    }, [handleChangeText, updateExpanded]);
 
     const handleAction = useCallback(() => {
         if (onAction) {
@@ -127,9 +157,9 @@ export const SearchBar = React.memo(function SearchBar({
     }, [handleCancel, onAction]);
 
     const handleClear = useCallback(() => {
-        onChangeText?.('');
+        handleChangeText('');
         inputRef.current?.focus();
-    }, [onChangeText]);
+    }, [handleChangeText]);
 
     const handleSubmit = useCallback(() => {
         onSearch?.(value);
@@ -143,9 +173,15 @@ export const SearchBar = React.memo(function SearchBar({
                     positioning={theme.presentation.search.defaultMode}
                     sampling={usesGlassMaterial ? glassRenderMode ?? 'backdrop' : 'local'}
                     contentPlacement={usesGlassMaterial && glassRenderMode !== 'local' ? 'aboveGlass' : 'inFlow'}
+                    // TextInput must remain in the measured in-flow surface on
+                    // Android; the portal content path drops its editable child
+                    // when this component has no route-capture scope.
                     inlineBackdrop={usesGlassMaterial}
                     interactive={false}
                     opticalProgress={pressMotion.progress}
+                    pointerEvent={pressMotion.pointerEvent}
+                    pointerEventValue={pressMotion.pointerEventValue}
+                    pointerEventSink={pressMotion.pointerEventSink}
                     opticalPointX={pressMotion.pointX}
                     opticalPointY={pressMotion.pointY}
                     opticalVelocityX={pressMotion.velocityX}
@@ -169,16 +205,31 @@ export const SearchBar = React.memo(function SearchBar({
                             {...inputProps}
                             ref={inputRef}
                             value={value}
-                            onChangeText={onChangeText}
-                            onFocus={handleFocus}
-                            onBlur={() => {}}
-                            onSubmitEditing={handleSubmit}
+                            // Keep Android's native underline opt-in. The glass
+                            // capsule owns the visible outline in this control.
+                            underlineColorAndroid={inputProps?.underlineColorAndroid ?? 'transparent'}
+                            onChangeText={(text) => {
+                                handleChangeText(text);
+                                if (inputProps?.onChangeText !== onChangeText) inputProps?.onChangeText?.(text);
+                            }}
+                            onFocus={(event) => {
+                                handleFocus();
+                                inputProps?.onFocus?.(event);
+                            }}
+                            onBlur={handleBlur}
+                            onSubmitEditing={(event) => {
+                                handleSubmit();
+                                inputProps?.onSubmitEditing?.(event);
+                            }}
                             placeholder={showLabel ? label : undefined}
                             returnKeyType="search"
                             cursorColor={theme.colors.primary}
                             style={{
                                 padding: 0,
                                 margin: 0,
+                                // The rounded glass capsule paints the field
+                                // backdrop; keep the editable text layer clear.
+                                backgroundColor: 'transparent',
                                 color: usesGlassMaterial ? theme.colors.onGlass : theme.colors.onSurface,
                                 fontSize: c.fontSize,
                                 fontWeight: '500',

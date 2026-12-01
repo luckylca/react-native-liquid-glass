@@ -2,6 +2,8 @@ package expo.modules.newhuliquidglass
 
 import android.content.Context
 import android.content.pm.ApplicationInfo
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import com.newhu.liquidglass.backdrop.CORNER_RADIUS_CAPSULE
 import com.newhu.liquidglass.telemetry.EffectiveScrollFpsProbe
@@ -12,8 +14,29 @@ import expo.modules.kotlin.modules.ModuleDefinition
 import expo.modules.kotlin.views.ExpoView
 
 internal class ExpoGlassCoreModule : Module() {
+    private val pointerEventHandler = Handler(Looper.getMainLooper())
+
     override fun definition() = ModuleDefinition {
         Name("NewHuLiquidGlassCore")
+
+        // Fabric's Expo view ref does not support setNativeProps. This sync JSI
+        // entrypoint queues the packet to the UI thread and resolves the actual
+        // native consumer by its React tag, avoiding a React commit for every MOVE.
+        Function("forwardPointerToSurface") { viewTag: Int, payload: String ->
+            if (appContext.reactContext == null) return@Function false
+            pointerEventHandler.post {
+                appContext.findView<ExpoGlassSurfaceCoreView>(viewTag)?.forwardPointer(payload)
+            }
+            true
+        }
+
+        Function("forwardValueToSurface") { viewTag: Int, payload: String ->
+            if (appContext.reactContext == null) return@Function false
+            pointerEventHandler.post {
+                appContext.findView<ExpoGlassSurfaceCoreView>(viewTag)?.forwardValue(payload)
+            }
+            true
+        }
 
         // Engine selection, read once per surface at construction.
         //
@@ -54,6 +77,10 @@ internal class ExpoGlassCoreModule : Module() {
             Prop("sharedPassOrder") { view: ExpoGlassSurfaceCoreView, value: Int? -> view.sharedPassOrder = value ?: 0 }
             Prop("sharedPassZIndex") { view: ExpoGlassSurfaceCoreView, value: Float? -> view.sharedPassZIndex = kotlin.math.round(value ?: 1f).toInt() }
             Prop("cornerRadius") { view: ExpoGlassSurfaceCoreView, value: Float? -> view.setCornerRadius(value) }
+            Prop("shapeMaskText") { view: ExpoGlassSurfaceCoreView, value: String? -> view.setShapeMaskText(value) }
+            Prop("shapeMaskFontSize") { view: ExpoGlassSurfaceCoreView, value: Float? -> view.setShapeMaskFontSize(value) }
+            Prop("shapeMaskFontWeight") { view: ExpoGlassSurfaceCoreView, value: Int? -> view.setShapeMaskFontWeight(value) }
+            Prop("progressiveBlurIntensity") { view: ExpoGlassSurfaceCoreView, value: Float? -> view.setProgressiveBlurIntensity(value) }
             Prop("opticsModel") { view: ExpoGlassSurfaceCoreView, value: String? -> view.setOpticsModel(value) }
             Prop("highlightStyle") { view: ExpoGlassSurfaceCoreView, value: String? -> view.setHighlightStyle(value) }
             Prop("interactionProfile") { view: ExpoGlassSurfaceCoreView, value: String? -> view.setInteractionProfile(value) }

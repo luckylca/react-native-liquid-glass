@@ -8,8 +8,8 @@ import kotlin.math.sqrt
 
 /**
  * The pinned WebGL renderer's `generateGaussianDisc(16)` backdrop kernel,
- * expressed as an AGSL pre-pass. Keeping this as a separate RenderEffect lets
- * the optical shader reuse the blurred source for all seven dispersion reads.
+ * expressed as an AGSL pre-pass. Coordinates and weights use the same decimal
+ * precision as the reference's generated GLSL constants.
  */
 internal object ReferenceBackdropBlurShader {
     const val CONTENT = "content"
@@ -26,8 +26,8 @@ internal object ReferenceBackdropBlurShader {
             appendLine("    float4 sum = float4(0.0);")
             taps.forEach { (x, y, weight) ->
                 appendLine(
-                    "    sum += $CONTENT.eval(clamp(coord + float2(${fmt(x)}, ${fmt(y)}) * $RADIUS, " +
-                        "float2(0.5), $SIZE - float2(0.5))) * ${fmt(weight)};",
+                    "    sum += $CONTENT.eval(clamp(coord + float2(${fmtOffset(x)}, ${fmtOffset(y)}) * $RADIUS, " +
+                        "float2(0.5), $SIZE - float2(0.5))) * ${fmtWeight(weight)};",
                 )
             }
             appendLine("    return half4(sum);")
@@ -53,5 +53,6 @@ internal object ReferenceBackdropBlurShader {
         }
     }
 
-    private fun fmt(value: Float): String = String.format(Locale.US, "%.8f", value)
+    private fun fmtOffset(value: Float): String = String.format(Locale.US, "%.6f", value)
+    private fun fmtWeight(value: Float): String = String.format(Locale.US, "%.8f", value)
 }

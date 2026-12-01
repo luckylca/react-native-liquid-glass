@@ -54,11 +54,19 @@ public class GlassMotionDriver(
     private val velocityTracker = PointerVelocityTracker()
 
     private var valueSpec: SpringSpec = GlassSprings.value(GlassSprings.REST_THRESHOLD)
-    private var pressSpec: SpringSpec = GlassSprings.pressProgress
+    private var pressSpec: SpringSpec = if (kind == GlassInteractionKind.BUTTON) {
+        GlassSprings.highlightProgress
+    } else {
+        GlassSprings.pressProgress
+    }
     private var scaleXSpec: SpringSpec = GlassSprings.scaleX
     private var scaleYSpec: SpringSpec = GlassSprings.scaleY
     private var pointerSpec: SpringSpec = GlassSprings.highlightPosition
-    private var opticalSpec: SpringSpec = GlassSprings.pressProgress
+    private var opticalSpec: SpringSpec = if (kind == GlassInteractionKind.BUTTON) {
+        GlassSprings.highlightProgress
+    } else {
+        GlassSprings.pressProgress
+    }
 
     private var valueTarget = 0f
     private var pressTarget = 0f
@@ -625,7 +633,12 @@ public class GlassMotionDriver(
 
     /** Copies the springs into [state] and evaluates the layer transform. */
     public fun publish() {
-        state.pressProgress = press.value.coerceIn(0f, 1f)
+        // Reference buttons feed the raw under-damped spring into their layer transform.
+        state.pressProgress = if (kind == GlassInteractionKind.BUTTON) {
+            press.value
+        } else {
+            press.value.coerceIn(0f, 1f)
+        }
         state.scaleX = scaleX.value
         state.scaleY = scaleY.value
         state.pointerX = pointerX.value

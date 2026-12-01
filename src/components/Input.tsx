@@ -1,7 +1,7 @@
 import { inputMotion } from '../motion';
 import { resolveInputPresentation } from '../inputPresentation';
 import { useTheme } from '../theme';
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { TextInput, View } from 'react-native';
 import type { StyleProp, TextInputProps, ViewStyle } from 'react-native';
@@ -33,6 +33,8 @@ const AnimatedTextInput = Animated.createAnimatedComponent(TextInput);
 
 export interface AppInputProps {
     value?: string;
+    /** Initial text when `value` is uncontrolled. */
+    defaultValue?: string;
     onChangeText?: (text: string) => void;
     /** Floating label text. When set, drives the 4-state label animation. */
     label?: string;
@@ -53,7 +55,8 @@ export interface AppInputProps {
 }
 
 export const Input = React.memo(function Input({
-    value = '',
+    value: valueProp,
+    defaultValue = '',
     onChangeText,
     label,
     useLabelAsPlaceholder = false,
@@ -70,9 +73,19 @@ export const Input = React.memo(function Input({
 }: AppInputProps) {
     const theme = useTheme();
     const [focused, setFocused] = useState(false);
+    const controlled = valueProp !== undefined;
+    const [internalValue, setInternalValue] = useState(defaultValue);
+    const value = controlled ? valueProp : internalValue;
+    const handleChangeText = useCallback((text: string) => {
+        if (!controlled) setInternalValue(text);
+        onChangeText?.(text);
+    }, [controlled, onChangeText]);
     const {
         style: inputStyle,
         placeholder: inputPlaceholder,
+        onChangeText: inputOnChangeText,
+        onFocus: inputOnFocus,
+        onBlur: inputOnBlur,
         ...restInputProps
     } = inputProps ?? {};
 
@@ -122,6 +135,10 @@ export const Input = React.memo(function Input({
             style={[
                 {
                     width: '100%',
+                    // Android TextInput reports a zero intrinsic height when
+                    // readOnly is set. Keep the field geometry stable so a
+                    // read-only row does not collapse or clip its parent card.
+                    minHeight: 60,
                     borderRadius: theme.radius.component,
                     backgroundColor: theme.colors.secondaryContainer,
                     flexDirection: 'row',
@@ -154,17 +171,28 @@ export const Input = React.memo(function Input({
                     </Animated.Text>
                 )}
                 <AnimatedTextInput
+                    {...restInputProps}
+                    // Android TextInput adds a Material underline by default.
+                    // That line leaks past the rounded glass/input container;
+                    // callers can still opt into it explicitly through inputProps.
+                    underlineColorAndroid={restInputProps.underlineColorAndroid ?? 'transparent'}
                     value={value}
-                    onChangeText={onChangeText}
+                    onChangeText={(text) => {
+                        handleChangeText(text);
+                        if (inputOnChangeText !== onChangeText) inputOnChangeText?.(text);
+                    }}
                     onFocus={(e) => {
                         setFocused(true);
                         onFocus?.(e);
+                        if (inputOnFocus !== onFocus) inputOnFocus?.(e);
                     }}
                     onBlur={(e) => {
                         setFocused(false);
                         onBlur?.(e);
+                        if (inputOnBlur !== onBlur) inputOnBlur?.(e);
                     }}
                     editable={!disabled}
+                    readOnly={readonly}
                     // readonly ~ disabled editing but still focusable for copy
                     multiline={!singleLine}
                     placeholder={resolvedPlaceholder}
@@ -173,6 +201,9 @@ export const Input = React.memo(function Input({
                     style={[
                         {
                             width: '100%',
+                            // The field background belongs to the wrapper, so the
+                            // native EditText should not paint its own rectangle.
+                            backgroundColor: 'transparent',
                             paddingLeft: leading != null ? 0 : theme.spacing.lg,
                             paddingRight: trailing != null ? 0 : theme.spacing.lg,
                             color: theme.colors.onBackground,
@@ -182,7 +213,6 @@ export const Input = React.memo(function Input({
                         fieldStyle,
                         inputStyle,
                     ]}
-                    {...restInputProps}
                 />
             </View>
             {trailing != null && <View style={{ justifyContent: 'center', paddingRight: theme.spacing.lg }}>{trailing}</View>}

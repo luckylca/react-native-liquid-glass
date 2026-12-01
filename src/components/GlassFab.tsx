@@ -5,6 +5,7 @@ import { useGlassPressMotion } from '../useGlassPressMotion';
 import React, { type ReactNode } from 'react';
 import type { StyleProp, ViewStyle } from 'react-native';
 import { Pressable, View } from 'react-native';
+import { useSharedValue } from 'react-native-reanimated';
 
 export interface GlassFabProps {
     accessibilityLabel: string;
@@ -31,20 +32,27 @@ export const GlassFab = React.memo(function GlassFab({
     const foreground = typeof children === 'function' ? children(foregroundColor) : children;
     const radius = size / 2;
     const pressMotion = useGlassPressMotion(radius, radius);
+    const pressed = useSharedValue(0);
     const content = (
         <Pressable
             accessibilityRole="button"
             accessibilityLabel={accessibilityLabel}
             onPress={onPress}
-            onPressIn={pressMotion.onPressIn}
+            onPressIn={(event) => {
+                pressed.value = 1;
+                pressMotion.onPressIn(event);
+            }}
             onTouchMove={pressMotion.onTouchMove}
-            onPressOut={pressMotion.onPressOut}
+            onPressOut={(event) => {
+                pressed.value = 0;
+                pressMotion.onPressOut(event);
+            }}
             style={{ width: size, height: size, borderRadius: radius, alignItems: 'center', justifyContent: 'center', overflow: 'hidden', backgroundColor: usesGlassMaterial ? 'transparent' : theme.colors.primary }}
         >
             {usesGlassMaterial && primary ? (
                 <View pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, borderRadius: radius, backgroundColor: theme.colors.primary, opacity: 0.16 }} />
             ) : null}
-            <PressIndication pressed={pressMotion.progress} color={usesGlassMaterial ? theme.colors.onGlass : theme.colors.onBackground} radius={radius} />
+            <PressIndication pressed={pressed} color={usesGlassMaterial ? theme.colors.onGlass : theme.colors.onBackground} radius={radius} />
             {foreground}
         </Pressable>
     );
@@ -55,8 +63,12 @@ export const GlassFab = React.memo(function GlassFab({
                 variant="floating"
                 positioning="floating"
                 sampling="backdrop"
+                contentPlacement="aboveGlass"
                 interactive={false}
                 opticalProgress={pressMotion.progress}
+                pointerEvent={pressMotion.pointerEvent}
+                pointerEventValue={pressMotion.pointerEventValue}
+                pointerEventSink={pressMotion.pointerEventSink}
                 opticalPointX={pressMotion.pointX}
                 opticalPointY={pressMotion.pointY}
                 opticalVelocityX={pressMotion.velocityX}

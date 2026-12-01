@@ -6,8 +6,10 @@ import { bottomSheetEnter, bottomSheetSettle, linearEasing, sheetHandlePress, sh
 import { useReducedMotionPreference } from '../motion/MotionProvider';
 import { useTheme } from '../theme';
 import { GlassOverlayContentScope } from './SurfaceEnvironmentContext';
+import { getBottomSheetDismissThreshold } from './bottomSheetMotion';
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
+import type { LayoutChangeEvent } from 'react-native';
 import { BackHandler, Modal, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { Gesture, GestureDetector, GestureHandlerRootView } from 'react-native-gesture-handler';
 import Animated, { runOnJS, useAnimatedStyle, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
@@ -45,7 +47,6 @@ export interface AppBottomSheetProps {
     children?: ReactNode | ((close: () => void) => ReactNode);
 }
 
-const DISMISS_THRESHOLD = 150;
 const UPWARD_DAMPING = 0.1;
 const FROZEN_SHEET_MATERIAL_OVERRIDE = { blurRadius: 0 } as const;
 
@@ -73,6 +74,7 @@ export const BottomSheet = React.memo(function BottomSheet({
     const providerId = useGlassProviderId();
 
     const [rendered, setRendered] = useState(visible);
+    const [sheetHeight, setSheetHeight] = useState(0);
     const openAnimationStarted = useRef(false);
 
     const sheetY = useSharedValue(windowH);
@@ -126,6 +128,11 @@ export const BottomSheet = React.memo(function BottomSheet({
     const handleClose = useCallback(() => {
         onClose?.();
     }, [onClose]);
+    const handleSheetLayout = useCallback((event: LayoutChangeEvent) => {
+        const nextHeight = event.nativeEvent.layout.height;
+        setSheetHeight((current) => current === nextHeight ? current : nextHeight);
+    }, []);
+    const dismissThreshold = getBottomSheetDismissThreshold(sheetHeight);
 
     useEffect(() => {
         if (!usesGlassMaterial || !rendered) return;
@@ -147,13 +154,13 @@ export const BottomSheet = React.memo(function BottomSheet({
             const damped = dy < 0 ? dy * UPWARD_DAMPING : allowDismiss ? dy : dy * UPWARD_DAMPING;
             dragY.value = damped;
             // Dim fades as the sheet travels down.
-            const progress = Math.max(0, Math.min(1, dy / DISMISS_THRESHOLD));
+            const progress = Math.max(0, Math.min(1, dy / dismissThreshold));
             dimOpacity.value = 1 - progress * 0.6;
         })
         .onFinalize(() => {
             handlePressed.value = 0;
             const dy = dragY.value;
-            if (allowDismiss && dy > DISMISS_THRESHOLD) {
+            if (allowDismiss && dy > dismissThreshold) {
                 if (animationsEnabled) {
                     sheetY.value = withSpring(windowH, bottomSheetEnter, (finished) => {
                         if (finished) {
@@ -240,6 +247,7 @@ export const BottomSheet = React.memo(function BottomSheet({
                             materialOverrides={usesGlassMaterial ? FROZEN_SHEET_MATERIAL_OVERRIDE : undefined}
                             placement="bottom"
                             animatedStyle={sheetStyle}
+                            onLayout={handleSheetLayout}
                             zIndex={101}
                             style={{
                                 width: '100%',
@@ -266,7 +274,7 @@ export const BottomSheet = React.memo(function BottomSheet({
         </GestureHandlerRootView>
     );
 
-    if (usesGlassMaterial) return rendered ? <GlassOverlay>{content}</GlassOverlay> : null;
+    if (usesGlassMaterial) return rendered ? <GlassOverlay zIndex={200}>{content}</GlassOverlay> : null;
     return (
         <Modal transparent statusBarTranslucent animationType="none" visible={rendered} onRequestClose={handleClose}>
             {content}

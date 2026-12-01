@@ -2,10 +2,12 @@ import React, { memo, useCallback, useMemo, useRef } from 'react';
 import { View } from 'react-native';
 import type { LayoutChangeEvent, StyleProp, ViewStyle } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
-import { runOnJS } from 'react-native-reanimated';
+import { runOnJS, useAnimatedStyle, useSharedValue, withDelay, withSpring } from 'react-native-reanimated';
 import { GlassSurface } from '../GlassSurface';
 import { useGlassKnobMotion } from '../useGlassKnobMotion';
 import { useTheme } from '../theme';
+import { pointerXInView } from '../pointerGeometry';
+import { referenceSliderKnobOffset } from '../fallbackKnobGeometry';
 
 /**
  * Liquid Glass slider — pinned reference `LiquidSlider`.
@@ -60,6 +62,8 @@ const ACCENT_DARK = '#0091FF';
 /** Reference rail: 0xFF787878 at 20% light, 0xFF787880 at 36% dark. */
 const RAIL_OFF_LIGHT = 'rgba(120,120,120,0.20)';
 const RAIL_OFF_DARK = 'rgba(120,120,128,0.36)';
+const PRESS_SPRING = { damping: 2 * Math.sqrt(1000), stiffness: 1000, mass: 1 };
+const PRESS_RELEASE_DELAY_MS = 180;
 
 export const GlassSlider = memo(function GlassSlider({
     value,
@@ -91,8 +95,11 @@ export const GlassSlider = memo(function GlassSlider({
     const controlled = value !== undefined;
     const [internal, setInternal] = React.useState(() => clamp(defaultValue ?? min));
     const current = controlled ? clamp(value) : internal;
-    const currentRef = useRef(current);
-    currentRef.current = current;
+    const pendingGestureValue = useRef<number | null>(null);
+    const pressProgress = useSharedValue(0);
+    const gestureFinished = useSharedValue(false);
+    const didDrag = useSharedValue(false);
+    const lastAbsoluteX = useSharedValue(0);
 
     const [railWidth, setRailWidth] = React.useState(0);
     const railRef = useRef(railWidth);
@@ -102,8 +109,6 @@ export const GlassSlider = memo(function GlassSlider({
     // returns a new object every render, and the effect's deps include a value derived
     // from a ref that was still 0 when the gesture captured it. Sending it here makes
     // layout the trigger, which is the event that actually creates the track.
-    const readyRef = useRef(false);
-
     // The value's position is measured along the whole rail, not along rail-minus-knob.
     // The reference uses one fraction for both the fill width (`maxWidth * progress`)
     // and the knob's centre (`trackWidth * progress`), then clamps the knob's offset so
@@ -112,13 +117,24 @@ export const GlassSlider = memo(function GlassSlider({
     // poking out past the lens at 83%.
     const travel = railWidth;
     const knob = useGlassKnobMotion(
-        span > 0 ? ((current - min) / span) * travel : 0,
+        span > 0 ? (current - min) / span : 0,
         travel,
     );
+    const fallbackKnobStyle = useAnimatedStyle(() => {
+        return {
+            transform: [{ translateX: referenceSliderKnobOffset(knob.fallbackProgress.value, railWidth, KNOB_WIDTH) }],
+        };
+    }, [knob.fallbackProgress, railWidth]);
     const knobRef = useRef(knob);
     knobRef.current = knob;
 
-    const commit = useCallback((next: number) => {
+    const commit = useCallback((next: number, fromGesture = false) => {
+        if (fromGesture) {
+            pendingGestureValue.current = next;
+            requestAnimationFrame(() => {
+                if (pendingGestureValue.current === next) pendingGestureValue.current = null;
+            });
+        }
         if (!controlled) setInternal(next);
         onValueChange?.(next);
     }, [controlled, onValueChange]);
@@ -163,62 +179,99 @@ export const GlassSlider = memo(function GlassSlider({
     const localX = useCallback((absolute: number) => {
         const width = railRef.current;
         if (width <= 0) return 0;
-        return Math.min(width, Math.max(0, absolute - pageX.current));
+        return pointerXInView(absolute, pageX.current, width);
     }, []);
 
-    const emitRef = useRef<(px: number) => void>(() => {});
-    emitRef.current = (raw: number) => {
-        knob.begin(localX(raw), Date.now());
-    };
-    const dragRef = useRef<(raw: number) => void>(() => {});
-    dragRef.current = (raw: number) => {
+    const valueForPxRef = useRef(valueForPx);
+    valueForPxRef.current = valueForPx;
+    const commitRef = useRef(commit);
+    commitRef.current = commit;
+    const onSlidingCompleteRef = useRef(onSlidingComplete);
+    onSlidingCompleteRef.current = onSlidingComplete;
+    const emitPointer = useCallback((raw: number) => {
+        knobRef.current.begin(localX(raw), Date.now());
+    }, [localX]);
+    const dragPointer = useCallback((raw: number) => {
         const px = localX(raw);
-        const next = valueForPx(px);
-        knob.drag(px, Date.now());
-        commit(next);
-    };
-    const releaseRef = useRef<(raw: number) => void>(() => {});
-    releaseRef.current = (raw: number) => {
+        const next = valueForPxRef.current(px);
+        knobRef.current.drag(px, Date.now());
+        commitRef.current(next, true);
+    }, [localX]);
+    const releasePointer = useCallback((raw: number) => {
         const px = localX(raw);
-        const next = valueForPx(px);
-        knob.release(px, travel);
+        const next = valueForPxRef.current(px);
+        knobRef.current.release(px, railRef.current);
         // Released position is authoritative. A tap on the rail never produces an
         // onUpdate, so committing only from the drag callback left a tap with the old
         // value and a knob the spring had moved — the label and the lens disagreed.
-        commit(next);
-        onSlidingComplete?.(next);
-    };
+        commitRef.current(next, true);
+        onSlidingCompleteRef.current?.(next);
+    }, [localX]);
+
+    const cancelPointer = useCallback((raw: number, dragged: boolean) => {
+        if (dragged) {
+            const px = localX(raw);
+            const next = valueForPxRef.current(px);
+            knobRef.current.release(px, railRef.current);
+            commitRef.current(next, true);
+            return;
+        }
+        const progress = span > 0 ? (current - min) / span : 0;
+        knobRef.current.release(progress * railRef.current, railRef.current);
+    }, [current, localX, min, span]);
 
     const gesture = useMemo(() => {
         const pan = Gesture.Pan()
             .enabled(!disabled)
-            .minDistance(0)
+            // Claim only clear horizontal movement. This keeps a slider inside a
+            // vertical PageScrollView draggable without stealing page scrolling.
+            .activeOffsetX([-4, 4])
+            .failOffsetY([-12, 12])
+            .shouldCancelWhenOutside(false)
             .onBegin((event) => {
-                runOnJS(emitRef.current)(event.absoluteX);
+                gestureFinished.value = false;
+                didDrag.value = false;
+                lastAbsoluteX.value = event.absoluteX;
+                pressProgress.value = withSpring(1, PRESS_SPRING);
+                runOnJS(emitPointer)(event.absoluteX);
             })
             .onUpdate((event) => {
+                didDrag.value = true;
+                lastAbsoluteX.value = event.absoluteX;
                 // Absolute position, not an accumulated delta: an accumulated sum
                 // drifts away from the finger after a direction change, and the
                 // reference tracks the pointer position directly.
-                runOnJS(dragRef.current)(event.absoluteX);
+                runOnJS(dragPointer)(event.absoluteX);
             })
             .onEnd((event) => {
-                runOnJS(releaseRef.current)(event.absoluteX);
+                gestureFinished.value = true;
+                runOnJS(releasePointer)(event.absoluteX);
+            })
+            .onFinalize(() => {
+                if (!gestureFinished.value) {
+                    gestureFinished.value = true;
+                    runOnJS(cancelPointer)(lastAbsoluteX.value, didDrag.value);
+                }
+                pressProgress.value = withDelay(PRESS_RELEASE_DELAY_MS, withSpring(0, PRESS_SPRING));
             });
 
         const tap = Gesture.Tap()
             .enabled(!disabled)
             .maxDistance(10)
-            .onBegin((event) => {
-                runOnJS(emitRef.current)(event.absoluteX);
-            })
+            // Match pointer-up semantics from the reference for long stationary
+            // holds; the slider tap still commits only after the finger lifts.
+            .maxDuration(60_000)
             .onEnd((event) => {
-                runOnJS(dragRef.current)(event.absoluteX);
-                runOnJS(releaseRef.current)(event.absoluteX);
+                gestureFinished.value = true;
+                runOnJS(dragPointer)(event.absoluteX);
+                runOnJS(releasePointer)(event.absoluteX);
+            })
+            .onFinalize(() => {
+                pressProgress.value = withDelay(PRESS_RELEASE_DELAY_MS, withSpring(0, PRESS_SPRING));
             });
 
-        return Gesture.Exclusive(pan, tap);
-    }, [disabled]);
+        return Gesture.Race(pan, tap);
+    }, [cancelPointer, disabled, didDrag, dragPointer, emitPointer, gestureFinished, lastAbsoluteX, pressProgress, releasePointer]);
 
     // A controlled change (or a step change from the parent) re-aims the spring. The
     // knob is the only trigger so a parent re-render mid-drag cannot restart it.
@@ -228,16 +281,27 @@ export const GlassSlider = memo(function GlassSlider({
     // while the fill and the label both read 35%.
     const setKnobValue = knob.setValue;
     React.useEffect(() => {
-        if (travel <= 0) {
-            readyRef.current = false;
+        if (travel <= 0) return;
+        if (pendingGestureValue.current != null && Math.abs(pendingGestureValue.current - current) < 1e-6) {
+            pendingGestureValue.current = null;
             return;
         }
+        pendingGestureValue.current = null;
         const progressValue = span > 0 ? (current - min) / span : 0;
         // The first emission after layout must not animate from nowhere: the knob is
         // already at its value and should appear there, not slide in from the start.
         setKnobValue(progressValue, travel);
-        readyRef.current = true;
     }, [current, min, span, travel, setKnobValue]);
+
+    const adjustByAccessibility = useCallback((direction: -1 | 1) => {
+        const increment = step > 0 ? step : Math.max(span / 100, 0.01);
+        const next = clamp(current + increment * direction);
+        if (Math.abs(next - current) < 1e-6) return;
+        const progressValue = span > 0 ? (next - min) / span : 0;
+        setKnobValue(progressValue, travel);
+        commit(next, true);
+        onSlidingComplete?.(next);
+    }, [clamp, commit, current, min, onSlidingComplete, setKnobValue, span, step, travel]);
 
     const fillWidth = span > 0 ? ((current - min) / span) * railWidth : 0;
 
@@ -250,6 +314,14 @@ export const GlassSlider = memo(function GlassSlider({
                 accessibilityRole="adjustable"
                 accessibilityValue={{ min, max, now: current }}
                 accessibilityLabel={accessibilityLabel}
+                accessibilityState={{ disabled }}
+                accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
+                hitSlop={{ top: 12, bottom: 12 }}
+                onAccessibilityAction={(event) => {
+                    if (disabled) return;
+                    if (event.nativeEvent.actionName === 'increment') adjustByAccessibility(1);
+                    if (event.nativeEvent.actionName === 'decrement') adjustByAccessibility(-1);
+                }}
                 style={[{ height: KNOB_HEIGHT, alignSelf: 'stretch', justifyContent: 'center' }, style]}
             >
                 <View
@@ -281,6 +353,8 @@ export const GlassSlider = memo(function GlassSlider({
                     sampling="backdrop"
                     interactive={false}
                     pointerEvents="none"
+                    opticalProgress={pressProgress}
+                    fallbackAnimatedStyle={fallbackKnobStyle}
                     style={{
                         position: 'absolute',
                         left: 0,
@@ -305,13 +379,16 @@ export const GlassSlider = memo(function GlassSlider({
                         chromaticAberration: 1,
                         highlightAlpha: 1,
                         highlightWidth: 0.5 / 1.5,
-                        innerShadowStrength: 0.15,
+                        // Pinned build-slider.ts settles at 0.3; 0.15 was too
+                        // faint against the frosted rest-state pebble.
+                        innerShadowStrength: 0.3,
                         shadowOpacity: 0.05,
                         shadowRadius: 4,
                         shadowOffsetY: 4 / 6,
                         surfaceColor: { light: '#FFFFFF', dark: '#FFFFFF' },
                     }}
                     valueEvent={knob.valueEvent}
+                    valueEventSink={knob.valueEventSink}
                 />
             </View>
         </GestureDetector>

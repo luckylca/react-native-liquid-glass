@@ -5,7 +5,9 @@ import android.graphics.RectF
 import android.graphics.RenderEffect
 import android.graphics.RenderNode
 import android.graphics.RuntimeShader
+import com.newhu.liquidglass.core.geometry.ReferenceG2MaskTexture
 import com.newhu.liquidglass.core.shader.ReferenceGlassUniforms
+import com.newhu.liquidglass.core.shader.ReferenceParityGlassShader
 import com.newhu.liquidglass.core.shader.ReferenceParityMultiShapeShader
 
 /** One surface for the shared pass: where it is, and how it refracts. */
@@ -138,6 +140,7 @@ object SharedGlassPass {
     private val rect = FloatArray(4)
     private val BLUR_SLOT = ReferenceGlassUniforms.ORDER.indexOfFirst { it.second == "toggleBlurRadius" }
     private val SATURATION_SLOT = ReferenceGlassUniforms.ORDER.indexOfFirst { it.second == "saturation" }
+    private val RADIUS_SLOT = ReferenceGlassUniforms.ORDER.indexOfFirst { it.second == "glassRadius" }
     private var validated = false
     private val paint = android.graphics.Paint()
 
@@ -300,8 +303,30 @@ object SharedGlassPass {
         val runtime = shader ?: RuntimeShader(ReferenceParityMultiShapeShader.SOURCE).also { shader = it }
         runtime.setFloatUniform(ReferenceParityMultiShapeShader.PASS_ORIGIN, left, top)
         runtime.setIntUniform(ReferenceParityMultiShapeShader.COUNT, use)
+        val first = group.entries.first()
+        val firstRadius = first.values.getOrElse(RADIUS_SLOT * 4) { 0f }
+        val fallbackMask = ReferenceG2MaskTexture.obtain(
+            first.bounds.width(),
+            first.bounds.height(),
+            firstRadius,
+        )
+        // Every unrolled branch is compiled into the runtime shader, including
+        // inactive slots. Bind each child shader up front, then replace the active
+        // slots with the mask generated for that surface's own geometry.
+        for (slot in 0 until MAX_SHAPES) {
+            runtime.setInputBuffer(
+                ReferenceParityMultiShapeShader.slotName(ReferenceParityGlassShader.G2_MASK, slot),
+                fallbackMask.shader,
+            )
+        }
         for (slot in 0 until use) {
             val entry = group.entries[slot]
+            val radius = entry.values.getOrElse(RADIUS_SLOT * 4) { 0f }
+            val mask = ReferenceG2MaskTexture.obtain(entry.bounds.width(), entry.bounds.height(), radius)
+            runtime.setInputBuffer(
+                ReferenceParityMultiShapeShader.slotName(ReferenceParityGlassShader.G2_MASK, slot),
+                mask.shader,
+            )
             rect[0] = entry.bounds.left
             rect[1] = entry.bounds.top
             rect[2] = entry.bounds.right
@@ -319,6 +344,21 @@ object SharedGlassPass {
                         entry.bounds.left - left,
                         entry.bounds.top - top,
                     )
+                    offset += 4
+                    continue
+                }
+                if (name == ReferenceParityGlassShader.G2_MASK_TEXTURE_SIZE) {
+                    runtime.setFloatUniform(uniform, mask.textureSize.toFloat(), mask.textureSize.toFloat())
+                    offset += 4
+                    continue
+                }
+                if (name == ReferenceParityGlassShader.G2_MASK_ELEMENT_SIZE) {
+                    runtime.setFloatUniform(uniform, entry.bounds.width(), entry.bounds.height())
+                    offset += 4
+                    continue
+                }
+                if (name == ReferenceParityGlassShader.G2_MASK_ENABLED) {
+                    runtime.setFloatUniform(uniform, if (radius > 0.001f) 1f else 0f)
                     offset += 4
                     continue
                 }

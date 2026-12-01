@@ -7,7 +7,7 @@ import { memo } from 'react';
 import type { ReactNode } from 'react';
 import { Pressable, View } from 'react-native';
 import type { StyleProp, ViewStyle } from 'react-native';
-import Animated, { useAnimatedStyle } from 'react-native-reanimated';
+import Animated, { useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
 
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
@@ -46,11 +46,14 @@ export const Button = memo(function Button({ type = 'default', onPress, disabled
     // button never stacks a second lens inside the sheet or dialog surface.
     const useGlassMaterial = !embeddedInGlassOverlay;
     const pressMotion = useGlassPressMotion();
+    // The native optical driver owns the lens spring. This separate value only
+    // feeds the React Native press veil and overlay fallback scale.
+    const pressed = useSharedValue(0);
     // Glass buttons keep the native optical press; inside an overlay they have
     // no optics of their own, so the press shows as a small scale plus the veil.
     const pressScaleStyle = useAnimatedStyle(() => ({
-        transform: [{ scale: useGlassMaterial ? 1 : 1 - pressMotion.progress.value * 0.035 }],
-    }), [useGlassMaterial, pressMotion.progress]);
+        transform: [{ scale: useGlassMaterial ? 1 : 1 - pressed.value * 0.035 }],
+    }), [useGlassMaterial, pressed]);
 
     const backgroundColor = disabled
         ? type === 'primary'
@@ -91,9 +94,15 @@ export const Button = memo(function Button({ type = 'default', onPress, disabled
             accessibilityState={{ disabled: !!disabled }}
             disabled={disabled}
             onPress={onPress}
-            onPressIn={pressMotion.onPressIn}
+            onPressIn={(event) => {
+                pressed.value = 1;
+                pressMotion.onPressIn(event);
+            }}
             onTouchMove={pressMotion.onTouchMove}
-            onPressOut={pressMotion.onPressOut}
+            onPressOut={(event) => {
+                pressed.value = 0;
+                pressMotion.onPressOut(event);
+            }}
             style={[
                 {
                     minWidth: c.minWidth,
@@ -117,7 +126,7 @@ export const Button = memo(function Button({ type = 'default', onPress, disabled
                 />
             ) : null}
             <PressIndication
-                pressed={pressMotion.progress}
+                pressed={pressed}
                 color={theme.colors.onBackground}
                 radius={c.radius}
                 // Non-glass buttons have no native optics, so the veil carries
@@ -150,6 +159,9 @@ export const Button = memo(function Button({ type = 'default', onPress, disabled
                 contentPlacement="aboveGlass"
                 interactive={false}
                 opticalProgress={pressMotion.progress}
+                pointerEvent={pressMotion.pointerEvent}
+                pointerEventValue={pressMotion.pointerEventValue}
+                pointerEventSink={pressMotion.pointerEventSink}
                 opticalPointX={pressMotion.pointX}
                 opticalPointY={pressMotion.pointY}
                 opticalVelocityX={pressMotion.velocityX}

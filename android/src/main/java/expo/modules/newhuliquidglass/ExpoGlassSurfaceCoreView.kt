@@ -75,6 +75,19 @@ internal class ExpoGlassSurfaceCoreView(
      */
     fun sharedPassEntry(): com.newhu.liquidglass.core.SharedGlassEntry? {
         if (!com.newhu.liquidglass.core.SharedGlassPass.ENABLED) return null
+        // The multi-shape shader currently composites only each lens body. It does
+        // not draw the reference highlight, inner/outer shadows, or interaction
+        // overlays. Keep any surface that needs those layers on its own renderer;
+        // otherwise a page with several glasses silently loses the very effects
+        // that define the component (especially the travelling tab/switch/slider
+        // lenses).
+        if (glass.referenceInteractionProfile != 0 ||
+            glass.highlightAlpha > 0.001f ||
+            glass.innerShadowStrength > 0.001f ||
+            glass.referenceOuterShadowAlpha > 0.001f ||
+            glass.shapeMaskText != null ||
+            glass.progressiveBlurIntensity > 0.001f
+        ) return null
         if (width <= 0 || height <= 0) return null
         glass.refreshSharedPassSnapshot()
         if (!glass.sharedPassValues(sharedPassValuesBuffer)) return null
@@ -161,6 +174,10 @@ internal class ExpoGlassSurfaceCoreView(
     }
 
     fun setCornerRadius(radius: Float?) { glass.cornerRadiusDp = radius ?: CORNER_RADIUS_CAPSULE }
+    fun setShapeMaskText(value: String?) { glass.shapeMaskText = value?.take(64) }
+    fun setShapeMaskFontSize(value: Float?) { glass.shapeMaskFontSizeDp = value ?: 0f }
+    fun setShapeMaskFontWeight(value: Int?) { glass.shapeMaskFontWeight = value ?: 700 }
+    fun setProgressiveBlurIntensity(value: Float?) { glass.progressiveBlurIntensity = value ?: 0f }
     fun setBlurRadius(radius: Float?) { glass.blurRadiusDp = radius ?: 20f }
     fun setRefractionHeight(value: Float?) { glass.refractionHeightDp = value ?: 10f }
     fun setRefractionAmount(value: Float?) { glass.refractionAmountDp = value ?: 12f }
@@ -194,8 +211,9 @@ internal class ExpoGlassSurfaceCoreView(
         val travel = (parts[0].toFloatOrNull() ?: return) * density
         val trackLength = (parts[1].toFloatOrNull() ?: return) * density
         val animate = parts[2].toIntOrNull() == 1
-        val velocity = (parts[3].toFloatOrNull() ?: 0f) * density
-        android.util.Log.i("GlassValue", "tabbar travel=$travel len=$trackLength anim=$animate")
+        // Velocity is already normalized to track fractions per second in JS;
+        // unlike travel and track length (dp), it is not a screen-space distance.
+        val velocity = parts[3].toFloatOrNull() ?: 0f
         glass.forwardValue(travel, trackLength, animate, velocity)
     }
 
@@ -207,7 +225,10 @@ internal class ExpoGlassSurfaceCoreView(
         val x = parts[1].toFloatOrNull() ?: return
         val y = parts[2].toFloatOrNull() ?: return
         val time = parts[3].toLongOrNull() ?: return
-        glass.forwardPointer(phase, x, y, time)
+        // React Native's locationX/locationY are in dp, while the native motion
+        // driver and the surface geometry are both in physical pixels.
+        val density = resources.displayMetrics.density
+        glass.forwardPointer(phase, x * density, y * density, time)
     }
     fun setToggleFraction(value: Float?) { glass.referenceToggleFraction = value ?: 0f }
     fun setToggleTrackColorOff(value: Int?) { glass.referenceToggleTrackColorOff = value }
@@ -256,6 +277,7 @@ internal class ExpoGlassSurfaceCoreView(
     }
     fun setInteractionProfile(value: String?) {
         glass.referenceInteractionProfile = when (value?.lowercase()) {
+            "button" -> 4
             "toggle" -> 1
             "slider" -> 2
             "tab" -> 3

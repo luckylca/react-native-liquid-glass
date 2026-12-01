@@ -24,8 +24,11 @@ import { GlassSurface } from '../GlassSurface';
 
 export interface AppSwitchProps {
     value?: boolean;
+    /** Initial state when `value` is uncontrolled. */
+    defaultValue?: boolean;
     onValueChange?: (value: boolean) => void;
     disabled?: boolean;
+    accessibilityLabel?: string;
     /** 在整行可点击时关闭开关自身手势，避免一次点击触发两次切换。 */
     interactive?: boolean;
     /** Solid outer backdrop for the reference CombinedBackdrop path inside a card. */
@@ -37,10 +40,13 @@ export interface AppSwitchProps {
 // finger.
 const SCALE_PRESS = 1.5;
 
-export const Switch = React.memo(function Switch({ value = false, onValueChange, disabled = false, interactive = true, referenceBackdropColor }: AppSwitchProps) {
+export const Switch = React.memo(function Switch({ value: valueProp, defaultValue = false, onValueChange, disabled = false, accessibilityLabel, interactive = true, referenceBackdropColor }: AppSwitchProps) {
     const theme = useTheme();
     const reducedMotion = useReducedMotionPreference();
     const c = theme.components.switch;
+    const controlled = valueProp !== undefined;
+    const [internalValue, setInternalValue] = React.useState(defaultValue);
+    const checked = valueProp ?? internalValue;
     // Liquid Glass track: 64x28 with a 40x24 knob, 24dp of travel.
     const trackWidth = 64;
     const thumbWidth = 40;
@@ -58,13 +64,14 @@ export const Switch = React.memo(function Switch({ value = false, onValueChange,
     // delta (RNGH's TS payload doesn't expose changeX on Pan).
     const lastTranslationX = useSharedValue(0);
 
-    const checked = value;
     const baseX = checked ? thumbTravel : 0;
 
     const toggle = useCallback(() => {
         if (disabled) return;
-        onValueChange?.(!checked);
-    }, [disabled, onValueChange, checked]);
+        const next = !checked;
+        if (!controlled) setInternalValue(next);
+        onValueChange?.(next);
+    }, [checked, controlled, disabled, onValueChange]);
 
     // ---- track color (spring-driven) ----
     const referenceTrackOff = theme.dark ? 'rgba(120,120,128,0.36)' : 'rgba(120,120,128,0.2)';
@@ -122,6 +129,7 @@ export const Switch = React.memo(function Switch({ value = false, onValueChange,
     const pan = Gesture.Pan()
         .enabled(!disabled)
         .activeOffsetX([-3, 3])
+        .failOffsetY([-12, 12])
         .onBegin(() => {
             pressed.value = 1;
             lastTranslationX.value = 0;
@@ -130,7 +138,10 @@ export const Switch = React.memo(function Switch({ value = false, onValueChange,
             dragging.value = 1;
             const change = e.translationX - lastTranslationX.value;
             lastTranslationX.value = e.translationX;
-            if (Math.abs(change) > 3) didDrag.value = 1;
+            // Gesture translation is the total distance from pointer-down. Testing
+            // the per-frame delta made slow drags look like taps because each MOVE
+            // was smaller than 3dp even after the thumb had crossed the snap point.
+            if (Math.abs(e.translationX) > 3) didDrag.value = 1;
             rawDrag.value += change / 2;
             dragOffset.value = checked
                 ? Math.max(-thumbTravel, Math.min(0, rawDrag.value))
@@ -166,6 +177,7 @@ export const Switch = React.memo(function Switch({ value = false, onValueChange,
         <Animated.View
             accessibilityRole="switch"
             accessibilityState={{ checked, disabled }}
+            accessibilityLabel={accessibilityLabel}
             pointerEvents={interactive ? 'auto' : 'none'}
             style={[
                 {

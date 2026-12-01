@@ -1,9 +1,11 @@
 import { Icon, PressIndication, Text } from '../primitives';
 import { GlassOverlay, GlassSurface } from '../GlassSurface';
 import { menuAlphaIn, menuAlphaOut, menuDimIn, menuDimOut, menuFraction } from '../motion';
+import { computeMenuPosition, menuAnchorWithTopInset } from './menuPosition';
 import { useTheme } from '../theme';
 import React, { useCallback, useEffect, useState } from 'react';
-import { BackHandler, Modal, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { BackHandler, Modal, Platform, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 import type { LayoutChangeEvent } from 'react-native';
 import Animated, { runOnJS, useAnimatedStyle, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
 
@@ -34,7 +36,6 @@ export interface AppMenuItem {
     disabled?: boolean;
     onPress?: () => void;
 }
-
 export interface AppMenuProps {
     visible?: boolean;
     onClose?: () => void;
@@ -57,6 +58,7 @@ export const Menu = React.memo(function Menu({ visible = false, onClose, anchor,
     const theme = useTheme();
     const usesGlassMaterial = theme.glass.enabled;
     const { width: windowW, height: windowH } = useWindowDimensions();
+    const insets = useSafeAreaInsets();
 
     const [rendered, setRendered] = useState(visible);
     const [popupHeight, setPopupHeight] = useState(0);
@@ -73,8 +75,12 @@ export const Menu = React.memo(function Menu({ visible = false, onClose, anchor,
 
     // Positioning (miuix dropdownPositionProvider): End-aligned → popup right
     // edge = anchor right edge, coerced on-screen.
-    const pos =
-        anchor != null ? computePosition({ anchor, placement, popupHeight, popupWidth, windowW, windowH }) : { top: 0, left: 0, maxHeight: 0 };
+    const positionAnchor = anchor != null && usesGlassMaterial && Platform.OS === 'android'
+        ? menuAnchorWithTopInset(anchor, insets.top)
+        : anchor;
+    const pos = positionAnchor != null
+        ? computeMenuPosition({ anchor: positionAnchor, placement, popupHeight, popupWidth, windowW, windowH })
+        : { top: 0, left: 0, maxHeight: 0 };
 
     useEffect(() => {
         if (visible) {
@@ -175,10 +181,18 @@ export const Menu = React.memo(function Menu({ visible = false, onClose, anchor,
                             variant="menu"
                             positioning="floating"
                             sampling="backdrop"
+                            inlineBackdrop
+                            intrinsicInlineBackdrop
                             animatedStyle={popupStyle}
                             zIndex={101}
                             style={{ width: '100%', maxHeight: pos.maxHeight, borderRadius: theme.glass.materials.menu.radius, overflow: 'hidden' }}
-                            placeholderChildren={<MenuMeasureAnchor items={items} />}
+                            // The popup is content-sized. GlassSurface's default
+                            // backdrop measurement wrapper uses flex: 1, which has
+                            // no height to fill here and collapses the menu rows
+                            // to zero on Android. Restore intrinsic row sizing;
+                            // the parent maxHeight still limits the popup to the
+                            // available window space.
+                            contentStyle={{ flex: 0, flexShrink: 1 }}
                         >
                             {popupItems}
                         </GlassSurface>
@@ -188,7 +202,11 @@ export const Menu = React.memo(function Menu({ visible = false, onClose, anchor,
         </Animated.View>
     );
 
-    if (usesGlassMaterial) return rendered ? <GlassOverlay zIndex={100}>{menuLayer}</GlassOverlay> : null;
+    // Menus are transient overlays and must sit above page chrome (back/theme
+    // buttons) as well as the page body. The surface itself is registered at
+    // zIndex 101, but GlassOverlay controls the React content layer that owns
+    // the scrim and item hit targets.
+    if (usesGlassMaterial) return rendered ? <GlassOverlay zIndex={200}>{menuLayer}</GlassOverlay> : null;
     return (
         <Modal transparent statusBarTranslucent animationType="none" visible={rendered} onRequestClose={handleClose}>
             {menuLayer}
@@ -196,35 +214,6 @@ export const Menu = React.memo(function Menu({ visible = false, onClose, anchor,
     );
 });
 Menu.displayName = 'HyperMenu';
-
-/** Mirrors row dimensions without mounting menu actions, press state or icons twice. */
-function MenuMeasureAnchor({ items }: { items: (AppMenuItem | string)[] }) {
-    return (
-        <View style={{ width: '100%' }}>
-            {items.map((item, index) => {
-                const row: AppMenuItem = typeof item === 'string' ? { label: item } : item;
-                return (
-                    <View
-                        key={index}
-                        style={{
-                            flexDirection: 'row',
-                            alignItems: 'center',
-                            paddingHorizontal: ITEM_PADDING_HORIZONTAL,
-                            paddingTop: index === 0 ? ITEM_PADDING_VERTICAL_EDGE : ITEM_PADDING_VERTICAL_MIDDLE,
-                            paddingBottom: index === items.length - 1 ? ITEM_PADDING_VERTICAL_EDGE : ITEM_PADDING_VERTICAL_MIDDLE,
-                        }}
-                    >
-                        <View style={{ flex: 1, minWidth: 0, maxWidth: 216 }}>
-                            <Text type="body1" weight="medium" color="transparent" numberOfLines={1}>{row.label}</Text>
-                            {row.summary != null ? <Text type="body2" color="transparent" numberOfLines={1}>{row.summary}</Text> : null}
-                        </View>
-                        <View style={{ width: 20, height: 20, marginLeft: 12 }} />
-                    </View>
-                );
-            })}
-        </View>
-    );
-}
 
 function MenuItemRow({
     item,
@@ -286,39 +275,4 @@ function MenuItemRow({
             </View>
         </Pressable>
     );
-}
-
-function computePosition({
-    anchor,
-    placement,
-    popupHeight,
-    popupWidth,
-    windowW,
-    windowH,
-}: {
-    anchor: { x: number; y: number; width: number; height: number };
-    placement: Placement;
-    popupHeight: number;
-    popupWidth: number;
-    windowW: number;
-    windowH: number;
-}) {
-    const anchorRight = anchor.x + anchor.width;
-    const left = Math.min(
-        Math.max(anchorRight - popupWidth, MARGIN),
-        Math.max(windowW - popupWidth - MARGIN, MARGIN),
-    );
-    let top = 0;
-    let maxHeight = 0;
-    if (placement === 'below') {
-        top = anchor.y + anchor.height + MARGIN;
-        maxHeight = Math.max(windowH - anchor.y - anchor.height - MARGIN * 2, 0);
-    } else if (placement === 'above') {
-        top = anchor.y - popupHeight - MARGIN;
-        maxHeight = Math.max(anchor.y - MARGIN * 2, 0);
-    } else {
-        top = Math.min(Math.max(anchor.y + anchor.height / 2 - popupHeight / 2, MARGIN), Math.max(windowH - popupHeight - MARGIN, MARGIN));
-        maxHeight = Math.max(windowH - MARGIN * 2, 0);
-    }
-    return { top, left, maxHeight };
 }

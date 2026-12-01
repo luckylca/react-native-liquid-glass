@@ -7,6 +7,8 @@ type CaptureMode = 'oneShot' | 'frozen' | 'live';
 interface LiquidGlassControllerNativeModule {
     setCaptureMode(providerId: string, mode: CaptureMode): void;
     prepareFrozenBackdrop(providerId: string, blurRadiusDp: number): void;
+    forwardPointerToSurface?(viewTag: number, payload: string): boolean;
+    forwardValueToSurface?(viewTag: number, payload: string): boolean;
     setSharedPassEnabled?(enabled: boolean): void;
     setSharedPassProbe?(enabled: boolean): void;
 }
@@ -33,6 +35,16 @@ function setCaptureMode(providerId: string | null, mode: CaptureMode) {
  */
 export function setSharedPassEnabled(enabled: boolean) {
     coreNativeModule?.setSharedPassEnabled?.(enabled);
+}
+
+/** Send one pointer sample to an Android Core surface without updating React props. */
+export function forwardPointerToSurface(viewTag: number, payload: string) {
+    return coreNativeModule?.forwardPointerToSurface?.(viewTag, payload) ?? false;
+}
+
+/** Send one knob value to an Android Core surface without updating React props. */
+export function forwardValueToSurface(viewTag: number, payload: string) {
+    return coreNativeModule?.forwardValueToSurface?.(viewTag, payload) ?? false;
 }
 
 /** Paints the shared pass node a flat colour so a screenshot can prove it is drawing. */

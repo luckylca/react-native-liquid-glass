@@ -82,14 +82,15 @@ class GlassButtonInteractionTest {
     }
 
     @Test
-    fun the_press_spring_does_not_overshoot() {
-        // The reference uses a critically damped press spring (ratio 1.0), so the
-        // body grows and stops. An under-damped spring here would read as a bounce.
+    fun the_reference_press_spring_has_a_small_overshoot() {
+        // The WebGL reference uses InteractiveHighlight's spring(0.5f, 300f).
+        // Its first peak is deliberately above the 4dp target before settling.
         val rig = Rig()
         rig.driver.onPointerDown(WIDTH / 2f, HEIGHT / 2f, 1_000L)
         val peak = rig.frames(120).maxOf { it.scaleX }
         val target = 1f + 4f / HEIGHT
-        assertTrue("press must not exceed its target: peak=$peak target=$target", peak <= target + 1e-3f)
+        assertTrue("the reference press should overshoot: peak=$peak target=$target", peak > target + 0.005f)
+        assertTrue("the reference overshoot should stay small: peak=$peak target=$target", peak < target + 0.02f)
     }
 
     @Test
@@ -262,22 +263,16 @@ class GlassButtonInteractionTest {
     }
 
     @Test
-    fun the_optical_progress_follows_the_press_without_a_second_spring() {
-        // Optical progress and press progress are the same physical quantity. If
-        // they were advanced by separate springs they could disagree mid-press,
-        // which is exactly the desync this engine removes.
+    fun optical_progress_clamps_the_press_overshoot_without_a_second_spring() {
+        // Both channels use the reference press spring. The body keeps its small
+        // underdamped overshoot while optical intensity clamps at full strength.
         val rig = Rig()
         rig.driver.onPointerDown(150f, 24f, 1_000L)
         repeat(30) {
             rig.clock += FRAME_NANOS
             rig.driver.advance(rig.clock)
             val state = rig.driver.state
-            assertEquals(
-                "press and optical progress must be the same value every frame",
-                state.pressProgress,
-                state.opticalProgress,
-                1e-6f,
-            )
+            assertEquals("optical progress is the bounded press progress", state.pressProgress.coerceIn(0f, 1f), state.opticalProgress, 1e-6f)
         }
     }
 

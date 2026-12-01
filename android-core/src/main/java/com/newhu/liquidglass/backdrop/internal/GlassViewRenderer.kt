@@ -22,8 +22,9 @@ import com.newhu.liquidglass.core.SdfScaleLensConfig
 import com.newhu.liquidglass.core.shader.HeightFieldGlassShader
 import com.newhu.liquidglass.core.shader.SdfScaleLensShader
 import com.newhu.liquidglass.core.geometry.G2RoundedRectangle
+import com.newhu.liquidglass.core.geometry.ReferenceG2MaskTexture
 import com.newhu.liquidglass.core.shader.ReferenceParityGlassShader
-import com.newhu.liquidglass.core.shader.ReferenceBackdropBlurShader
+import com.newhu.liquidglass.core.shader.ReferenceGaussianDiscBackdropBlur
 import com.newhu.liquidglass.telemetry.LiquidGlassPerfTelemetry
 import kotlin.math.abs
 import kotlin.math.cos
@@ -39,6 +40,10 @@ internal class GlassFrame(
     var widthPx: Float = 0f,
     var heightPx: Float = 0f,
     var cornerRadiusPx: Float = 0f,
+    var shapeMaskText: String? = null,
+    var shapeMaskFontSizePx: Float = 0f,
+    var shapeMaskFontWeight: Int = 700,
+    var progressiveBlurIntensity: Float = 0f,
     var opticsModel: GlassOpticsModel = GlassOpticsModel.HEIGHT_FIELD,
     var sdfScaleLens: SdfScaleLensConfig = SdfScaleLensConfig(),
     var dispersion: Float = 0f,
@@ -114,8 +119,10 @@ internal class GlassViewRenderer {
     private var runtimeShader: RuntimeShader? = null
     private var sdfScaleLensShader: RuntimeShader? = null
     private var referenceParityShader: RuntimeShader? = null
-    private var referenceBackdropBlurShader: RuntimeShader? = null
-    private var referenceBackdropBlurEffect: RenderEffect? = null
+    private var referenceBackdropBlur: ReferenceGaussianDiscBackdropBlur? = null
+    private var referenceBackdropBlurRadius = Float.NaN
+    private var referenceBackdropBlurWidth = Float.NaN
+    private var referenceBackdropBlurHeight = Float.NaN
     private var referenceHighlightShader: RuntimeShader? = null
     private var referencePressGlowShader: RuntimeShader? = null
     private var referenceInteractiveOverlayShader: RuntimeShader? = null
@@ -168,6 +175,7 @@ internal class GlassViewRenderer {
     private var cachedG2Height = Float.NaN
     private var cachedG2Radius = Float.NaN
     private var cachedG2Points = FloatArray(20)
+    private var referenceG2MaskTexture: ReferenceG2MaskTexture? = null
     private var cachedShapeWidth = Float.NaN
     private var cachedShapeHeight = Float.NaN
     private var cachedShapeRadius = Float.NaN
@@ -191,8 +199,10 @@ internal class GlassViewRenderer {
         runtimeShader = null
         sdfScaleLensShader = null
         referenceParityShader = null
-        referenceBackdropBlurShader = null
-        referenceBackdropBlurEffect = null
+        referenceBackdropBlur = null
+        referenceBackdropBlurRadius = Float.NaN
+        referenceBackdropBlurWidth = Float.NaN
+        referenceBackdropBlurHeight = Float.NaN
         referenceHighlightShader = null
         referencePressGlowShader = null
         referenceInteractiveOverlayShader = null
@@ -224,6 +234,7 @@ internal class GlassViewRenderer {
         cachedG2Width = Float.NaN
         cachedG2Height = Float.NaN
         cachedG2Radius = Float.NaN
+        referenceG2MaskTexture = null
         cachedShapeWidth = Float.NaN
         cachedShapeHeight = Float.NaN
         cachedShapeRadius = Float.NaN
@@ -302,6 +313,9 @@ internal class GlassViewRenderer {
                 drawReferenceInnerShadow(canvas, frame, insets, layerWidth, layerHeight)
             }
             if (frame.referenceInteractionProfile == 0 && frame.pressAmount > 0.001f) {
+                drawReferencePressGlow(canvas, frame, insets, layerWidth, layerHeight)
+            }
+            if (frame.referenceInteractionProfile == 4 && frame.pressAmount > 0.001f) {
                 drawReferencePressGlow(canvas, frame, insets, layerWidth, layerHeight)
             }
             if (frame.referenceOverlayAlpha > 0.001f || frame.referenceOverlayBlackAlpha > 0.001f) {
@@ -434,6 +448,7 @@ internal class GlassViewRenderer {
                 LiquidGlassPerfTelemetry.effectBuild()
             }
         updateG2Points(frame)
+        setReferenceGeometry(shader, frame, insets)
         with(shader) {
             setFloatUniform(ReferenceParityGlassShader.ORIGIN, insets.left, insets.top)
             setFloatUniform(ReferenceParityGlassShader.SIZE, frame.widthPx, frame.heightPx)
@@ -470,6 +485,7 @@ internal class GlassViewRenderer {
             // optics declared it but nobody set it, so it read 0 forever and a press
             // changed nothing until the toggle branch kicked in.
             setFloatUniform(ReferenceParityGlassShader.INTERACTION_PROGRESS, frame.interactionProgress)
+            setFloatUniform(ReferenceParityGlassShader.INTERACTION_PROFILE, frame.referenceInteractionProfile.toFloat())
             setFloatUniform(ReferenceParityGlassShader.TOGGLE_USE_SOLID, if (frame.referenceToggleUseSolidBackdropColor) 1f else 0f)
             setFloatUniform(
                 ReferenceParityGlassShader.TOGGLE_SOLID_COLOR,
@@ -483,6 +499,15 @@ internal class GlassViewRenderer {
             setFloatUniform(ReferenceParityGlassShader.BRIGHTNESS, frame.brightness)
             setFloatUniform(ReferenceParityGlassShader.CONTRAST, frame.contrast)
             setFloatUniform(ReferenceParityGlassShader.DISPLACEMENT_ONLY, if (frame.displacementOnlyDebug) 1f else 0f)
+            val textLightAngle = Math.toRadians(frame.lightAngleDegrees.toDouble())
+            setFloatUniform(
+                ReferenceParityGlassShader.TEXT_LIGHT,
+                frame.highlightAlpha,
+                frame.highlightWidthPx,
+                cos(textLightAngle).toFloat(),
+                sin(textLightAngle).toFloat(),
+            )
+            setFloatUniform(ReferenceParityGlassShader.PROGRESSIVE_BLUR_INTENSITY, frame.progressiveBlurIntensity)
             setFloatUniform(
                 ReferenceParityGlassShader.TINT,
                 Color.red(frame.tintColor) / 255f,
@@ -511,13 +536,9 @@ internal class GlassViewRenderer {
                 referenceParityEffect = it
                 LiquidGlassPerfTelemetry.effectBuild()
             }
-        // The pinned reference applies color controls before its separable blur.
-        // Saturation is applied in the optical pass after all seven samples; it
-        // commutes with the linear blur and avoids filtering the already tinted result.
-        // The pinned WebGL path uses convertRadiusToSigma only to choose its
-        // tap count. Its separable shader still places taps at ±3 * radius,
-        // so the effective Gaussian sigma is the supplied blur radius. Android
-        // RenderEffect accepts sigma directly; keep the physical-pixel value.
+        // Saturation stays in the optical pass after the seven reference samples.
+        // The backdrop pre-pass uses the pinned WebGL shader's 16-point Vogel disc,
+        // including its 3-sigma support and normalized Gaussian weights.
         val prep = if (frame.backdropAlreadyBlurred) null else buildReferenceBackdropBlurEffect(frame, insets)
         if (prep == null) return runtimeEffect
         if (cachedChainEffect == null || cachedChainRuntimeEffect !== runtimeEffect || cachedChainPrep !== prep) {
@@ -532,22 +553,28 @@ internal class GlassViewRenderer {
 
     @RequiresApi(33)
     private fun buildReferenceBackdropBlurEffect(frame: GlassFrame, insets: GlassOpticalInsets): RenderEffect? {
-        // The pinned WebGL sampler bypasses its Gaussian-disc taps below 0.5px.
+        // The pinned WebGL sampler bypasses blur below 0.5px. Above that it uses
+        // a 16-point Gaussian disc in a single backdrop pass.
         if (frame.blurRadiusPx < 0.5f) return null
-        val shader = referenceBackdropBlurShader
-            ?: RuntimeShader(ReferenceBackdropBlurShader.SOURCE).also {
-                referenceBackdropBlurShader = it
-                LiquidGlassPerfTelemetry.effectBuild()
-            }
         val width = kotlin.math.ceil(frame.widthPx + insets.left + insets.right).toFloat()
         val height = kotlin.math.ceil(frame.heightPx + insets.top + insets.bottom).toFloat()
-        shader.setFloatUniform(ReferenceBackdropBlurShader.RADIUS, frame.blurRadiusPx)
-        shader.setFloatUniform(ReferenceBackdropBlurShader.SIZE, width, height)
-        return referenceBackdropBlurEffect
-            ?: RenderEffect.createRuntimeShaderEffect(shader, ReferenceBackdropBlurShader.CONTENT).also {
-                referenceBackdropBlurEffect = it
+        val blur = referenceBackdropBlur
+        if (blur == null || referenceBackdropBlurRadius != frame.blurRadiusPx) {
+            referenceBackdropBlurRadius = frame.blurRadiusPx
+            referenceBackdropBlurWidth = width
+            referenceBackdropBlurHeight = height
+            val fresh = ReferenceGaussianDiscBackdropBlur.create(frame.blurRadiusPx, width, height).also {
+                referenceBackdropBlur = it
                 LiquidGlassPerfTelemetry.effectBuild()
             }
+            return fresh.effect
+        }
+        if (referenceBackdropBlurWidth != width || referenceBackdropBlurHeight != height) {
+            referenceBackdropBlurWidth = width
+            referenceBackdropBlurHeight = height
+            blur.updateSize(width, height)
+        }
+        return blur.effect
     }
 
     @RequiresApi(33)
@@ -610,11 +637,11 @@ internal class GlassViewRenderer {
             }
         setReferenceGeometry(shader, frame, insets)
         val angle = Math.toRadians(frame.lightAngleDegrees.toDouble())
-        shader.setFloatUniform(ReferenceParityGlassShader.HIGHLIGHT, frame.highlightAlpha, frame.highlightWidthPx, cos(angle).toFloat(), sin(angle).toFloat())
-        shader.setFloatUniform(ReferenceParityGlassShader.HIGHLIGHT_STYLE, frame.referenceHighlightStyle.toFloat())
-        shader.setFloatUniform(ReferenceParityGlassShader.HIGHLIGHT_FALLOFF, frame.referenceHighlightFalloff)
+        shader.setFloatUniform(ReferenceParityGlassShader.HIGHLIGHT_PASS_PARAMS, frame.highlightAlpha, frame.highlightWidthPx, cos(angle).toFloat(), sin(angle).toFloat())
+        shader.setFloatUniform(ReferenceParityGlassShader.HIGHLIGHT_PASS_STYLE, frame.referenceHighlightStyle.toFloat())
+        shader.setFloatUniform(ReferenceParityGlassShader.HIGHLIGHT_PASS_FALLOFF, frame.referenceHighlightFalloff)
         shader.setFloatUniform(
-            ReferenceParityGlassShader.HIGHLIGHT_COLOR,
+            ReferenceParityGlassShader.HIGHLIGHT_PASS_COLOR,
             Color.red(frame.referenceHighlightColor) / 255f,
             Color.green(frame.referenceHighlightColor) / 255f,
             Color.blue(frame.referenceHighlightColor) / 255f,
@@ -721,6 +748,49 @@ internal class GlassViewRenderer {
 
     @RequiresApi(33)
     private fun setReferenceGeometry(shader: RuntimeShader, frame: GlassFrame, insets: GlassOpticalInsets) {
+        val text = frame.shapeMaskText?.takeIf { it.isNotBlank() }
+        val textSdfSpreadPx = 8f * frame.densityScale
+        val mask = if (text != null) {
+            referenceG2MaskTexture?.takeIf {
+                it.matchesText(frame.widthPx, frame.heightPx, text, frame.shapeMaskFontSizePx, frame.shapeMaskFontWeight, textSdfSpreadPx)
+            } ?: ReferenceG2MaskTexture.obtainText(
+                frame.widthPx,
+                frame.heightPx,
+                text,
+                frame.shapeMaskFontSizePx,
+                frame.shapeMaskFontWeight,
+                textSdfSpreadPx,
+            ).also { referenceG2MaskTexture = it }
+        } else {
+            referenceG2MaskTexture?.takeIf {
+                it.matches(frame.widthPx, frame.heightPx, frame.cornerRadiusPx)
+            } ?: ReferenceG2MaskTexture.obtain(frame.widthPx, frame.heightPx, frame.cornerRadiusPx).also {
+                referenceG2MaskTexture = it
+            }
+        }
+        shader.setInputBuffer(ReferenceParityGlassShader.G2_MASK, mask.shader)
+        shader.setFloatUniform(
+            ReferenceParityGlassShader.G2_MASK_TEXTURE_SIZE,
+            mask.textureSize.toFloat(),
+            mask.textureSize.toFloat(),
+        )
+        shader.setFloatUniform(
+            ReferenceParityGlassShader.G2_MASK_ELEMENT_SIZE,
+            frame.widthPx,
+            frame.heightPx,
+        )
+        shader.setFloatUniform(
+            ReferenceParityGlassShader.G2_MASK_ENABLED,
+            if (text != null || frame.cornerRadiusPx > 0.001f) 1f else 0f,
+        )
+        shader.setFloatUniform(
+            ReferenceParityGlassShader.G2_MASK_SDF_SCALE,
+            if (text != null) mask.sdfScale else frame.cornerRadiusPx,
+        )
+        shader.setFloatUniform(
+            ReferenceParityGlassShader.G2_MASK_TEXT_NORMALS,
+            if (text != null) 1f else 0f,
+        )
         val key = cachedLightGeometry[shader]
         if (key != null &&
             key[0] == insets.left && key[1] == insets.top &&

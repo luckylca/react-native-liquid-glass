@@ -18,6 +18,15 @@ internal object ReferenceParityMultiShapeShader {
 
     private val DECLARATION = Regex("""uniform\s+(shader|float2|float|float4)\s+(\w+);""")
 
+    /** Child shaders are specific to each shape (the scene shader is shared). */
+    private val childShaders: List<String> by lazy {
+        DECLARATION.findAll(ReferenceParityGlassShader.SOURCE)
+            .map { it.groupValues[1] to it.groupValues[2] }
+            .filter { (type, name) -> type == "shader" && name != ReferenceParityGlassShader.CONTENT }
+            .map { it.second }
+            .toList()
+    }
+
     /** Per-surface parameters in declaration order, as (type, name). */
     val uniforms: List<Pair<String, String>> by lazy {
         DECLARATION.findAll(ReferenceParityGlassShader.SOURCE)
@@ -65,6 +74,9 @@ internal object ReferenceParityMultiShapeShader {
             for ((_, name) in uniforms) {
                 out = out.replace(Regex("""\b$name\b"""), slotName(name, slot))
             }
+            for (name in childShaders) {
+                out = out.replace(Regex("""\b$name\b"""), slotName(name, slot))
+            }
             for (name in helpers) {
                 out = out.replace(Regex("""\b$name\b"""), slotName(name, slot))
             }
@@ -77,6 +89,9 @@ internal object ReferenceParityMultiShapeShader {
             append("uniform int ").append(COUNT).append(";\n")
             for (slot in 0 until MAX_SHAPES) {
                 append("uniform float4 ").append(rectName(slot)).append(";\n")
+                for (name in childShaders) {
+                    append("uniform shader ").append(slotName(name, slot)).append(";\n")
+                }
                 for ((type, name) in uniforms) {
                     append("uniform ").append(type).append(' ').append(slotName(name, slot)).append(";\n")
                 }

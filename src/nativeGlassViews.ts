@@ -100,6 +100,12 @@ export interface NativeGlassSurfaceProps extends ViewProps {
     displacementOnlyDebug?: boolean;
     sdfDisplacementMapDebug?: boolean;
     continuous?: boolean;
+    /** Rasterize the supplied native text into the reference-parity optical mask. Android core only. */
+    shapeMaskText?: string;
+    shapeMaskFontSize?: number;
+    shapeMaskFontWeight?: number;
+    /** Fade the reference backdrop vertically like an alpha-masked blur band. */
+    progressiveBlurIntensity?: number;
 }
 
 type NativeGlassManagerProps = Omit<NativeGlassSurfaceProps, 'tint' | 'surfaceColor' | 'highlightColor' | 'toggleTrackColorOff' | 'toggleTrackColorOn' | 'toggleSolidBackdropColor'> & {

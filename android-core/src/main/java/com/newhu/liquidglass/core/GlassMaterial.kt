@@ -45,6 +45,7 @@ public enum class GlassInteractionProfile(internal val shaderValue: Int) {
     TOGGLE(1),
     SLIDER(2),
     TAB(3),
+    BUTTON(4),
 }
 
 public data class GlassMaterial(

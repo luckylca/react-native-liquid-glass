@@ -1,8 +1,23 @@
-# Liquid Glass demo
+# Liquid Glass Expo catalog
 
 A standalone Expo app that consumes `@newhu/react-native-liquid-glass` from an
 npm tarball. Android native module sources arrive through the package archive,
-as they do for an outside project.
+as they do for an outside project. The app follows the reference project's
+catalog navigation and demonstrates the library through its public package API.
+
+## Pages
+
+- **Liquid Glass components:** Buttons, Toggle, Slider, Bottom Tabs, Dialog,
+  Glass Playground, Adaptive Luminance, Progressive Blur, Magnifier and More
+  Controls (Input, Menu, NumberWheel and PreferenceGroup).
+- **System UI:** Lock Screen, Control Center, Notifications, Scroll Container
+  and Lazy Scroll Container.
+- **Other:** Settings, About and a fixed-scene reference-lens page.
+
+`GlassMagnifier` and `AdaptiveLuminance` are reusable library components.
+Adaptive luminance accepts a normalized sample from the host; it does not add a
+second scene-sampling engine. Progressive Blur compares separate material
+regions with increasing blur values.
 
 ## Run
 

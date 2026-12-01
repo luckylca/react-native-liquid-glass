@@ -2,13 +2,11 @@ package com.newhu.liquidglass.backdrop
 
 import android.graphics.Canvas
 import android.graphics.Rect
-import android.graphics.RuntimeShader
-import android.graphics.RenderEffect
 import android.graphics.RenderNode
 import android.os.Build
 import android.view.View
 import androidx.annotation.RequiresApi
-import com.newhu.liquidglass.core.shader.ReferenceBackdropBlurShader
+import com.newhu.liquidglass.core.shader.ReferenceGaussianDiscBackdropBlur
 import com.newhu.liquidglass.telemetry.LiquidGlassPerfTelemetry
 import com.newhu.liquidglass.telemetry.LiquidGlassTrace
 import java.util.IdentityHashMap
@@ -267,10 +265,14 @@ public class BackdropRecorder {
                 if (tracing) LiquidGlassTrace.counter("referenceBlurCacheBypassBytes", byteCount)
                 return null
             }
-            val shader = RuntimeShader(ReferenceBackdropBlurShader.SOURCE)
-            shader.setFloatUniform(ReferenceBackdropBlurShader.RADIUS, radiusPx)
-            shader.setFloatUniform(ReferenceBackdropBlurShader.SIZE, width.toFloat(), height.toFloat())
-            val effect = RenderEffect.createRuntimeShaderEffect(shader, ReferenceBackdropBlurShader.CONTENT)
+            // Route-scene consumers use this provider-shared cache instead of
+            // GlassViewRenderer's per-surface blur. Keep both on the pinned WebGL
+            // 16-tap Gaussian-disc sampling pattern.
+            val blur = ReferenceGaussianDiscBackdropBlur.create(
+                radiusPx,
+                width.toFloat(),
+                height.toFloat(),
+            )
             val node = RenderNode("LiquidGlassReferenceBackdropBlur-${key.toUInt()}")
             node.setPosition(0, 0, width, height)
             val recording = node.beginRecording(width, height)
@@ -279,7 +281,7 @@ public class BackdropRecorder {
             } finally {
                 node.endRecording()
             }
-            node.setRenderEffect(effect)
+            node.setRenderEffect(blur.effect)
             referenceBlurEntries[key] = ReferenceBlurEntry(source, node, width, height, byteCount)
             referenceBlurCacheBytes += byteCount
             LiquidGlassPerfTelemetry.referenceBlurCacheRecord(width, height)

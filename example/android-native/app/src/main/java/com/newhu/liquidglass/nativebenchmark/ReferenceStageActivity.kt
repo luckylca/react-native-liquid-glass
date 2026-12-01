@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Rect
 import android.graphics.RenderNode
 import android.os.Build
 import android.os.Bundle
@@ -13,6 +14,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.ViewGroup.LayoutParams
 import android.widget.Button
+import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -23,6 +25,8 @@ import com.newhu.liquidglass.rendering.GlassEngineSelection
 import com.newhu.liquidglass.rendering.GlassSurfaceHost
 import java.io.File
 import java.io.FileOutputStream
+import kotlin.math.abs
+import kotlin.math.ceil
 
 /**
  * The reference stage: one glass surface over the pinned reference's own
@@ -58,9 +62,13 @@ class ReferenceStageActivity : android.app.Activity() {
     private val cardWidthDp = 300f
     private val cardHeightDp = 200f
 
-    /** The reference capsule below the card. */
-    private val capsuleWidthDp = 200f
-    private val capsuleHeightDp = 56f
+    /** The pinned parity fixture's standard capsule. */
+    private val capsuleWidthDp = 252f
+    private val capsuleHeightDp = 88f
+    private val fixtureHeightDp = 240f
+    private val fixtureBackground = Color.rgb(21, 32, 51)
+    private val fixtureOnly by lazy { intent.getBooleanExtra("fixtureOnly", false) }
+    private val requestedDebugStage by lazy { intent.getIntExtra("debugStage", 0).toFloat() }
 
     public override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -83,39 +91,43 @@ class ReferenceStageActivity : android.app.Activity() {
             typeface = android.graphics.Typeface.MONOSPACE
             setPadding(20, 20, 20, 20)
         }
-        root.addView(status)
+        if (!fixtureOnly) root.addView(status)
 
         // Created before the buttons so their listeners can address it.
         wallpaper = ImageView(this).apply {
-            scaleType = ImageView.ScaleType.CENTER_CROP
+            scaleType = ImageView.ScaleType.FIT_XY
             setImageBitmap(loadWallpaper())
         }
         overlay = StageOverlay(this)
+        overlay.debugStage = requestedDebugStage
+        overlay.showCard = intent.getBooleanExtra("showCard", false)
 
-        root.addView(Button(this).apply {
-            text = "Capture stage"
-            setOnClickListener { captureStage() }
-        })
-        root.addView(Button(this).apply {
-            text = "Debug SDF"
-            setOnClickListener { captureDebugStages() }
-        })
-        root.addView(Button(this).apply {
-            text = "Term removal"
-            setOnClickListener { captureTerms() }
-        })
-        root.addView(Button(this).apply {
-            text = "Cycle variant"
-            setOnClickListener {
-                val stage = this@ReferenceStageActivity
-                stage.variantIndex = (stage.variantIndex + 1) % stage.variantNames.size
-                val name = stage.variantNames[stage.variantIndex]
-                stage.overlay.materialOverride = stage.variantMaterial(name)
-                stage.overlay.invalidate()
-                stage.status.text = "variant: $name"
-                Log.i("ReferenceStage", "variant=$name")
-            }
-        })
+        if (!fixtureOnly) {
+            root.addView(Button(this).apply {
+                text = "Capture stage"
+                setOnClickListener { captureStage() }
+            })
+            root.addView(Button(this).apply {
+                text = "Debug SDF"
+                setOnClickListener { captureDebugStages() }
+            })
+            root.addView(Button(this).apply {
+                text = "Term removal"
+                setOnClickListener { captureTerms() }
+            })
+            root.addView(Button(this).apply {
+                text = "Cycle variant"
+                setOnClickListener {
+                    val stage = this@ReferenceStageActivity
+                    stage.variantIndex = (stage.variantIndex + 1) % stage.variantNames.size
+                    val name = stage.variantNames[stage.variantIndex]
+                    stage.overlay.materialOverride = stage.variantMaterial(name)
+                    stage.overlay.invalidate()
+                    stage.status.text = "variant: $name"
+                    Log.i("ReferenceStage", "variant=$name")
+                }
+            })
+        }
 
         // The provider records the wallpaper so the surfaces have a real scene to
         // refract. Without it the glass samples nothing and renders as a flat tint —
@@ -125,7 +137,15 @@ class ReferenceStageActivity : android.app.Activity() {
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.MATCH_PARENT,
         )
-        provider.addView(wallpaper, fill)
+        provider.addView(View(this).apply { setBackgroundColor(fixtureBackground) }, fill)
+        provider.addView(
+            wallpaper,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                (fixtureHeightDp * resources.displayMetrics.density).toInt(),
+                Gravity.CENTER,
+            ),
+        )
         provider.addView(overlay, ViewGroup.LayoutParams(fill.width, fill.height))
         root.addView(provider, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
 
@@ -136,11 +156,13 @@ class ReferenceStageActivity : android.app.Activity() {
     private fun loadWallpaper(): Bitmap {
         val options = BitmapFactory.Options().apply { inScaled = false }
         return try {
-            BitmapFactory.decodeResource(resources, R.drawable.ref_wallpaper, options)
+            assets.open("liquid-glass-reference-fixture.png").use {
+                BitmapFactory.decodeStream(it, null, options) ?: error("fixture decode returned null")
+            }
         } catch (error: Throwable) {
-            Log.e("ReferenceStage", "wallpaper decode failed", error)
-            Bitmap.createBitmap(1080, 2400, Bitmap.Config.ARGB_8888).apply {
-                eraseColor(Color.rgb(52, 120, 190))
+            Log.e("ReferenceStage", "reference fixture decode failed", error)
+            Bitmap.createBitmap(1440, 840, Bitmap.Config.ARGB_8888).apply {
+                eraseColor(fixtureBackground)
             }
         }
     }
@@ -156,12 +178,11 @@ class ReferenceStageActivity : android.app.Activity() {
 
         private val hosts = ArrayList<GlassSurfaceHost>()
 
-        private val cardHost = GlassSurfaceHost(resources.displayMetrics.density).apply {
-            setMaterial(GlassMaterial.card(resources.displayMetrics.density))
-        }
-        private val capsuleHost = GlassSurfaceHost(resources.displayMetrics.density).apply {
-            setMaterial(GlassMaterial.button(resources.displayMetrics.density))
-        }
+        private val density = resources.displayMetrics.density
+        private val cardMaterial = GlassMaterial.card(density)
+        private val capsuleMaterial = GlassMaterial.button(density)
+        private val cardHost = GlassSurfaceHost(density).apply { setMaterial(cardMaterial) }
+        private val capsuleHost = GlassSurfaceHost(density).apply { setMaterial(capsuleMaterial) }
 
         init {
             hosts.add(cardHost)
@@ -184,12 +205,22 @@ class ReferenceStageActivity : android.app.Activity() {
         private var cardY = 0f
         private var capsuleX = 0f
         private var capsuleY = 0f
+        private var cardSceneOriginX = 0f
+        private var cardSceneOriginY = 0f
+        private var capsuleSceneOriginX = 0f
+        private var capsuleSceneOriginY = 0f
+        private var sourceBitmap: Bitmap? = null
         var debugStages: FloatArray? = null
+        var debugStage: Float = requestedDebugStage
+        var showCard: Boolean = false
 
         var materialOverride: GlassMaterial? = null
             set(value) {
                 field = value
-                if (value != null) cardHost.setMaterial(value)
+                if (value != null) {
+                    cardHost.setMaterial(value)
+                    capsuleHost.setMaterial(value)
+                }
             }
 
         var lastCardDrew = false
@@ -205,13 +236,15 @@ class ReferenceStageActivity : android.app.Activity() {
             cardH = cardHeightDp * density
             capW = capsuleWidthDp * density
             capH = capsuleHeightDp * density
-            // Reference composition: card centred, capsule below it with a 40dp gap.
+            // The parity scene is the single pinned 252x88dp capsule centered in
+            // the same 240dp fixture image as the React Native consumer.
             cardHost.setSize(cardW, cardH)
             cardX = (w - cardW) / 2f
             cardY = h * 0.30f
             capsuleHost.setSize(capW, capH)
             capsuleX = (w - capW) / 2f
-            capsuleY = cardY + cardH + 48f * density
+            val fixtureHeight = fixtureHeightDp * density
+            capsuleY = (h - fixtureHeight) * 0.5f + (fixtureHeight - capH) * 0.5f
             sceneCaptured = false
         }
 
@@ -240,15 +273,18 @@ class ReferenceStageActivity : android.app.Activity() {
         }
 
         fun drawEnginesTo(canvas: Canvas) {
-            cardScene?.let { cardHost.setScene(it, 0f, 0f) }
-            capsuleScene?.let { capsuleHost.setScene(it, 0f, 0f) }
+            cardScene?.let { cardHost.setScene(it, cardSceneOriginX, cardSceneOriginY) }
+            capsuleScene?.let { capsuleHost.setScene(it, capsuleSceneOriginX, capsuleSceneOriginY) }
 
-            canvas.save()
-            canvas.translate(cardX, cardY)
-            cardHost.drawShadow(canvas)
-            lastCardDrew = cardHost.draw(canvas)
-            canvas.restore()
+            if (showCard) {
+                canvas.save()
+                canvas.translate(cardX, cardY)
+                cardHost.drawShadow(canvas)
+                lastCardDrew = cardHost.draw(canvas)
+                canvas.restore()
+            } else lastCardDrew = false
 
+            capsuleHost.setDebugStage(debugStage)
             canvas.save()
             canvas.translate(capsuleX, capsuleY)
             capsuleHost.drawShadow(canvas)
@@ -269,18 +305,18 @@ class ReferenceStageActivity : android.app.Activity() {
             // the error grew toward the bottom-right corner, which is why both
             // surfaces showed a displaced dark band on their right side.
             val stages = debugStages
-            if (stages != null) {
-                cardHost.setDebugStage(stages[0])
-            } else {
-                cardHost.setDebugStage(0f)
-            }
-            cardScene?.let { cardHost.setScene(it, 0f, 0f) }
-            capsuleScene?.let { capsuleHost.setScene(it, 0f, 0f) }
-            canvas.save()
-            canvas.translate(cardX, cardY)
-            cardHost.drawShadow(canvas)
-            val cardOk = cardHost.draw(canvas)
-            canvas.restore()
+            if (stages != null) cardHost.setDebugStage(stages[0])
+            capsuleHost.setDebugStage(debugStage)
+            cardScene?.let { cardHost.setScene(it, cardSceneOriginX, cardSceneOriginY) }
+            capsuleScene?.let { capsuleHost.setScene(it, capsuleSceneOriginX, capsuleSceneOriginY) }
+            val cardOk = if (showCard) {
+                canvas.save()
+                canvas.translate(cardX, cardY)
+                cardHost.drawShadow(canvas)
+                val drew = cardHost.draw(canvas)
+                canvas.restore()
+                drew
+            } else false
 
             canvas.save()
             canvas.translate(capsuleX, capsuleY)
@@ -317,11 +353,47 @@ class ReferenceStageActivity : android.app.Activity() {
          * documents.
          */
         private fun captureScene() {
-            val bmp = loadWallpaper()
-            val scaled = Bitmap.createScaledBitmap(bmp, width, height, true)
-            cardScene = recordSurfaceScene(scaled, "card", cardX, cardY, cardW, cardH)
-            capsuleScene = recordSurfaceScene(scaled, "capsule", capsuleX, capsuleY, capW, capH)
+            sourceBitmap?.recycle()
+            sourceBitmap = fixtureScene(width, height)
+            cardSceneOriginX = captureMargin(cardMaterial)
+            cardSceneOriginY = cardSceneOriginX
+            capsuleSceneOriginX = captureMargin(capsuleMaterial)
+            capsuleSceneOriginY = capsuleSceneOriginX
+            cardScene = recordSurfaceScene(
+                sourceBitmap!!, "card", cardX, cardY, cardW, cardH,
+                cardSceneOriginX, cardSceneOriginY,
+            )
+            capsuleScene = recordSurfaceScene(
+                sourceBitmap!!, "capsule", capsuleX, capsuleY, capW, capH,
+                capsuleSceneOriginX, capsuleSceneOriginY,
+            )
             Log.i("ReferenceStage", "scenes recorded ${width}x${height}")
+        }
+
+        /** Match the renderer's optical crop so blur/refraction sample real scene pixels. */
+        private fun captureMargin(material: com.newhu.liquidglass.optics.GlassMaterial): Float =
+            ceil(
+                material.blurRadiusPx * 3f +
+                    abs(material.refractionAmountPx) +
+                    material.highlightWidthPx + 2f,
+            )
+
+        fun fixtureScene(width: Int, height: Int): Bitmap {
+            val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+            val sceneCanvas = Canvas(bitmap)
+            sceneCanvas.drawColor(fixtureBackground)
+            val density = resources.displayMetrics.density
+            val bannerHeight = (fixtureHeightDp * density).toInt().coerceAtLeast(1)
+            val fixture = loadWallpaper()
+            val destination = Rect(0, (height - bannerHeight) / 2, width, (height + bannerHeight) / 2)
+            sceneCanvas.drawBitmap(
+                fixture,
+                null,
+                destination,
+                android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG),
+            )
+            fixture.recycle()
+            return bitmap
         }
 
         private fun recordSurfaceScene(
@@ -331,11 +403,15 @@ class ReferenceStageActivity : android.app.Activity() {
             y: Float,
             w: Float,
             h: Float,
+            originX: Float,
+            originY: Float,
         ): RenderNode {
             val node = RenderNode("ref-stage-$name")
-            node.setPosition(0, 0, w.toInt(), h.toInt())
-            val canvas = node.beginRecording(w.toInt(), h.toInt())
-            canvas.translate(-x, -y)
+            val nodeWidth = (w + originX * 2f).toInt()
+            val nodeHeight = (h + originY * 2f).toInt()
+            node.setPosition(0, 0, nodeWidth, nodeHeight)
+            val canvas = node.beginRecording(nodeWidth, nodeHeight)
+            canvas.translate(originX - x, originY - y)
             canvas.drawBitmap(wallpaper, 0f, 0f, null)
             node.endRecording()
             return node
@@ -365,7 +441,7 @@ class ReferenceStageActivity : android.app.Activity() {
     private fun captureFrame(): com.newhu.liquidglass.optics.GlassParityProbe.Result? {
         val width = provider.width.takeIf { it > 0 } ?: 1080
         val height = provider.height.takeIf { it > 0 } ?: 2000
-        val wallpaperBitmap = overlay.wallpaperCenterCrop(width, height)
+        val wallpaperBitmap = overlay.fixtureScene(width, height)
         return com.newhu.liquidglass.optics.GlassParityProbe.renderHardware(width, height) { canvas ->
             canvas.drawBitmap(wallpaperBitmap, 0f, 0f, null)
             overlay.drawEnginesTo(canvas)

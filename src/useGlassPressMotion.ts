@@ -4,6 +4,7 @@ import { useSharedValue } from 'react-native-reanimated';
 import type { SharedValue } from 'react-native-reanimated';
 import { estimateGlassPointerVelocity } from './pressVelocity';
 import type { GlassPointerSample } from './pressVelocity';
+import type { GlassPointerEventSink } from './pointerEventBridge';
 
 export interface GlassPressMotion {
     /**
@@ -17,6 +18,8 @@ export interface GlassPressMotion {
     pointerEvent: SharedValue<string>;
     /** The same stream as plain state, for the native prop that must receive it. */
     pointerEventValue: string;
+    /** Direct native-prop sink for pointer moves; avoids a React render per sample. */
+    pointerEventSink: GlassPointerEventSink;
     /**
      * Press progress, kept for the surfaces that still read it.
      *
@@ -40,7 +43,7 @@ export interface GlassPressMotion {
  * Pointer velocity follows the pinned reference's least-squares slope over
  * at most 20 samples and 100ms.
  */
-export function useGlassPressMotion(initialX = 0, initialY = 0): GlassPressMotion {
+export function useGlassPressMotion(initialX = 0, initialY = 0, minimumMoveDistance = 0): GlassPressMotion {
     const pointerEvent = useSharedValue('');
     // A plain React state alongside the shared value.
     //
@@ -49,6 +52,7 @@ export function useGlassPressMotion(initialX = 0, initialY = 0): GlassPressMotio
     // The state copy is what the prop actually reads; the shared value stays for
     // the paths that do go through Reanimated.
     const [pointerEventValue, setPointerEventValue] = useState('');
+    const pointerEventSink = useRef<GlassPointerEventSink['current']>(null);
     const progress = useSharedValue(0);
     const pointX = useSharedValue(initialX);
     const pointY = useSharedValue(initialY);
@@ -82,8 +86,12 @@ export function useGlassPressMotion(initialX = 0, initialY = 0): GlassPressMotio
         const { locationX, locationY, timestamp } = event.nativeEvent;
         const payload = `${phase},${locationX},${locationY},${Math.round(timestamp)}`;
         pointerEvent.value = payload;
-        setPointerEventValue(payload);
-    }, [pointerEvent]);
+        // MOVE can arrive every frame. Send it straight to the native Expo view
+        // so the React portal tree and all sibling glass surfaces stay mounted.
+        // Down/up still use state as a reliable fallback before the native ref is
+        // attached and for non-core renderers.
+        if (!pointerEventSink.current?.(payload)) setPointerEventValue(payload);
+    }, [pointerEvent, pointerEventSink]);
 
     const onPressIn = useCallback((event: GestureResponderEvent) => {
         samples.current = [];
@@ -97,14 +105,21 @@ export function useGlassPressMotion(initialX = 0, initialY = 0): GlassPressMotio
     // press rather than a stepped one.
 
     const onTouchMove = useCallback((event: GestureResponderEvent) => {
+        const { locationX, locationY } = event.nativeEvent;
+        const previous = samples.current[samples.current.length - 1];
+        if (previous && minimumMoveDistance > 0) {
+            const dx = locationX - previous.x;
+            const dy = locationY - previous.y;
+            if (dx * dx + dy * dy < minimumMoveDistance * minimumMoveDistance) return;
+        }
         recordPointer(event);
         emit(1, event);
-    }, [emit, recordPointer]);
+    }, [emit, minimumMoveDistance, recordPointer]);
 
     const onPressOut = useCallback((event: GestureResponderEvent) => {
         recordPointer(event);
         emit(2, event);
     }, [emit, recordPointer]);
 
-    return { pointerEvent, pointerEventValue, progress, pointX, pointY, velocityX, velocityY, onPressIn, onTouchMove, onPressOut };
+    return { pointerEvent, pointerEventValue, pointerEventSink, progress, pointX, pointY, velocityX, velocityY, onPressIn, onTouchMove, onPressOut };
 }

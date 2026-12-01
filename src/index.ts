@@ -87,11 +87,14 @@ export type { AppSnackbarProps } from './components/Snackbar';
 export { ListRow } from './components/ListRow';
 export type { AppListRowProps } from './components/ListRow';
 export { default as NumberWheel } from './components/NumberWheel';
+export type { NumberWheelProps } from './components/NumberWheel';
 export { default as ProgressIndicator } from './components/ProgressIndicator';
 export { PreferenceGroup } from './components/PreferenceGroup';
 export type { PreferenceGroupProps } from './components/PreferenceGroup';
 export { SurfaceGroup } from './components/SurfaceGroup';
 export type { SurfaceGroupProps } from './components/SurfaceGroup';
+export { AdaptiveLuminance, resolveAdaptiveLuminanceForeground } from './components/AdaptiveLuminance';
+export type { AdaptiveLuminanceProps } from './components/AdaptiveLuminance';
 export { GlassOverlayContentScope, useSurfaceEnvironment } from './components/SurfaceEnvironmentContext';
 export type { SurfaceEnvironment } from './components/SurfaceEnvironmentContext';
 
@@ -143,6 +146,10 @@ export { useGlassKnobMotion } from './useGlassKnobMotion';
 export type { GlassKnobMotion } from './useGlassKnobMotion';
 export { GlassFab } from './components/GlassFab';
 export type { GlassFabProps } from './components/GlassFab';
+export { GlassMagnifier } from './components/GlassMagnifier';
+export type { GlassMagnifierProps } from './components/GlassMagnifier';
+export { ProgressiveBlur } from './components/ProgressiveBlur';
+export type { ProgressiveBlurProps } from './components/ProgressiveBlur';
 export { ReferenceSlider } from './components/ReferenceSlider';
 export type { ReferenceSliderProps } from './components/ReferenceSlider';
 export { FlightIcon, ReferenceTabBar } from './components/ReferenceTabBar';
@@ -153,6 +160,7 @@ export {
     GlassAppearanceProvider,
     GlassMaterialProvider,
     GlassOverlay,
+    GlassRouteTransitionScope,
     GlassSurface,
     RouteGlassCaptureScope,
     RouteGlassCaptureSource,

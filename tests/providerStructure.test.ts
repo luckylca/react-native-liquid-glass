@@ -90,3 +90,18 @@ test('separate-backdrop mode records the backdrop, not the page', () => {
     const pageLayers = branch.match(/\{children\}/g) ?? [];
     assert.equal(pageLayers.length, 1, 'page must be rendered once in separate-backdrop mode');
 });
+
+test('inline backdrop surfaces attach the direct pointer event sink to the native glass view', () => {
+    const inlineUseStart = source.indexOf('if (resolvedInlineBackdrop && scopeActive)');
+    const inlineUseEnd = source.indexOf("if (resolvedRenderMode === 'local'", inlineUseStart);
+    assert.ok(inlineUseStart > 0 && inlineUseEnd > inlineUseStart, 'inline backdrop branch not found');
+    const inlineUse = source.slice(inlineUseStart, inlineUseEnd);
+    assert.match(inlineUse, /<InlineBackdropSurface[\s\S]*?pointerEventSink=\{pointerEventSink\}/);
+
+    const inlineStart = source.indexOf('const InlineBackdropSurface = React.memo');
+    const inlineEnd = source.indexOf('\nfunction LocalGlassSurface', inlineStart);
+    assert.ok(inlineStart > 0 && inlineEnd > inlineStart, 'inline backdrop implementation not found');
+    const inlineBody = source.slice(inlineStart, inlineEnd);
+    assert.match(inlineBody, /pointerEventSink\?: GlassPointerEventSink/);
+    assert.match(inlineBody, /<NativeBackdropSurface[\s\S]*?pointerEventSink=\{pointerEventSink\}/);
+});

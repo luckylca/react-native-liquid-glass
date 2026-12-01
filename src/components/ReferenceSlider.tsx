@@ -1,5 +1,5 @@
 import { useTheme } from '../theme';
-import React, { memo, useCallback, useEffect, useState } from 'react';
+import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { LayoutChangeEvent, StyleProp, ViewStyle } from 'react-native';
 import { StyleSheet, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
@@ -32,6 +32,8 @@ import { GlassSurface } from '../GlassSurface';
 export interface ReferenceSliderProps {
     /** Normalized position in [0, 1]. */
     fraction?: number;
+    /** Initial normalized position when `fraction` is uncontrolled. */
+    defaultFraction?: number;
     onValueChange?: (fraction: number) => void;
     onSlidingComplete?: (fraction: number) => void;
     disabled?: boolean;
@@ -45,7 +47,8 @@ const KNOB_HEIGHT = 24;
 const KNOB_OVERHANG = KNOB_WIDTH / 4; // 10dp off each end
 
 export const ReferenceSlider = memo(function ReferenceSlider({
-    fraction = 0.5,
+    fraction: fractionProp,
+    defaultFraction = 0.5,
     onValueChange,
     onSlidingComplete,
     disabled = false,
@@ -53,104 +56,160 @@ export const ReferenceSlider = memo(function ReferenceSlider({
     style,
 }: ReferenceSliderProps) {
     const theme = useTheme();
+    const controlled = fractionProp !== undefined;
+    const [internalFraction, setInternalFraction] = useState(() => clamp01(defaultFraction));
+    const fraction = controlled ? fractionProp : internalFraction;
     const dark = theme.dark;
     const accent = dark ? '#0091FF' : '#0088FF';
     const trackOff = dark ? 'rgba(120,120,128,0.36)' : 'rgba(120,120,128,0.2)';
     const cardBg = dark ? '#121212' : '#FFFFFF';
 
     const [width, setWidth] = useState(0);
+    const [layoutReady, setLayoutReady] = useState(false);
     const w = useSharedValue(0);
+    const trackLeft = useSharedValue(0);
     const progress = useSharedValue(clamp01(fraction));
+    const knobOffsetX = useSharedValue(0);
     const pressed = useSharedValue(0);
     const dragging = useSharedValue(0);
     const startX = useSharedValue(0);
-    const moved = useSharedValue(0);
+    const startY = useSharedValue(0);
+    const trackRef = useRef<View>(null);
+    const lastEmittedFraction = useRef<number | null>(null);
 
     useEffect(() => {
         const next = clamp01(fraction);
+        // Parents commonly mirror every onValueChange into `fraction`. That
+        // render must not restart a spring under the finger; the UI-thread
+        // gesture already placed the fill and lens at this exact value.
+        if (lastEmittedFraction.current != null && Math.abs(lastEmittedFraction.current - next) < 1e-5) {
+            lastEmittedFraction.current = null;
+            progress.value = next;
+            knobOffsetX.value = next * Math.max(w.value - KNOB_WIDTH / 2, 0);
+            return;
+        }
         progress.value = withSpring(next, { damping: 22, stiffness: 240, mass: 0.6 });
-    }, [fraction, progress]);
+        knobOffsetX.value = withSpring(next * Math.max(w.value - KNOB_WIDTH / 2, 0), { damping: 22, stiffness: 240, mass: 0.6 });
+    }, [fraction, knobOffsetX, progress, w]);
 
     const emit = useCallback((next: number) => {
+        lastEmittedFraction.current = next;
+        if (!controlled) setInternalFraction(next);
         onValueChange?.(next);
-    }, [onValueChange]);
+    }, [controlled, onValueChange]);
     const complete = useCallback((next: number) => {
         onSlidingComplete?.(next);
     }, [onSlidingComplete]);
 
-    const onLayout = (event: LayoutChangeEvent) => {
+    const onLayout = useCallback((event: LayoutChangeEvent) => {
         const next = event.nativeEvent.layout.width;
         setWidth(next);
         w.value = next;
-    };
+        // A derived value begins at zero until its worklet has run on the UI
+        // thread. The glass knob is rendered in a sibling portal, so its first
+        // native frame can be committed before that derived update arrives.
+        // Seed the portal's actual position synchronously from the layout and
+        // current controlled value to keep its very first frame aligned.
+        knobOffsetX.value = clamp01(fraction) * Math.max(next - KNOB_WIDTH / 2, 0);
+        trackRef.current?.measureInWindow((x) => {
+            trackLeft.value = x;
+            // Mount the portaled knob only after the track's window geometry is
+            // known. This makes its initial derived translation land on the
+            // selected fraction before the first native glass frame is drawn.
+            setLayoutReady(true);
+        });
+    }, [fraction, knobOffsetX, trackLeft, w]);
 
     const positionToFraction = useCallback((x: number) => {
         'worklet';
         const travel = Math.max(w.value - KNOB_WIDTH / 2, 1);
-        return clamp01((x - KNOB_OVERHANG) / travel);
-    }, [w]);
+        const localX = x - trackLeft.value;
+        return clamp01((localX - KNOB_OVERHANG) / travel);
+    }, [trackLeft, w]);
 
     const seek = useCallback((x: number) => {
         'worklet';
         const next = positionToFraction(x);
         progress.value = next;
+        knobOffsetX.value = next * Math.max(w.value - KNOB_WIDTH / 2, 0);
         runOnJS(emit)(next);
-    }, [emit, positionToFraction, progress]);
+    }, [emit, knobOffsetX, positionToFraction, progress, w]);
 
-    const gesture = Gesture.Pan()
-            // Horizontal controls must not steal vertical drags: without this the
-            // parent page stops scrolling whenever the finger lands on the control.
-            .activeOffsetX([-8, 8])
-            .failOffsetY([-16, 16])
-        .enabled(!disabled)
-        .manualActivation(true)
-        .onTouchesDown((event) => {
-            const touch = event.changedTouches[0];
-            if (!touch) return;
-            startX.value = touch.x;
-            moved.value = 0;
-            pressed.value = 1;
-        })
-        .onTouchesMove((event, state) => {
-            const touch = event.changedTouches[0];
-            if (!touch) return;
-            if (moved.value === 0) {
-                if (Math.abs(touch.x - startX.value) < 3) return;
-                moved.value = 1;
-                dragging.value = 1;
-                state.activate();
-            }
-            seek(touch.x);
-        })
-        .onUpdate((event) => {
-            seek(event.x);
-        })
-        .onTouchesUp((event, state) => {
-            const touch = event.changedTouches[0];
-            if (!touch) return;
-            if (moved.value === 0) {
-                seek(touch.x);
-                state.activate();
-                state.end();
-            }
-        })
-        .onFinalize(() => {
-            pressed.value = 0;
-            dragging.value = 0;
-            moved.value = 0;
-            const settled = progress.value;
-            runOnJS(complete)(settled);
-        });
+    const gesture = useMemo(() => {
+        return Gesture.Pan()
+            .enabled(!disabled)
+            .manualActivation(true)
+            .shouldCancelWhenOutside(false)
+            .maxPointers(1)
+            .onTouchesDown((event, manager) => {
+                'worklet';
+                const touch = event.changedTouches[0] ?? event.allTouches[0];
+                if (!touch) {
+                    manager.fail();
+                    return;
+                }
+                startX.value = touch.absoluteX;
+                startY.value = touch.absoluteY;
+                dragging.value = 0;
+                pressed.value = 1;
+                manager.begin();
+            })
+            .onTouchesMove((event, manager) => {
+                'worklet';
+                const touch = event.changedTouches[0] ?? event.allTouches[0];
+                if (!touch) return;
+                const dx = touch.absoluteX - startX.value;
+                const dy = touch.absoluteY - startY.value;
+                if (dragging.value === 0) {
+                    if (Math.abs(dy) > 6 && Math.abs(dy) > Math.abs(dx)) {
+                        pressed.value = 0;
+                        manager.fail();
+                        return;
+                    }
+                    if (Math.abs(dx) <= 3) return;
+                    dragging.value = 1;
+                    manager.activate();
+                }
+                seek(touch.absoluteX);
+            })
+            .onEnd((event) => {
+                // Pan's last update can be coalesced with pointer-up. Commit the
+                // release coordinate itself so the fill, lens and callback agree.
+                seek(event.absoluteX);
+                runOnJS(complete)(positionToFraction(event.absoluteX));
+            })
+            .onUpdate((event) => {
+                seek(event.absoluteX);
+            })
+            .onTouchesUp((_event, manager) => {
+                'worklet';
+                if (dragging.value === 1) return;
+                manager.activate();
+                manager.end();
+            })
+            .onFinalize(() => {
+                pressed.value = 0;
+                dragging.value = 0;
+            })
+            .onTouchesCancelled(() => {
+                pressed.value = 0;
+                dragging.value = 0;
+            });
+    }, [complete, disabled, dragging, positionToFraction, pressed, progress, seek, startX, startY]);
 
     const fillStyle = useAnimatedStyle(() => ({
-        width: Math.max(TRACK_HEIGHT, w.value * progress.value),
+        width: Math.max(0, w.value * progress.value),
     }));
 
-    const knobStyle = useAnimatedStyle(() => ({
-        transform: [
-            { translateX: progress.value * Math.max(w.value - KNOB_WIDTH / 2, 0) },
-        ],
-    }));
+    const adjustByAccessibility = useCallback((direction: -1 | 1) => {
+        if (disabled) return;
+        const next = clamp01(clamp01(fraction) + 0.01 * direction);
+        if (Math.abs(next - clamp01(fraction)) < 1e-6) return;
+        progress.value = withSpring(next, { damping: 22, stiffness: 240, mass: 0.6 });
+        knobOffsetX.value = withSpring(next * Math.max(w.value - KNOB_WIDTH / 2, 0), { damping: 22, stiffness: 240, mass: 0.6 });
+        emit(next);
+        complete(next);
+    }, [complete, disabled, emit, fraction, knobOffsetX, progress, w]);
 
     const pressProgress = useDerivedValue<number>(() => {
         const active = pressed.value === 1 || dragging.value === 1;
@@ -163,7 +222,6 @@ export const ReferenceSlider = memo(function ReferenceSlider({
             style={[
                 styles.knob,
                 { width: KNOB_WIDTH, height: KNOB_HEIGHT },
-                knobStyle,
             ]}
         >
             <GlassSurface
@@ -173,6 +231,7 @@ export const ReferenceSlider = memo(function ReferenceSlider({
                 interactive={false}
                 pointerEvents="none"
                 opticalProgress={pressProgress}
+                portalTranslateX={knobOffsetX}
                 materialOverrides={{
                     opticsModel: 'referenceParity',
                     referenceHighlightStyle: 'ambient',
@@ -199,10 +258,17 @@ export const ReferenceSlider = memo(function ReferenceSlider({
     return (
         <GestureDetector gesture={gesture}>
             <Animated.View
+                ref={trackRef}
                 accessibilityRole="adjustable"
                 accessibilityLabel={accessibilityLabel}
                 accessibilityState={{ disabled }}
                 accessibilityValue={{ min: 0, max: 100, now: Math.round(clamp01(fraction) * 100) }}
+                accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
+                hitSlop={{ top: 12, bottom: 12 }}
+                onAccessibilityAction={(event) => {
+                    if (event.nativeEvent.actionName === 'increment') adjustByAccessibility(1);
+                    if (event.nativeEvent.actionName === 'decrement') adjustByAccessibility(-1);
+                }}
                 onLayout={onLayout}
                 style={[styles.hitArea, style]}
             >
@@ -214,7 +280,7 @@ export const ReferenceSlider = memo(function ReferenceSlider({
                     pointerEvents="none"
                     style={[styles.fill, { backgroundColor: accent }, fillStyle]}
                 />
-                {width > 0 ? knob : null}
+                {width > 0 && layoutReady ? knob : null}
             </Animated.View>
         </GestureDetector>
     );

@@ -7,13 +7,14 @@ import android.graphics.Color
 import android.graphics.RenderEffect
 import android.graphics.RenderNode
 import android.graphics.RuntimeShader
-import android.graphics.Shader
 import com.newhu.liquidglass.optics.GlassMaterial
 import com.newhu.liquidglass.optics.GlassShapeGeometry
 import com.newhu.liquidglass.optics.GlassOpticsShader
 import com.newhu.liquidglass.optics.GlassSurfaceDescriptor
 import com.newhu.liquidglass.optics.GlassUniformBinder
+import com.newhu.liquidglass.core.shader.ReferenceGaussianDiscBackdropBlur
 import kotlin.math.ceil
+import kotlin.math.exp
 import kotlin.math.max
 
 /**
@@ -42,6 +43,7 @@ internal class GlassSurfaceRenderer {
     private var opticsShader: RuntimeShader? = null
     private var opticsEffect: RenderEffect? = null
     private var blurEffect: RenderEffect? = null
+    private var blurChain: ReferenceGaussianDiscBackdropBlur? = null
     private var chainedEffect: RenderEffect? = null
 
     private var glassNode: RenderNode? = null
@@ -99,7 +101,9 @@ internal class GlassSurfaceRenderer {
         result = 31 * result + descriptor.cornerRadiusDp.hashCode()
         result = 31 * result + descriptor.density.hashCode()
         result = 31 * result + shadow.radiusPx.hashCode()
+        result = 31 * result + shadow.offsetYPx.hashCode()
         result = 31 * result + shadow.alpha.hashCode()
+        result = 31 * result + shadow.color.hashCode()
         return result
     }
 
@@ -260,7 +264,13 @@ internal class GlassSurfaceRenderer {
         val layerWidth = width + leftInset + rightInset
         val layerHeight = height + topInset + bottomInset
         if (layerWidth <= 0 || layerHeight <= 0) return false
-        val effect = ensureEffect(descriptor, leftInset.toFloat(), topInset.toFloat()) ?: return false
+        val effect = ensureEffect(
+            descriptor,
+            leftInset.toFloat(),
+            topInset.toFloat(),
+            layerWidth.toFloat(),
+            layerHeight.toFloat(),
+        ) ?: return false
         val node = glassNode ?: RenderNode("LiquidGlassSurface").also { glassNode = it }
 
         node.setPosition(0, 0, layerWidth, layerHeight)
@@ -315,6 +325,8 @@ internal class GlassSurfaceRenderer {
         descriptor: GlassSurfaceDescriptor,
         originX: Float,
         originY: Float,
+        sourceWidth: Float,
+        sourceHeight: Float,
     ): RenderEffect? {
         if (isShaderUnavailable) return null
         val shader = opticsShader ?: runCatching {
@@ -350,12 +362,18 @@ internal class GlassSurfaceRenderer {
         }
         if (requestedBlur != blurRadius) {
             blurRadius = requestedBlur
-            blurEffect = if (requestedBlur > 0f) {
-                RenderEffect.createBlurEffect(requestedBlur, requestedBlur, Shader.TileMode.CLAMP)
-            } else {
-                null
-            }
+            blurChain = if (requestedBlur > 0f) {
+                ReferenceGaussianDiscBackdropBlur.create(requestedBlur, sourceWidth, sourceHeight)
+            } else null
+            blurEffect = blurChain?.effect
             chainDirty = true
+        }
+
+        // The shader effect is reused when the shape changes size, but the
+        // expanded input node does not. Keep the clamp in the same local pixel
+        // space as the layer that is actually fed to this pre-pass.
+        if (requestedBlur > 0f) {
+            blurChain?.updateSize(sourceWidth, sourceHeight)
         }
 
         // The effect is rebuilt whenever the optical inputs change, not only when
@@ -429,7 +447,6 @@ internal class GlassSurfaceRenderer {
             descriptor.heightPx,
             radiusPx,
         )
-        val path = geometry.toPath()
         val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
         paint.color = Color.argb(
             (255 * shadow.alpha).toInt().coerceIn(0, 255),
@@ -442,7 +459,12 @@ internal class GlassSurfaceRenderer {
         // opaque shape with no shadow and the shadow term changed zero pixels.
         // The blur spreads the silhouette by roughly 3 sigma, so the node needs that
         // much margin on every side or the soft falloff is clipped off square.
-        val pad = (shadow.radiusPx * 3f).toInt().coerceAtLeast(1)
+        val distanceShadow = geometry.isCapsule || geometry.isCircle
+        val pad = if (distanceShadow) {
+            ceil(shadow.radiusPx + abs(shadow.offsetYPx) + 1f).toInt().coerceAtLeast(1)
+        } else {
+            (shadow.radiusPx * 3f).toInt().coerceAtLeast(1)
+        }
         val nodeWidth = descriptor.widthPx.toInt() + pad * 2
         val nodeHeight = descriptor.heightPx.toInt() + pad * 2
         if (nodeWidth <= 0 || nodeHeight <= 0) return
@@ -461,20 +483,75 @@ internal class GlassSurfaceRenderer {
         // silhouette so the blur is a legitimate way to produce it.
         val cacheKey = shadowCacheKey(descriptor, shadow)
         val shadowBitmap = shadowBitmap?.takeIf { cacheKey == shadowBitmapKey }
-            ?: renderShadowBitmap(path, descriptor, shadow, pad).also {
+            ?: (if (distanceShadow) {
+                renderDistanceShadowBitmap(geometry, descriptor, shadow, pad)
+            } else {
+                renderShadowBitmap(geometry.toPath(), descriptor, shadow, pad)
+            }).also {
                 shadowBitmap = it
                 shadowBitmapKey = cacheKey
             }
+        val shadowTop = if (distanceShadow) -pad.toFloat() else shadow.offsetYPx - pad.toFloat()
         val dst = android.graphics.RectF(
             -pad.toFloat(),
-            shadow.offsetYPx - pad.toFloat(),
+            shadowTop,
             -pad.toFloat() + shadowBitmap.width,
-            shadow.offsetYPx - pad.toFloat() + shadowBitmap.height,
+            shadowTop + shadowBitmap.height,
         )
         val bitmapPaint = android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG)
         canvas.drawBitmap(shadowBitmap, null, dst, bitmapPaint)
         paint.reset()
         paint.reset()
+    }
+
+    /**
+     * The pinned WebGL shadow is a Gaussian falloff of the signed distance to
+     * the shifted shape, not a Gaussian convolution of its filled silhouette.
+     * For a standard pill this evaluates the same circular-arc SDF as the lens,
+     * keeps the inner mask anchored to the unshifted surface, and uses
+     * sigma = radius / 3.
+     */
+    private fun renderDistanceShadowBitmap(
+        geometry: GlassShapeGeometry,
+        descriptor: GlassSurfaceDescriptor,
+        shadow: com.newhu.liquidglass.optics.GlassShadow,
+        pad: Int,
+    ): Bitmap {
+        val width = (descriptor.widthPx.toInt() + pad * 2).coerceAtLeast(1)
+        val height = (descriptor.heightPx.toInt() + pad * 2).coerceAtLeast(1)
+        val pixels = IntArray(width * height)
+        val sigma = (shadow.radiusPx / 3f).coerceAtLeast(1f)
+        val denominator = 2f * sigma * sigma
+        val colorAlpha = Color.alpha(shadow.color) / 255f
+        val alphaScale = (shadow.alpha * colorAlpha).coerceIn(0f, 1f)
+        val red = Color.red(shadow.color)
+        val green = Color.green(shadow.color)
+        val blue = Color.blue(shadow.color)
+        val halfWidth = descriptor.widthPx * 0.5f
+        val halfHeight = descriptor.heightPx * 0.5f
+
+        for (y in 0 until height) {
+            val localY = y + 0.5f - pad - halfHeight
+            for (x in 0 until width) {
+                val localX = x + 0.5f - pad - halfWidth
+                val elementDistance = geometry.signedDistance(localX, localY)
+                val shiftedDistance = geometry.signedDistance(localX, localY - shadow.offsetYPx)
+                val outsideMask = smoothstep(-1f, 1f, elementDistance)
+                val gaussianFalloff = 0.5f * exp(-(shiftedDistance * shiftedDistance) / denominator)
+                val alpha = (255f * alphaScale * outsideMask * gaussianFalloff)
+                    .toInt()
+                    .coerceIn(0, 255)
+                if (alpha > 0) {
+                    pixels[y * width + x] = (alpha shl 24) or (red shl 16) or (green shl 8) or blue
+                }
+            }
+        }
+        return Bitmap.createBitmap(pixels, width, height, Bitmap.Config.ARGB_8888)
+    }
+
+    private fun smoothstep(edge0: Float, edge1: Float, value: Float): Float {
+        val t = ((value - edge0) / (edge1 - edge0)).coerceIn(0f, 1f)
+        return t * t * (3f - 2f * t)
     }
 
     /** Releases every GPU-side object. Must be called from the surface's detach. */
@@ -486,6 +563,7 @@ internal class GlassSurfaceRenderer {
         glassNode = null
         opticsEffect = null
         blurEffect = null
+        blurChain = null
         chainedEffect = null
         appliedEffect = null
         opticsShader = null

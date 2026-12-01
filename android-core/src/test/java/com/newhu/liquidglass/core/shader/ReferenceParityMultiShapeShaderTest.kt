@@ -16,4 +16,15 @@ class ReferenceParityMultiShapeShaderTest {
         )
         assertFalse("later shapes must not replace earlier pixels", source.contains("result = layer0;"))
     }
+
+    @Test
+    fun each_shape_uses_its_own_reference_mask_shader() {
+        val source = ReferenceParityMultiShapeShader.SOURCE
+
+        assertTrue(source.contains("uniform shader g2Mask_0;"))
+        assertTrue(source.contains("uniform shader g2Mask_3;"))
+        assertTrue(source.contains("g2Mask_0.eval("))
+        assertTrue(source.contains("g2Mask_3.eval("))
+        assertFalse("the shared shader must not leave an unbound mask name", source.contains("g2Mask.eval("))
+    }
 }

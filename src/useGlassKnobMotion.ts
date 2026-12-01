@@ -1,6 +1,9 @@
 import { useCallback, useRef, useState } from 'react';
+import { useSharedValue, withSpring } from 'react-native-reanimated';
 import { estimateGlassPointerVelocity } from './pressVelocity';
 import type { GlassPointerSample } from './pressVelocity';
+import { dispatchGlassValueEvent } from './pointerEventBridge';
+import type { GlassValueEventSink } from './pointerEventBridge';
 
 /**
  * Value-driven motion for a control whose lens travels along a track.
@@ -20,6 +23,10 @@ export interface GlassKnobMotion {
     valueEvent: string;
     /** Latest value in 0..1, for the controlled/uncontrolled parent. */
     value: number;
+    /** Animated value for the local procedural renderer when no backdrop engine exists. */
+    fallbackProgress: ReturnType<typeof useSharedValue<number>>;
+    /** Direct native path for per-frame values; avoids a React render per MOVE. */
+    valueEventSink: GlassValueEventSink;
     /** Call on pointer down. */
     begin: (localX: number, timestamp: number) => void;
     /** Call on every move with the pointer position along the track, in px. */
@@ -31,6 +38,7 @@ export interface GlassKnobMotion {
 }
 
 const SAMPLE_WINDOW_MS = 100;
+const VALUE_SPRING = { damping: 2 * Math.sqrt(1000), stiffness: 1000, mass: 1 };
 
 /**
  * @param initial initial value in 0..1
@@ -39,6 +47,8 @@ const SAMPLE_WINDOW_MS = 100;
 export function useGlassKnobMotion(initial = 0, trackLengthPx = 0): GlassKnobMotion {
     const [value, setValueState] = useState(initial);
     const [valueEvent, setValueEvent] = useState('');
+    const fallbackProgress = useSharedValue(Math.min(1, Math.max(0, initial)));
+    const valueEventSink = useRef<GlassValueEventSink['current']>(null);
     const samples = useRef<GlassPointerSample[]>([]);
     const track = useRef(trackLengthPx);
     const current = useRef(initial);
@@ -52,10 +62,24 @@ export function useGlassKnobMotion(initial = 0, trackLengthPx = 0): GlassKnobMot
         if (lengthPx > 0) {
             track.current = lengthPx;
             current.current = Math.min(1, Math.max(0, travelPx / lengthPx));
+            // The native engine owns the Android reference animation. Keep a
+            // parallel UI-thread value solely for GlassSurface's procedural
+            // local-renderer path, where there is no native value driver to move
+            // the thumb/lens. Match the native driver's timing: pointer samples
+            // follow the finger directly, while release/programmatic targets use
+            // the same critically damped spring. This keeps Android single-owned
+            // and prevents the local lens from trailing each move event.
+            fallbackProgress.value = animate
+                ? withSpring(current.current, { ...VALUE_SPRING, velocity })
+                : current.current;
         }
-        // The native prop is written on every frame: that is a Fabric prop update on
-        // one view, not a React render, and it is what the spring needs.
-        setValueEvent(`${travelPx},${lengthPx},${animate ? 1 : 0},${velocity}`);
+        // Drag samples go directly to the one native surface on Android Core.
+        // Animated targets use the native prop path instead: the imperative Expo
+        // function only confirms that a main-thread callback was queued, not that
+        // its view tag still resolves when that callback runs. Dropping a release
+        // leaves the JS value updated while the glass lens remains at its old end.
+        const payload = `${travelPx},${lengthPx},${animate ? 1 : 0},${velocity}`;
+        dispatchGlassValueEvent(payload, animate, valueEventSink.current, setValueEvent);
         // The React state is what a parent and a sibling colour read. Writing it every
         // frame would re-render the control's whole subtree 120 times a second, so it
         // is quantised to 1/24 of the track: still smooth on a 20dp rail, and bounded
@@ -65,11 +89,19 @@ export function useGlassKnobMotion(initial = 0, trackLengthPx = 0): GlassKnobMot
             spoken.current = quantised;
             setValueState(current.current);
         }
-    }, []);
+    }, [fallbackProgress, valueEventSink]);
 
     const begin = useCallback((localX: number, timestampMs: number) => {
         samples.current = [{ x: localX, y: 0, timeSeconds: timestampMs / 1000 }];
-    }, []);
+        // A value-driven surface takes ownership of press animation as soon as its
+        // first layout value reaches the native motion driver. Later opticalProgress
+        // props are then only a fallback seed, so without this same-value drag event
+        // the thumb never opens while the finger is held down. The native value
+        // channel interprets animate=false as "finger owns value + press spring".
+        if (track.current > 0) {
+            emit(current.current * track.current, track.current, false, 0);
+        }
+    }, [emit]);
 
     const drag = useCallback((travelPx: number, timestampMs: number) => {
         const list = samples.current;
@@ -101,5 +133,5 @@ export function useGlassKnobMotion(initial = 0, trackLengthPx = 0): GlassKnobMot
         emit(clamped * trackLengthPx, trackLengthPx, trackLengthPx > 0, 0);
     }, [emit]);
 
-    return { valueEvent, value, begin, drag, release, setValue };
+    return { valueEvent, valueEventSink, value, fallbackProgress, begin, drag, release, setValue };
 }

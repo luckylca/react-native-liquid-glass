@@ -5,10 +5,12 @@ import android.graphics.RenderNode
 import android.os.Build
 import com.newhu.liquidglass.motion.GlassInteractionKind
 import com.newhu.liquidglass.motion.GlassMotionDriver
+import com.newhu.liquidglass.motion.GlassSprings
 import com.newhu.liquidglass.optics.GlassHighlight
 import com.newhu.liquidglass.optics.GlassInnerShadow
 import com.newhu.liquidglass.optics.GlassInteractionKindSpec
 import com.newhu.liquidglass.optics.GlassMaterial
+import com.newhu.liquidglass.optics.GlassOpticsShader
 import com.newhu.liquidglass.optics.GlassShapeGeometry
 import com.newhu.liquidglass.optics.GlassShadow
 import com.newhu.liquidglass.optics.GlassSurfaceDescriptor
@@ -75,6 +77,13 @@ public class GlassSurfaceHost(
             motion.stop()
             motion = GlassMotionDriver(kind, density).also { driver ->
                 driver.pressedScale = defaultPressedScale(material.interaction)
+                if (kind == GlassInteractionKind.BUTTON) {
+                    // Match the reference button's under-damped press and optical springs.
+                    driver.configureSprings(
+                        press = GlassSprings.highlightProgress,
+                        optical = GlassSprings.highlightProgress,
+                    )
+                }
                 driver.onFrame = { onMotionFrame?.invoke() }
                 driver.onSettled = { onMotionFrame?.invoke() }
             }
@@ -149,6 +158,10 @@ public class GlassSurfaceHost(
      * old devices working instead of drawing nothing.
      */
     public fun draw(canvas: Canvas): Boolean {
+        if (descriptor.debugStage == GlassOpticsShader.DebugStage.OUTER_SHADOW) {
+            drewLastFrame = true
+            return true
+        }
         if (!canRender) {
             drewLastFrame = false
             return false

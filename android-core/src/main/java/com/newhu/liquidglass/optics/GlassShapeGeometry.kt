@@ -32,9 +32,14 @@ public class GlassShapeGeometry private constructor(
 
     public val halfHeight: Float get() = height * 0.5f
 
+    /** Maximum-radius non-square round rect: the reference's standard capsule. */
+    public val isCapsule: Boolean
+        get() = !isRect && !isCircle && radiusPx >= min(width, height) * 0.5f - 0.001f
+
     /** True when the shader should take the G2 branch rather than the analytic one. */
     public val usesContinuousCurvature: Boolean
-        get() = !isRect && !isCircle && radiusPx > 0.001f
+        get() = !isRect && !isCircle && radiusPx > 0.001f &&
+            radiusPx < min(width, height) * 0.5f - 0.001f
 
     /**
      * CPU signed distance to the silhouette, negative inside.
@@ -57,6 +62,10 @@ public class GlassShapeGeometry private constructor(
         }
         val qx = abs(x)
         val qy = abs(y)
+        // The pinned WebGL reference uses the analytic circular-arc SDF for a
+        // maximum-radius capsule. G2 is reserved for the dialog shape that opts
+        // into continuous curvature; applying the G2 corner to a pill changes
+        // its refraction distance even though the outline looks nearly identical.
         if (!usesContinuousCurvature) return roundedRectDistance(qx, qy)
         // The corner cell lives at the far corner of the mirrored quadrant,
         // because |x| and |y| both grow toward it. A point that is inside on
@@ -126,7 +135,7 @@ public class GlassShapeGeometry private constructor(
      */
     public fun toPath(path: android.graphics.Path = android.graphics.Path()): android.graphics.Path {
         path.reset()
-        if (isRect || isCircle) {
+        if (!usesContinuousCurvature) {
             path.addRoundRect(
                 0f, 0f, width, height, radiusPx, radiusPx,
                 android.graphics.Path.Direction.CW,

@@ -85,6 +85,13 @@ public class GlassViewController(private val host: View) {
             // Each spring step must paint. Invalidate is a coalesced request on the
             // view, so several steps inside one frame still cost one traversal.
             engineHost.onMotionFrame = {
+                val motionKind = engineHost.motion.kindOf()
+                val travelling = motionKind == com.newhu.liquidglass.motion.GlassInteractionKind.TOGGLE_KNOB ||
+                    motionKind == com.newhu.liquidglass.motion.GlassInteractionKind.SLIDER_KNOB ||
+                    motionKind == com.newhu.liquidglass.motion.GlassInteractionKind.TAB_LENS
+                if (referenceInteractionProfile == REFERENCE_PROFILE_BUTTON || travelling) {
+                    applyInteractionTransform()
+                }
                 host.invalidate()
             }
         }
@@ -107,6 +114,8 @@ public class GlassViewController(private val host: View) {
     private var pressAmount = 0f
     private var pressX = 0f
     private var pressY = 0f
+    private var forwardedPointerX = 0f
+    private var forwardedPointerY = 0f
     private var interactionPointXDp = 0f
     private var interactionPointYDp = 0f
     private var pointerVelocityXDpPerSecond = 0f
@@ -171,6 +180,16 @@ public class GlassViewController(private val host: View) {
     /** Corner radius in dp, or [CORNER_RADIUS_CAPSULE] for a capsule/circle. */
     public var cornerRadiusDp: Float = CORNER_RADIUS_CAPSULE
         set(value) = invalidating(field, value, GlassDirtyKind.OPTICS_DIRTY) { field = it }
+
+    /** Optional bitmap SDF text silhouette used by custom text-glass shapes. */
+    public var shapeMaskText: String? = null
+        set(value) = invalidating(field, value, GlassDirtyKind.OPTICS_DIRTY) { field = it }
+    public var shapeMaskFontSizeDp: Float = 0f
+        set(value) = invalidating(field, value.coerceAtLeast(0f), GlassDirtyKind.OPTICS_DIRTY) { field = it }
+    public var shapeMaskFontWeight: Int = 700
+        set(value) = invalidating(field, value.coerceIn(100, 900), GlassDirtyKind.OPTICS_DIRTY) { field = it }
+    public var progressiveBlurIntensity: Float = 0f
+        set(value) = invalidating(field, value.coerceIn(0f, 1f), GlassDirtyKind.OPTICS_DIRTY) { field = it }
 
     public var opticsModel: GlassOpticsModel = GlassOpticsModel.HEIGHT_FIELD
         set(value) = invalidating(field, value, GlassDirtyKind.OPTICS_DIRTY) { field = it }
@@ -323,10 +342,10 @@ public class GlassViewController(private val host: View) {
     public var referenceHighlightColor: Int = Color.WHITE
         set(value) = invalidating(field, value, GlassDirtyKind.MATERIAL_DIRTY) { field = it }
 
-    /** 0=button, 1=toggle, 2=slider, 3=tab reference interaction spring. */
+    /** 0=legacy/default, 1=toggle, 2=slider, 3=tab, 4=reference button. */
     public var referenceInteractionProfile: Int = 0
         set(value) {
-            val next = value.coerceIn(0, 3)
+            val next = value.coerceIn(0, 4)
             if (field == next) return
             field = next
             resetNativePress()
@@ -421,7 +440,10 @@ public class GlassViewController(private val host: View) {
     public fun forwardPointer(phase: Int, x: Float, y: Float, eventTimeMillis: Long) {
         if (!useV3Engine) return
         if (!com.newhu.liquidglass.rendering.GlassEngineSelection.supportsEngine(Build.VERSION.SDK_INT)) return
+        forwardedPointerX = x
+        forwardedPointerY = y
         engine.motion.applyPointerEvent(phase, x, y, eventTimeMillis)
+        if (referenceInteractionProfile == REFERENCE_PROFILE_BUTTON) applyInteractionTransform()
         host.invalidate()
     }
 
@@ -755,7 +777,7 @@ public class GlassViewController(private val host: View) {
         val backdrop = provider
         val needsExtendedReferenceSource = frame.opticsModel == GlassOpticsModel.REFERENCE_PARITY && (
             frame.referenceInteractionProfile == 1 ||
-                (frame.referenceInteractionProfile == 0 && frame.interactionProgress > 0.001f) ||
+                ((frame.referenceInteractionProfile == 0 || frame.referenceInteractionProfile == REFERENCE_PROFILE_BUTTON) && frame.interactionProgress > 0.001f) ||
                 abs(frame.contentScaleX - 1f) > 0.001f || abs(frame.contentScaleY - 1f) > 0.001f ||
                 abs(frame.contentOffsetXPx) > 0.5f || abs(frame.contentOffsetYPx) > 0.5f
             )
@@ -884,6 +906,11 @@ public class GlassViewController(private val host: View) {
      * re-derived in two.
      */
     private fun drawWithV3Engine(canvas: Canvas, providerNode: RenderNode, frame: GlassFrame): Boolean {
+        // The optical core currently renders only its analytic capsule/rounded
+        // rectangle geometry. Custom text masks are rasterized by the reference
+        // shader path below; letting the core claim this frame silently paints
+        // the enclosing rectangle instead of the glyph silhouette.
+        if (frame.shapeMaskText != null || frame.progressiveBlurIntensity > 0.001f) return false
         if (!com.newhu.liquidglass.rendering.GlassEngineSelection.supportsEngine(Build.VERSION.SDK_INT)) {
             return false
         }
@@ -1000,6 +1027,10 @@ public class GlassViewController(private val host: View) {
         frame.widthPx = width
         frame.heightPx = height
         frame.cornerRadiusPx = cornerRadiusPx
+        frame.shapeMaskText = shapeMaskText
+        frame.shapeMaskFontSizePx = shapeMaskFontSizeDp * density
+        frame.shapeMaskFontWeight = shapeMaskFontWeight
+        frame.progressiveBlurIntensity = progressiveBlurIntensity
         frame.densityScale = density
         frame.opticsModel = opticsModel
         frame.dispersion = chromaticAberration
@@ -1026,7 +1057,13 @@ public class GlassViewController(private val host: View) {
         } else {
             maxOf(interactionProgress, pressAmount)
         }
-        val interactionScale = interactionScale()
+        val buttonDriverOwnsMotion = hasReferenceButtonMotion()
+        val interactionScale = if (buttonDriverOwnsMotion) {
+            Pair(engine.motion.state.deformationScaleX, engine.motion.state.deformationScaleY)
+        } else {
+            interactionScale()
+        }
+        if (buttonDriverOwnsMotion) applyInteractionTransform()
         frame.layerScaleX = interactionScale.first
         frame.layerScaleY = interactionScale.second
         // A travelling knob's offset belongs to the motion state, which is the single
@@ -1084,7 +1121,11 @@ public class GlassViewController(private val host: View) {
         frame.referenceOverlayBlackAlpha = 0f
         frame.chromaticAberration = chromaticAberration
         frame.noiseAlpha = noiseAlpha
-        frame.highlightAlpha = highlightAlpha * (1f + pressAmount * 0.4f)
+        frame.highlightAlpha = if (referenceInteractionProfile == REFERENCE_PROFILE_BUTTON) {
+            highlightAlpha
+        } else {
+            highlightAlpha * (1f + pressAmount * 0.4f)
+        }
         frame.specularStrength = specularStrength
         frame.fresnelStrength = fresnelStrength
         frame.innerShadowStrength = innerShadowStrength
@@ -1134,9 +1175,9 @@ public class GlassViewController(private val host: View) {
         frame.displacementOnlyDebug = displacementOnlyDebug
         frame.sdfDisplacementMapDebug = sdfDisplacementMapDebug
         frame.lightAngleDegrees = lightAngleDegrees
-        frame.pressAmount = pressAmount
-        frame.pressX = pressX
-        frame.pressY = pressY
+        frame.pressAmount = if (buttonDriverOwnsMotion) engine.motion.state.pressProgress else pressAmount
+        frame.pressX = if (referenceInteractionProfile == REFERENCE_PROFILE_BUTTON) forwardedPointerX else pressX
+        frame.pressY = if (referenceInteractionProfile == REFERENCE_PROFILE_BUTTON) forwardedPointerY else pressY
         frame.relativeX = relative[0] - recordedOriginX
         frame.relativeY = relative[1] - recordedOriginY
         frame.motionX = motionX ?: derivedMotionX
@@ -1339,6 +1380,14 @@ public class GlassViewController(private val host: View) {
     }
 
     private fun applyInteractionTransform() {
+        if (hasReferenceButtonMotion()) {
+            val motion = engine.motion.state
+            host.translationX = motion.translationX
+            host.translationY = motion.translationY
+            host.scaleX = motion.deformationScaleX
+            host.scaleY = motion.deformationScaleY
+            return
+        }
         val interactionScale = interactionScale()
         if (referenceInteractionProfile == 0) {
             val width = host.width.toFloat().coerceAtLeast(1f)
@@ -1371,8 +1420,30 @@ public class GlassViewController(private val host: View) {
         }
     }
 
+    private fun hasReferenceButtonMotion(): Boolean =
+        referenceInteractionProfile == REFERENCE_PROFILE_BUTTON &&
+            useV3Engine &&
+            com.newhu.liquidglass.rendering.GlassEngineSelection.supportsEngine(Build.VERSION.SDK_INT) &&
+            engine.motion.hasInput
+
     /** Matches the View graphics-layer transform in applyInteractionTransform(). */
     private fun interactionScale(): Pair<Float, Float> {
+        if (referenceInteractionProfile == 1 || referenceInteractionProfile == 2) {
+            // Toggle and slider lenses use DampedDragAnimation(pressedScale = 1.5).
+            // Their value event starts the native driver on pointer-down, so read
+            // that same spring for both the Android layer and shader sample map.
+            // Falling back to the controller progress keeps older render paths in
+            // sync with the same reference scale.
+            if (useV3Engine &&
+                com.newhu.liquidglass.rendering.GlassEngineSelection.supportsEngine(Build.VERSION.SDK_INT) &&
+                engine.motion.hasInput
+            ) {
+                return Pair(engine.motion.state.deformationScaleX, engine.motion.state.deformationScaleY)
+            }
+            val progress = maxOf(interactionProgress, pressAmount).coerceIn(0f, 1f)
+            val scale = 1f + 0.5f * progress
+            return Pair(scale, scale)
+        }
         if (referenceInteractionProfile != 0) {
             val scale = 1f + 0.025f * pressAmount
             return Pair(scale, scale)
@@ -1412,6 +1483,7 @@ public class GlassViewController(private val host: View) {
     }
 
     private companion object {
+        const val REFERENCE_PROFILE_BUTTON = 4
         const val BUTTON_SPRING_STIFFNESS = 300f
         const val BUTTON_SPRING_DAMPING = 0.5f
         const val CONTROL_SPRING_STIFFNESS = 1000f

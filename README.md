@@ -13,7 +13,12 @@ its component set and its native engine are all self-contained.
 `SearchBar`, `TopAppBar`, `NavigationBar`, `Dialog`, `BottomSheet`, `Menu`,
 `Snackbar`, `Input`, `ListRow`, `NumberWheel`, `ProgressIndicator`,
 `SurfaceGroup`, `PreferenceGroup`, plus the optical-only `GlassButton`,
-`GlassFab`, `ReferenceSlider`, `ReferenceTabBar` and `FlightIcon`.
+`GlassFab`, `GlassMagnifier`, `ReferenceSlider`, `ReferenceTabBar` and `FlightIcon`.
+
+`AdaptiveLuminance` chooses between caller-provided light and dark foreground
+colors using WCAG relative-luminance contrast. The host supplies a normalized
+backdrop sample; scene capture and optical rendering remain the native engine's
+responsibility.
 
 **Page composition** — `PageScaffold`, `PageScrollView`, `PageFlatList`,
 `PageFlashList`, `PageContent`, `SettingsPage`, `StaticSettingsPage`,
@@ -64,8 +69,10 @@ Gradle settings phase.
 
 ## Demo
 
-`example/` is a launchable Expo app that consumes the packed tarball, so the
-Android native module sources arrive the way an outside project receives them:
+`example/` is a launchable Expo catalog that consumes the packed tarball, so the
+Android native module sources arrive the way an outside project receives them.
+It follows the reference project's component, system UI, scrolling, settings and
+about pages using the public React Native API:
 
 ```sh
 cd example && npm install && npx expo run:android

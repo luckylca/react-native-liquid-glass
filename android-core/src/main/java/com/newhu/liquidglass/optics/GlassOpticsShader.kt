@@ -77,6 +77,12 @@ internal object GlassOpticsShader {
         const val COLOR = 5f
         const val HIGHLIGHT = 6f
         const val INNER_SHADOW = 7f
+        const val BACKDROP = 8f
+        const val MATERIAL = 9f
+        const val HIGHLIGHT_MASK = 10f
+        const val DISPLACEMENT_VECTOR = 11f
+        const val OUTER_SHADOW = 12f
+        const val FINAL_ALPHA = 13f
     }
 
     val SOURCE: String = """
@@ -195,13 +201,17 @@ float g2Sdf(float2 p, float2 halfSize, float radius, out float2 normal) {
         normal = gradRoundedRect(p, halfSize, max(radius, 0.001));
         return sdRoundedRect(p, halfSize, radius);
     }
-    // A square surface at the maximum radius is a circle, and only that case: a
-    // capsule also has radius == half its short axis, but its long axis still runs
-    // flat to the ends, so treating it as a circle would shrink every pill in the
-    // product to a dot. This test mirrors GlassShapeGeometry.of exactly.
+    // A maximum-radius shape is a circle when square and a capsule when non-square.
+    // Both use the reference's analytic rounded-rect SDF. Sending a capsule's cap
+    // pixels through the G2 Bezier solve bends the optical distance field away from
+    // the circular arc and makes the lower refraction/highlight band visibly thick.
     if (abs(halfSize.x - halfSize.y) <= 0.001 && radius >= maxRadius - 0.001) {
         normal = p / max(length(p), 1e-5);
         return length(p) - maxRadius;
+    }
+    if (radius >= maxRadius - 0.001) {
+        normal = gradRoundedRect(p, halfSize, radius);
+        return sdRoundedRect(p, halfSize, radius);
     }
     float2 q = abs(p);
     float2 s = sign(p);
@@ -344,11 +354,13 @@ half4 main(float2 coord) {
     float2 nodeScale = max(abs($LAYER_SCALE), float2(1e-4));
     float2 scaledLocal = coord + $ORIGIN - shapeCenter;
     float2 local = scaledLocal / nodeScale;
+    if ($DEBUG_STAGE > 7.5 && $DEBUG_STAGE < 8.5) {
+        return half4($CONTENT.eval(coord));
+    }
 
     float2 normal;
     float sd = g2Sdf(local, hs, $RADIUS, normal);
     float coverage = coverageOf(sd);
-    if (coverage <= 0.0005) return half4(0.0);
     if ($DEBUG_STAGE > 0.5 && $DEBUG_STAGE < 1.5) {
         return half4(coverage, coverage, coverage, 1.0);
     }
@@ -356,7 +368,7 @@ half4 main(float2 coord) {
         // Encode the signed distance into 0..1 around a zero crossing at 0.5 so
         // the harness can recover the field.
         float encoded = clamp(0.5 + sd / (2.0 * max(hs.x, 1.0)), 0.0, 1.0);
-        return half4(encoded, encoded, encoded, coverage);
+        return half4(encoded, encoded, encoded, 1.0);
     }
 
     // Press squashes the silhouette toward the surface and deepens the band.
@@ -372,7 +384,7 @@ half4 main(float2 coord) {
     }
     if ($DEBUG_STAGE > 2.5 && $DEBUG_STAGE < 3.5) {
         float magnitude = abs(displacement) / max(abs($REFRACTION_AMOUNT), 1e-3);
-        return half4(magnitude, magnitude, magnitude, coverage);
+        return half4(magnitude, magnitude, magnitude, 1.0);
     }
 
     // Direction of the refraction. The reference deliberately uses the analytic
@@ -390,6 +402,29 @@ half4 main(float2 coord) {
         }
     }
     float2 offset = gradient * displacement;
+    if ($DEBUG_STAGE > 9.5 && $DEBUG_STAGE < 10.5) {
+        float strokeHalf = max(ceil($HIGHLIGHT_WIDTH), 0.5);
+        float sigma = max($HIGHLIGHT_WIDTH * 0.5, 0.35);
+        float rootTwoSigma = 1.41421356 * sigma;
+        // The pinned mask clips the centered stroke to the shape before applying
+        // its blur. Only the inner half contributes; including the outer half
+        // makes this edge visibly brighter and thicker than the reference.
+        float stroke = 0.5 * (erfApprox((-sd) / rootTwoSigma) - erfApprox((-strokeHalf - sd) / rootTwoSigma));
+        float facing = dot(gradient, float2(cos($HIGHLIGHT_ANGLE), sin($HIGHLIGHT_ANGLE)));
+        float directional = pow(abs(facing), max($HIGHLIGHT_FALLOFF, 0.001));
+        float mask = stroke * directional * $HIGHLIGHT_ALPHA;
+        return half4(mask, mask, mask, 1.0);
+    }
+    if ($DEBUG_STAGE > 10.5 && $DEBUG_STAGE < 11.5) {
+        float2 normalizedOffset = offset / max(abs($REFRACTION_AMOUNT), 1e-3);
+        float magnitude = abs(displacement) / max(abs($REFRACTION_AMOUNT), 1e-3);
+        return half4(
+            normalizedOffset.x * 0.5 + 0.5,
+            normalizedOffset.y * 0.5 + 0.5,
+            magnitude,
+            coverage
+        );
+    }
 
     // Sample in scene space: undo the layer scale, then apply content scale and
     // the explicit content offset the bridge supplies for nested captures.
@@ -398,7 +433,13 @@ half4 main(float2 coord) {
 
     float3 rgb;
     float alpha;
-    if ($DISPERSION > 0.5 && abs(displacement) > 0.001) {
+    if (coverage <= 0.0005) {
+        // The body is bounded by the silhouette, but the reference blurs the
+        // already-clipped rim mask as a separate post-pass. Its soft tail can
+        // extend beyond that silhouette and must survive this shader invocation.
+        rgb = float3(0.0);
+        alpha = 0.0;
+    } else if ($DISPERSION > 0.5 && abs(displacement) > 0.001) {
         // Seven-tap spectral split. The intensity term vanishes on the axes and
         // peaks in the quadrants, which is why the reference's dispersion shows
         // at the corners and not along the flat edges.
@@ -424,13 +465,13 @@ half4 main(float2 coord) {
             cyan.b / 3.0 + blue.b / 3.0 + purple.b / 3.0
         );
         alpha = (sRed.a + sOrange.a + sYellow.a + sGreen.a + sCyan.a + sBlue.a + sPurple.a) / 7.0;
-        if ($DEBUG_STAGE > 3.5 && $DEBUG_STAGE < 4.5) {
-            return half4(rgb * coverage, coverage);
-        }
     } else {
         float4 source = float4($CONTENT.eval(sampleCoord));
         rgb = unpremultiply(source);
         alpha = source.a;
+    }
+    if ($DEBUG_STAGE > 3.5 && $DEBUG_STAGE < 4.5) {
+        return half4(rgb * coverage, coverage * alpha);
     }
 
     rgb = applyColorControls(rgb, $BRIGHTNESS, $CONTRAST, $SATURATION);
@@ -452,20 +493,33 @@ half4 main(float2 coord) {
     float sampledAlpha = clamp(alpha, 0.0, 1.0);
     float3 premultiplied = rgb * sampledAlpha * (1.0 - surfaceAlpha) + surface.rgb * surfaceAlpha;
     float outputAlpha = surfaceAlpha + sampledAlpha * (1.0 - surfaceAlpha);
+    if (coverage <= 0.0005) {
+        premultiplied = float3(0.0);
+        outputAlpha = 0.0;
+    }
+    if ($DEBUG_STAGE > 8.5 && $DEBUG_STAGE < 9.5) {
+        return half4(premultiplied * coverage, outputAlpha * coverage);
+    }
 
     // --- rim highlight ----------------------------------------------------
-    // A stroke centred on the edge, blurred by half its width, clipped to the
-    // interior. Integrating the one-dimensional Gaussian across the band is the
-    // closed form of "stroke then BlurMaskFilter", and avoids the 65-tap
-    // convolution the reference's port needed to approximate it.
+        // A centered stroke is blurred, then clipped to the shape. Integrating the
+        // full symmetric stroke band is the one-dimensional Gaussian convolution;
+        // coverage applies the reference's post-blur outline clip. Integrating only
+        // the inner half and leaving the tail unclipped made a bright halo outside
+        // the capsule and changed the lower rim thickness.
+    float3 rimContribution = float3(0.0);
+    float rimSourceAlpha = 0.0;
     if ($HIGHLIGHT_STYLE > -0.5 && $HIGHLIGHT_ALPHA > 0.001) {
-        float strokeHalf = max($HIGHLIGHT_WIDTH * 0.5, 0.75);
+        float strokeHalf = max(ceil($HIGHLIGHT_WIDTH), 0.5);
         // BlurMaskFilter's radius parameter is the Gaussian sigma. The reference sets
-        // it to half the stroke width, not a quarter: at a quarter the band narrows to
-        // a spike that lands between pixel centres and reads as a hairline.
+        // it to half the stroke width.
         float sigma = max($HIGHLIGHT_WIDTH * 0.5, 0.35);
         float rootTwoSigma = 1.41421356 * sigma;
-        float stroke = 0.5 * (erfApprox((strokeHalf - sd) / rootTwoSigma) - erfApprox((-strokeHalf - sd) / rootTwoSigma));
+        float stroke = 0.5 * (
+            erfApprox((strokeHalf - sd) / rootTwoSigma) -
+            erfApprox((-strokeHalf - sd) / rootTwoSigma)
+        );
+        stroke *= coverage;
         if (stroke > 0.0005) {
             float facing = dot(gradient, float2(cos($HIGHLIGHT_ANGLE), sin($HIGHLIGHT_ANGLE)));
             float directional = pow(abs(facing), max($HIGHLIGHT_FALLOFF, 0.001));
@@ -476,45 +530,58 @@ half4 main(float2 coord) {
                 // Default: Plus blend — an additive contribution, so the colour
                 // is premultiplied by the directional intensity.
                 lightAlpha = directional * strokeAlpha;
-                highlightRgb = $HIGHLIGHT_COLOR.rgb * lightAlpha;
-                premultiplied += highlightRgb;
+                rimContribution = $HIGHLIGHT_COLOR.rgb * lightAlpha;
             } else if ($HIGHLIGHT_STYLE < 1.5) {
                 // Ambient: bright side adds, dark side removes. SrcOver in the
                 // reference, expressed here on the premultiplied result.
                 float brightSide = step(0.0, facing);
                 lightAlpha = directional * strokeAlpha;
                 float3 sideColour = brightSide > 0.5 ? $HIGHLIGHT_COLOR.rgb : float3(0.0);
-                premultiplied = premultiplied * (1.0 - lightAlpha) + sideColour * lightAlpha;
-                outputAlpha = outputAlpha * (1.0 - lightAlpha) + lightAlpha;
+                if (coverage > 0.0005) {
+                    premultiplied = premultiplied * (1.0 - lightAlpha) + sideColour * lightAlpha;
+                    outputAlpha = outputAlpha * (1.0 - lightAlpha) + lightAlpha;
+                } else {
+                    rimContribution = sideColour * lightAlpha;
+                    rimSourceAlpha = lightAlpha;
+                }
             } else {
                 // Plain: an even stroke, no directional term.
                 lightAlpha = strokeAlpha * 0.38;
-                premultiplied += $HIGHLIGHT_COLOR.rgb * lightAlpha;
+                rimContribution = $HIGHLIGHT_COLOR.rgb * lightAlpha;
             }
         }
     }
     if ($DEBUG_STAGE > 5.5 && $DEBUG_STAGE < 6.5) {
-        return half4(premultiplied, outputAlpha);
+        return half4(premultiplied * coverage + rimContribution, outputAlpha * coverage + rimSourceAlpha);
     }
 
     // --- inner shadow -----------------------------------------------------
     // The shape shifted by the offset defines where the darkening falls off; the
     // original shape clips it, so the shadow only darkens the interior. The
     // reference's sigma is the radius itself, not radius/3.
+    float innerAlpha = 0.0;
     if ($INNER_SHADOW.x > 0.0005) {
         float2 shiftedNormal;
         float shiftedSd = g2Sdf(local - float2(0.0, $INNER_SHADOW.z), hs, $RADIUS, shiftedNormal);
         float sigma = max($INNER_SHADOW.y, 0.5);
         float ring = smoothstep(-sigma, sigma, shiftedSd);
-        float innerAlpha = coverage * ring * $INNER_SHADOW.x;
-        if ($DEBUG_STAGE > 6.5) {
-            return half4(innerAlpha, innerAlpha, innerAlpha, coverage);
-        }
+        innerAlpha = coverage * ring * $INNER_SHADOW.x;
+    }
+    if ($DEBUG_STAGE > 6.5 && $DEBUG_STAGE < 7.5) {
+        return half4(innerAlpha, innerAlpha, innerAlpha, 1.0);
+    }
+    if ($INNER_SHADOW.x > 0.0005) {
         premultiplied *= (1.0 - innerAlpha);
     }
 
     float outCoverage = outputAlpha * coverage;
-    return half4(premultiplied * coverage, outCoverage);
+    if ($DEBUG_STAGE > 12.5 && $DEBUG_STAGE < 13.5) {
+        return half4(outCoverage, outCoverage, outCoverage, 1.0);
+    }
+    // The reference composites its post-blurred rim independently from the body
+    // mask. Multiplying the rim by shape coverage here clips the blur tail back
+    // to the original edge and makes the lower capsule rim visibly too narrow.
+    return half4(premultiplied * coverage + rimContribution, outCoverage + rimSourceAlpha);
 }
 
 """.trimIndent()

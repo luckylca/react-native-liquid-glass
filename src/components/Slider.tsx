@@ -29,6 +29,8 @@ import Animated, {
  */
 export interface AppSliderProps {
     value?: number;
+    /** Initial value when `value` is uncontrolled. */
+    defaultValue?: number;
     minimumValue?: number;
     maximumValue?: number;
     step?: number;
@@ -46,7 +48,8 @@ const ACTIVE_SCALE = 1.127;
 const EMPTY_KEY_POINTS: number[] = [];
 
 export const Slider = memo(function Slider({
-    value = 0,
+    value: valueProp,
+    defaultValue = 0,
     minimumValue = 0,
     maximumValue = 100,
     step = 0,
@@ -60,6 +63,9 @@ export const Slider = memo(function Slider({
     style,
 }: AppSliderProps) {
     const theme = useTheme();
+    const controlled = valueProp !== undefined;
+    const [internalValue, setInternalValue] = useState(defaultValue);
+    const value = controlled ? valueProp : internalValue;
     const embeddedInGlassOverlay = useSurfaceEnvironment() === 'glassOverlay';
     const tokens = theme.components.slider;
     // A slider inside a glass overlay keeps a solid knob: a nested lens would
@@ -100,8 +106,9 @@ export const Slider = memo(function Slider({
 
     const emitChange = useCallback((next: number) => {
         lastEmitted.current = next;
+        if (!controlled) setInternalValue(next);
         onValueChange?.(next);
-    }, [onValueChange]);
+    }, [controlled, onValueChange]);
 
     const emitComplete = useCallback((next: number) => {
         onSlidingComplete?.(next);
@@ -251,6 +258,11 @@ export const Slider = memo(function Slider({
         const amount = step > 0 ? step : range / 20;
         const direction = event.nativeEvent.actionName === 'increment' ? 1 : -1;
         const next = clamp(clampedValue + amount * direction, minimumValue, maximumValue);
+        if (Math.abs(next - clampedValue) < 0.000001) return;
+        if (!controlled) {
+            currentValue.value = next;
+            progress.value = withSpring((next - minimumValue) / range, sliderProgressIdle);
+        }
         emitChange(next);
         emitComplete(next);
     };

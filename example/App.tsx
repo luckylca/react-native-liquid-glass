@@ -1,5 +1,7 @@
 import React, { useState } from 'react';
-import { Image, Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
+import { Image, Pressable, ScrollView, StatusBar, StyleSheet, View, useWindowDimensions } from 'react-native';
+import * as ImagePicker from 'expo-image-picker';
+import type { ImageSourcePropType } from 'react-native';
 import { useSharedValue, withSpring } from 'react-native-reanimated';
 import {
     BottomSheet,
@@ -31,8 +33,12 @@ import {
     TopAppBar,
     useLiquidGlassTheme,
 } from '@newhu/react-native-liquid-glass';
+import type { ThemeMode } from '@newhu/react-native-liquid-glass';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import { ShowcaseApp } from './ShowcaseApp';
+import { ShowcaseBackdrop } from './ShowcaseBackdrop';
+import type { ShowcaseScene } from './ShowcaseBackdrop';
 
 /**
  * Standalone Liquid Glass demo.
@@ -40,22 +46,41 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
  * Runs against this package alone: the controls, the theme and the optical
  * surface all come from one install. No other UI library is present.
  *
- * The fixed fixture is mounted as the provider's real native capture source, so
- * this standalone consumer exercises the same route-scene path as an app page.
+ * Catalog routes sample a full-screen wallpaper. The fixed fixture is used only
+ * by the reference-lens route so its interaction measurements remain stable.
  */
 export default function App() {
+    const [themeMode, setThemeMode] = useState<ThemeMode>('system');
+    const [showReferenceDemo, setShowReferenceDemo] = useState(false);
+    // The reference catalog landing page is a solid canvas. Detail examples
+    // switch to the wallpaper when their route is selected.
+    const [sceneMode, setSceneMode] = useState<ShowcaseScene>('light');
+    const [wallpaper, setWallpaper] = useState<ImageSourcePropType>();
+    const pickWallpaper = async () => {
+        const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'] });
+        if (!result.canceled && result.assets[0]) setWallpaper({ uri: result.assets[0].uri });
+    };
     return (
         <GestureHandlerRootView style={{ flex: 1 }}>
+            <StatusBar hidden />
             {/* SafeAreaView reads from context; without a provider above it the demo
                 crashes on mount with "No safe area value available". */}
             <SafeAreaProvider>
-                {/* The scene has to be handed to the provider as `backdrop`: that is
-                    what mounts the capture source and the surface host. Without it the
-                    provider only supplies theme tokens, every surface resolves to the
-                    local renderer, and the controls draw their material through a view
-                    that owns no motion springs. */}
-                <LiquidGlassProvider mode="system" backdrop={<SceneImage />}>
-                    <Demo />
+                {/* Each catalog page samples its visible wallpaper. The optical parity
+                    route swaps in the fixed fixture so its measurements stay stable. */}
+                <LiquidGlassProvider mode={themeMode} backdrop={showReferenceDemo ? <SceneImage /> : <ShowcaseBackdrop image={wallpaper} mode={sceneMode} />}>
+                    {showReferenceDemo ? (
+                        <Demo onExit={() => setShowReferenceDemo(false)} />
+                    ) : (
+                        <ShowcaseApp
+                            mode={themeMode}
+                            backgroundImage={wallpaper}
+                            onModeChange={setThemeMode}
+                            onPickImage={pickWallpaper}
+                            onOpenReference={() => setShowReferenceDemo(true)}
+                            onBackdropModeChange={setSceneMode}
+                        />
+                    )}
                 </LiquidGlassProvider>
             </SafeAreaProvider>
         </GestureHandlerRootView>
@@ -80,7 +105,7 @@ function SceneImage() {
     );
 }
 
-function Demo() {
+function Demo({ onExit }: { onExit?: () => void } = {}) {
     const { width, height } = useWindowDimensions();
     const theme = useLiquidGlassTheme();
     const [tab, setTab] = useState(0);
@@ -110,7 +135,7 @@ function Demo() {
                     color="#FFFFFF"
                     style={{ position: 'absolute', top: 24, left: 16 }}
                 >
-                    npm tarball · GlassSurface · 112 × 52 dp · touch {parityTaps}
+                    npm tarball · GlassSurface · 252 × 88 dp · touch {parityTaps}
                 </Text>
                 <GlassSurface
                     variant="control"
@@ -126,7 +151,7 @@ function Demo() {
                         opticsModel: 'referenceParity',
                         referenceHighlightStyle: 'default',
                         referenceInteractionProfile: 'button',
-                        radius: 26,
+                        radius: 44,
                         surfaceColor: { light: 'transparent', dark: 'transparent' },
                         opacity: 1,
                         blurRadius: 2,
@@ -144,11 +169,11 @@ function Demo() {
                     }}
                     style={{
                         position: 'absolute',
-                        left: (width - 112) / 2,
-                        top: (height - 52) / 2,
-                        width: 112,
-                        height: 52,
-                        borderRadius: 26,
+                        left: (width - 252) / 2,
+                        top: (height - 88) / 2,
+                        width: 252,
+                        height: 88,
+                        borderRadius: 44,
                     }}
                 >
                     <Pressable
@@ -165,7 +190,7 @@ function Demo() {
                     />
                 </GlassSurface>
                 <Pressable
-                    onPress={() => setShowParity(false)}
+                    onPress={() => onExit ? onExit() : setShowParity(false)}
                     style={{ position: 'absolute', left: 16, bottom: 30, padding: 12 }}
                 >
                     <Text type="body1" color="#FFFFFF">返回组件目录</Text>

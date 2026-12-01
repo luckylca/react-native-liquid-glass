@@ -118,6 +118,7 @@ public class GlassMaterial(
             saturation = 1.5f,
             highlightStyle = GlassHighlight.Default(),
             highlightWidthPx = 0.5f * density,
+            highlightAlpha = 0.5f,
             shadow = GlassShadow(
                 radiusPx = 24f * density,
                 offsetYPx = (24f / 6f) * density,

@@ -270,47 +270,43 @@ class InteractionTrajectoryTest {
     }
 
     @Test
-    fun the_animation_advances_monotonically_frame_by_frame() {
-        // No frame may move the press progress backwards on the way in. A spring
-        // evaluated at a single elapsed time can still be sampled out of order if
-        // the clock is mishandled, and that reads as a flicker.
+    fun the_button_press_follows_the_reference_underdamped_trajectory() {
+        // Buttons use the reference's 0.5 damping ratio: progress rises through
+        // the target, eases back, and keeps optical intensity bounded.
         val fixture = fixture(GlassInteractionKind.BUTTON)
         fixture.driver.press()
-        var previous = 0f
+        var peak = 0f
+        var final = 0f
         for (frame in 0 until 60) {
             fixture.frame(1)
             val current = fixture.driver.state.pressProgress
-            assertTrue(
-                "frame $frame went backwards: $previous -> $current",
-                current >= previous - 1e-5f,
-            )
-            previous = current
+            val optical = fixture.driver.state.opticalProgress
+            peak = maxOf(peak, current)
+            final = current
+            assertTrue("press progress must remain non-negative, was $current", current >= 0f)
+            assertTrue("optical progress must remain bounded, was $optical", optical in 0f..1f)
+            assertEquals("optics use the bounded press value", current.coerceIn(0f, 1f), optical, 1e-6f)
         }
-        assertTrue("must have finished the press, was $previous", previous > 0.99f)
+        assertTrue("the reference spring should overshoot, peak was $peak", peak > 1.1f)
+        assertTrue("the spring should ease back after its peak, final was $final", final < peak)
+        assertTrue("the spring should remain near its pressed state, final was $final", final > 0.98f)
     }
 
     @Test
-    fun the_press_and_optical_progress_are_independent_quantities() {
-        // The optical ramp is a separate spring from the geometric press, which is
-        // what lets the rim deepen slightly out of phase with the body. Reading one
-        // for the other would couple the highlight to the squash.
-        // The two are separate springs with separate start values, which is what
-        // lets a material retune the optical ramp without changing the squash. This
-        // asserts the plumbing rather than a difference in the numbers: with the
-        // reference's constants both springs are critically damped and driven from
-        // the same targets, so they legitimately produce the same curve. Asserting
-        // they differ would encode a visual characteristic the reference does not
-        // have.
+    fun the_button_optical_progress_clamps_the_press_overshoot() {
+        // The optical channel follows the same spring but clamps at one, preventing
+        // overbright highlights while the body completes its reference overshoot.
         val fixture = fixture(GlassInteractionKind.BUTTON)
         fixture.driver.press()
         for (frame in 0 until 40) {
             fixture.frame(1)
             val press = fixture.driver.state.pressProgress
             val optical = fixture.driver.state.opticalProgress
-            assertTrue("press must stay in range, was $press", press in 0f..1.001f)
+            assertTrue("press must stay finite and non-negative, was $press", press.isFinite() && press >= 0f)
             assertTrue("optical must stay in range, was $optical", optical in 0f..1.001f)
+            assertEquals("optics track the bounded press spring", press.coerceIn(0f, 1f), optical, 1e-6f)
         }
-        assertTrue("progress must reach its target", fixture.driver.state.pressProgress > 0.99f)
+        assertTrue("button press remains near its target", fixture.driver.state.pressProgress > 0.98f)
         assertTrue("optics must reach its target", fixture.driver.state.opticalProgress > 0.99f)
     }
 }

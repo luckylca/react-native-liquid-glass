@@ -1,23 +1,29 @@
 import React, { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { findNodeHandle, Platform, StyleSheet, View } from 'react-native';
 import type { ColorValue, LayoutChangeEvent, StyleProp, ViewProps, ViewStyle } from 'react-native';
-import Animated, { useAnimatedProps } from 'react-native-reanimated';
+import Animated, { useAnimatedProps, useAnimatedStyle } from 'react-native-reanimated';
 import type { AnimatedStyle, SharedValue } from 'react-native-reanimated';
 import { LocalGlassMaterial } from './LocalGlassMaterial';
 import type { GlassSurfaceRole } from './surfaceRendererPolicy';
 import { getGlassNativeEngine, subscribeGlassNativeEngine } from './glassNativeEngine';
 import type { GlassNativeEngine } from './glassNativeEngine';
+import { forwardPointerToSurface, forwardValueToSurface } from './glassController';
 import { CoreGlassCaptureSource, CoreGlassSurfaceView, LegacyGlassCaptureSource, LegacyGlassSurfaceView } from './nativeGlassViews';
 import type { GlassCaptureSourceProps, NativeGlassSurfaceProps } from './nativeGlassViews';
 import type { GlassMaterialTokens, GlassTokens, GlassVariant } from './types';
+import type { GlassPointerEventSink, GlassValueEventSink } from './pointerEventBridge';
 
 type NativeBackdropSurfaceProps = NativeGlassSurfaceProps & {
+    /** Direct high-frequency event channel; consumed here and never sent as a native prop. */
+    pointerEventSink?: GlassPointerEventSink;
+    /** Direct high-frequency knob channel; consumed here and never sent as a native prop. */
+    valueEventSink?: GlassValueEventSink;
     animatedProps?: Partial<Pick<NativeGlassSurfaceProps, 'interactionProgress' | 'interactionPointX' | 'interactionPointY' | 'interactionVelocityX' | 'interactionVelocityY' | 'motionX' | 'motionY' | 'toggleFraction'>>;
 };
 
 const AnimatedLegacyGlassSurfaceView = Animated.createAnimatedComponent(LegacyGlassSurfaceView) as unknown as React.ComponentType<NativeBackdropSurfaceProps>;
 const AnimatedCoreGlassSurfaceView = CoreGlassSurfaceView
-    ? Animated.createAnimatedComponent(CoreGlassSurfaceView) as unknown as React.ComponentType<NativeBackdropSurfaceProps>
+    ? Animated.createAnimatedComponent(CoreGlassSurfaceView) as unknown as React.ComponentType<NativeBackdropSurfaceProps & React.RefAttributes<View>>
     : null;
 
 export interface GlassRuntime {
@@ -29,6 +35,46 @@ export interface GlassRuntime {
 const GlassRuntimeContext = createContext<GlassRuntime | null>(null);
 const GlassCaptureSourceContext = createContext<string | null>(null);
 const GlassNativeEngineContext = createContext<GlassNativeEngine>('legacy');
+const GlassRouteTransitionContext = createContext<SharedValue<number> | null>(null);
+const GlassPortalScrollContext = createContext<{
+    offsets: readonly SharedValue<number>[];
+    layoutRevision: number;
+}>({ offsets: [], layoutRevision: 0 });
+
+/** Keeps backdrop surfaces aligned with content inside a scroll container. */
+export function GlassPortalScrollScope({
+    scrollOffset,
+    layoutRevision = 0,
+    children,
+}: {
+    scrollOffset: SharedValue<number>;
+    /** Increment after content reflow so surfaces can refresh their window frames. */
+    layoutRevision?: number;
+    children: React.ReactNode;
+}) {
+    const parent = useContext(GlassPortalScrollContext);
+    const value = useMemo(() => ({
+        offsets: [...parent.offsets, scrollOffset],
+        layoutRevision: parent.layoutRevision + layoutRevision,
+    }), [layoutRevision, parent, scrollOffset]);
+    return <GlassPortalScrollContext.Provider value={value}>{children}</GlassPortalScrollContext.Provider>;
+}
+
+/**
+ * Shares a route's horizontal transition with portaled glass surfaces.
+ * Backdrop surfaces live in a host-level overlay, so an ancestor transform is
+ * not inherited automatically. This scope keeps their window frames and the
+ * visible React Native content on the same animation value.
+ */
+export function GlassRouteTransitionScope({
+    translateX,
+    children,
+}: {
+    translateX: SharedValue<number>;
+    children: React.ReactNode;
+}) {
+    return <GlassRouteTransitionContext.Provider value={translateX}>{children}</GlassRouteTransitionContext.Provider>;
+}
 
 export function useGlassReducedMotion() {
     return useContext(GlassRuntimeContext)?.reducedMotion ?? false;
@@ -69,17 +115,27 @@ interface SurfaceEntry {
     /** Paint the surface's own children above the glass instead of into the scene it samples. */
     contentAboveGlass: boolean;
     content?: React.ReactNode;
+    /** Layout applied to the visible copy when content is portaled above the glass. */
+    contentStyle?: StyleProp<ViewStyle>;
     interactive: boolean;
     continuous: boolean;
     sharedSource: boolean;
     captureProbe: boolean;
     opticalProgress?: SharedValue<number>;
+    portalTransformStyle?: AnimatedStyle<ViewStyle>;
+    portalTranslateX?: SharedValue<number>;
+    portalScaleX?: SharedValue<number>;
+    portalScaleY?: SharedValue<number>;
     /** Pointer event stream for the native motion driver; it owns the spring. */
     pointerEvent?: SharedValue<string>;
     /** The same stream as plain state; this is what the native prop receives. */
     pointerEventValue?: string;
+    /** Direct native path for pointer samples that should not rerender portal surfaces. */
+    pointerEventSink?: GlassPointerEventSink;
     /** Knob value stream for value-driven lenses; see useGlassKnobMotion. */
     valueEvent?: string;
+    /** Direct native path for knob values that should not rerender portal surfaces. */
+    valueEventSink?: GlassValueEventSink;
     opticalToggleFraction?: SharedValue<number>;
     /** Deterministic progress used by reference-capture fixtures. */
     opticalProgressValue?: number;
@@ -91,6 +147,10 @@ interface SurfaceEntry {
     opticalMotionX?: SharedValue<number>;
     opticalMotionY?: SharedValue<number>;
     materialOverrides?: Partial<GlassMaterialTokens>;
+    shapeMaskText?: string;
+    shapeMaskFontSize?: number;
+    shapeMaskFontWeight?: number;
+    progressiveBlurIntensity?: number;
     displacementOnlyDebug: boolean;
     animatedStyle?: AnimatedStyle<ViewStyle>;
     placement?: 'layout' | 'bottom' | 'center';
@@ -101,6 +161,8 @@ interface SurfaceEntry {
 interface OverlayEntry {
     children: React.ReactNode;
     style?: AnimatedStyle<ViewStyle>;
+    frame?: SurfaceFrame;
+    contentStyle?: AnimatedStyle<ViewStyle>;
     zIndex: number;
 }
 
@@ -148,18 +210,23 @@ function sameSurface(previous: SurfaceEntry, next: SurfaceEntry) {
         previous.positioning === next.positioning && previous.samplingSource === next.samplingSource &&
         previous.samplingProviderId === next.samplingProviderId &&
         previous.tintColor === next.tintColor && previous.portalContent === next.portalContent &&
-        previous.contentAboveGlass === next.contentAboveGlass && previous.content === next.content &&
+        previous.contentAboveGlass === next.contentAboveGlass && previous.content === next.content && previous.contentStyle === next.contentStyle &&
         previous.variant === next.variant && previous.interactive === next.interactive && previous.continuous === next.continuous &&
         previous.sharedSource === next.sharedSource && previous.captureProbe === next.captureProbe &&
-        previous.opticalProgress === next.opticalProgress && previous.pointerEvent === next.pointerEvent && previous.pointerEventValue === next.pointerEventValue && previous.valueEvent === next.valueEvent && previous.opticalToggleFraction === next.opticalToggleFraction && previous.opticalProgressValue === next.opticalProgressValue && previous.opticalPointX === next.opticalPointX && previous.opticalPointY === next.opticalPointY && previous.opticalMotionX === next.opticalMotionX && previous.opticalMotionY === next.opticalMotionY &&
+        previous.opticalProgress === next.opticalProgress && previous.portalTransformStyle === next.portalTransformStyle && previous.portalTranslateX === next.portalTranslateX && previous.portalScaleX === next.portalScaleX && previous.portalScaleY === next.portalScaleY && previous.pointerEvent === next.pointerEvent && previous.pointerEventValue === next.pointerEventValue && previous.pointerEventSink === next.pointerEventSink && previous.valueEvent === next.valueEvent && previous.valueEventSink === next.valueEventSink && previous.opticalToggleFraction === next.opticalToggleFraction && previous.opticalProgressValue === next.opticalProgressValue && previous.opticalPointX === next.opticalPointX && previous.opticalPointY === next.opticalPointY && previous.opticalMotionX === next.opticalMotionX && previous.opticalMotionY === next.opticalMotionY &&
         previous.opticalVelocityX === next.opticalVelocityX && previous.opticalVelocityY === next.opticalVelocityY &&
         previous.materialOverrides === next.materialOverrides && previous.displacementOnlyDebug === next.displacementOnlyDebug &&
+        previous.shapeMaskText === next.shapeMaskText && previous.shapeMaskFontSize === next.shapeMaskFontSize && previous.shapeMaskFontWeight === next.shapeMaskFontWeight &&
+        previous.progressiveBlurIntensity === next.progressiveBlurIntensity &&
         previous.animatedStyle === next.animatedStyle && previous.placement === next.placement &&
         previous.bottomInset === next.bottomInset && previous.zIndex === next.zIndex;
 }
 
 function sameOverlay(previous: OverlayEntry, next: OverlayEntry) {
-    return previous.children === next.children && previous.style === next.style && previous.zIndex === next.zIndex;
+    return previous.children === next.children && previous.style === next.style &&
+        previous.frame?.x === next.frame?.x && previous.frame?.y === next.frame?.y &&
+        previous.frame?.width === next.frame?.width && previous.frame?.height === next.frame?.height &&
+        previous.contentStyle === next.contentStyle && previous.zIndex === next.zIndex;
 }
 
 function selectBalancedShaderSurfaces(entries: [string, SurfaceEntry][]) {
@@ -176,6 +243,8 @@ interface GlassHostContextValue {
     defaultSamplingSource: GlassSamplingSource;
     hostRef: React.RefObject<View | null>;
     updateSurface: (id: string, entry: SurfaceEntry) => void;
+    updateOverlay: (id: string, entry: OverlayEntry) => void;
+    removeOverlay: (id: string) => void;
     remove: (id: string) => void;
 }
 
@@ -220,17 +289,43 @@ function NativeBackdropSurface({
     sdfOuterShadowOffsetY,
     sdfInnerShadowAlpha,
     sdfInnerShadowExtent,
+    shapeMaskText,
+    shapeMaskFontSize,
+    shapeMaskFontWeight,
     sharedPassOrder,
     sharedPassZIndex,
+    pointerEventSink,
+    valueEventSink,
     ...props
 }: NativeBackdropSurfaceProps) {
     const nativeEngine = useContext(GlassNativeEngineContext);
+    const nativeViewRef = useRef<View>(null);
+    useEffect(() => {
+        const viewTag = nativeEngine === 'core' && nativeViewRef.current
+            ? findNodeHandle(nativeViewRef.current)
+            : null;
+        if (pointerEventSink) {
+            pointerEventSink.current = viewTag == null
+                ? null
+                : (payload) => forwardPointerToSurface(viewTag, payload);
+        }
+        if (valueEventSink) {
+            valueEventSink.current = viewTag == null
+                ? null
+                : (payload) => forwardValueToSurface(viewTag, payload);
+        }
+        return () => {
+            if (pointerEventSink) pointerEventSink.current = null;
+            if (valueEventSink) valueEventSink.current = null;
+        };
+    }, [nativeEngine, pointerEventSink, valueEventSink]);
     // 'core' is the default, but the core view only exists on Android. Falling back
     // to the legacy view there keeps iOS and any missing registration drawing
     // something instead of nothing.
     if (nativeEngine === 'core' && AnimatedCoreGlassSurfaceView) {
         return (
             <AnimatedCoreGlassSurfaceView
+                ref={nativeViewRef}
                 {...props}
                 sharedPassOrder={sharedPassOrder}
                 sharedPassZIndex={sharedPassZIndex}
@@ -244,6 +339,9 @@ function NativeBackdropSurface({
                 sdfOuterShadowOffsetY={sdfOuterShadowOffsetY}
                 sdfInnerShadowAlpha={sdfInnerShadowAlpha}
                 sdfInnerShadowExtent={sdfInnerShadowExtent}
+                shapeMaskText={shapeMaskText}
+                shapeMaskFontSize={shapeMaskFontSize}
+                shapeMaskFontWeight={shapeMaskFontWeight}
             />
         );
     }
@@ -333,7 +431,11 @@ export function GlassMaterialProvider({ children, backdrop, themeBackdrop, theme
     const generatedProviderId = useId();
     const providerId = providerIdProp ?? generatedProviderId;
     const routeSceneProviderId = backdrop !== undefined ? providerId : null;
-    const themeBackdropProviderId = useId();
+    const generatedThemeBackdropProviderId = useId();
+    // When a separate stable theme backdrop was not supplied, the provider's
+    // base backdrop is the stable scene. Aliasing its id avoids recording that
+    // exact scene into a second native source just to support inline lenses.
+    const themeBackdropProviderId = themeBackdrop !== undefined ? generatedThemeBackdropProviderId : providerId;
     const surfaceRegistryRef = useRef<EntryRegistry<SurfaceEntry> | null>(null);
     const overlayRegistryRef = useRef<EntryRegistry<OverlayEntry> | null>(null);
     if (!surfaceRegistryRef.current) surfaceRegistryRef.current = createEntryRegistry();
@@ -351,12 +453,16 @@ export function GlassMaterialProvider({ children, backdrop, themeBackdrop, theme
         overlayRegistry.update(id, entry, sameOverlay);
     }, [overlayRegistry]);
 
+    const removeOverlay = useCallback((id: string) => {
+        overlayRegistry.remove(id);
+    }, [overlayRegistry]);
+
     const remove = useCallback((id: string) => {
         surfaceRegistry.remove(id);
         overlayRegistry.remove(id);
     }, [surfaceRegistry, overlayRegistry]);
 
-    const context = useMemo(() => ({ providerId, routeSceneProviderId, themeBackdropProviderId, inlineBackdropByDefault, defaultSamplingSource, hostRef, updateSurface, remove }), [providerId, routeSceneProviderId, themeBackdropProviderId, inlineBackdropByDefault, defaultSamplingSource, updateSurface, remove]);
+    const context = useMemo(() => ({ providerId, routeSceneProviderId, themeBackdropProviderId, inlineBackdropByDefault, defaultSamplingSource, hostRef, updateSurface, updateOverlay, removeOverlay, remove }), [providerId, routeSceneProviderId, themeBackdropProviderId, inlineBackdropByDefault, defaultSamplingSource, updateSurface, updateOverlay, removeOverlay, remove]);
     const overlayContext = useMemo(() => ({ providerId, updateOverlay, remove }), [providerId, updateOverlay, remove]);
     const hasSeparateBackdrop = backdrop !== undefined;
     const recording = active && tokens.enabled;
@@ -468,7 +574,17 @@ function GlassRouteOverlayLayer({ registry, enabled }: { registry: EntryRegistry
 const RouteOverlayView = React.memo(function RouteOverlayView({ entry }: { entry: OverlayEntry }) {
     return (
         <Animated.View pointerEvents="box-none" style={[StyleSheet.absoluteFill, entry.style, { zIndex: entry.zIndex }]}>
-            {entry.children}
+            {entry.frame ? (
+                <Animated.View
+                    pointerEvents="box-none"
+                    style={[
+                        { position: 'absolute', left: entry.frame.x, top: entry.frame.y, width: entry.frame.width, height: entry.frame.height },
+                        entry.contentStyle,
+                    ]}
+                >
+                    {entry.children}
+                </Animated.View>
+            ) : entry.children}
         </Animated.View>
     );
 });
@@ -478,7 +594,9 @@ const PortalGlassSurface = React.memo(function PortalGlassSurface({ providerId, 
     const opticalProgress = entry.opticalProgress;
     const pointerEvent = entry.pointerEvent;
     const pointerEventValue = entry.pointerEventValue;
+    const pointerEventSink = entry.pointerEventSink;
     const valueEvent = entry.valueEvent;
+    const valueEventSink = entry.valueEventSink;
     const opticalToggleFraction = entry.opticalToggleFraction;
     const opticalProgressValue = entry.opticalProgressValue;
     const opticalPointX = entry.opticalPointX;
@@ -493,13 +611,20 @@ const PortalGlassSurface = React.memo(function PortalGlassSurface({ providerId, 
         interactionPointX: opticalPointX?.value,
         interactionPointY: opticalPointY?.value,
         interactionProgress: opticalProgressValue ?? opticalProgress?.value ?? 0,
-        pointerEvent: pointerEvent?.value,
         toggleFraction: opticalToggleFraction?.value ?? 0,
         motionX: opticalMotionX ? Math.max(-1, Math.min(1, opticalMotionX.value / 1800)) : undefined,
         motionY: opticalMotionY ? Math.max(-1, Math.min(1, opticalMotionY.value / 1800)) : undefined,
-    }), [opticalPointX, opticalPointY, opticalVelocityX, opticalVelocityY, opticalProgress, pointerEvent, pointerEventValue, valueEvent, opticalToggleFraction, opticalProgressValue, opticalMotionX, opticalMotionY]);
+    }), [opticalPointX, opticalPointY, opticalVelocityX, opticalVelocityY, opticalProgress, pointerEventValue, valueEvent, opticalToggleFraction, opticalProgressValue, opticalMotionX, opticalMotionY]);
     if (!runtime) return null;
     const { tokens, dark, reducedMotion } = runtime;
+    // Backdrop glass is drawn in a sibling overlay, above the actual control.
+    // Some native render backends still participate in Android hit testing even
+    // with pointerEvents="none" on the native view itself, so make the whole
+    // portal subtree untargetable for passive lenses. Keep box-none where its
+    // React content or an explicitly interactive surface needs to receive input.
+    const portalPointerEvents = entry.interactive || entry.portalContent || entry.contentAboveGlass
+        ? 'box-none'
+        : 'none';
     const material = entry.materialOverrides
         ? { ...tokens.materials[entry.variant], ...entry.materialOverrides }
         : tokens.materials[entry.variant];
@@ -515,6 +640,10 @@ const PortalGlassSurface = React.memo(function PortalGlassSurface({ providerId, 
             sharedPassZIndex={entry.zIndex}
             sharedPassOrder={drawOrder}
             opticsModel={material.opticsModel}
+            shapeMaskText={entry.shapeMaskText}
+            shapeMaskFontSize={entry.shapeMaskFontSize}
+            shapeMaskFontWeight={entry.shapeMaskFontWeight}
+            progressiveBlurIntensity={entry.progressiveBlurIntensity}
             depthEffect={material.referenceDepthEffect ?? false}
             highlightStyle={material.referenceHighlightStyle}
             interactionProfile={material.referenceInteractionProfile}
@@ -549,7 +678,9 @@ const PortalGlassSurface = React.memo(function PortalGlassSurface({ providerId, 
             // prop setter, so a gesture sent only there is silently dropped and the
             // native driver never sees a single event.
             pointerEvent={entry.pointerEventValue}
+            pointerEventSink={pointerEventSink}
             valueEvent={entry.valueEvent}
+            valueEventSink={valueEventSink}
             saturation={material.saturation}
             chromaticAberration={material.opticsModel === 'referenceParity' || tokens.quality === 'high' || entry.variant === 'tabSelectionLens'
                 ? material.chromaticAberration
@@ -589,12 +720,13 @@ const PortalGlassSurface = React.memo(function PortalGlassSurface({ providerId, 
     if (entry.placement === 'bottom' || entry.placement === 'center') {
         return (
             <Animated.View
-                pointerEvents="box-none"
+                pointerEvents={portalPointerEvents}
                 style={[
                     StyleSheet.absoluteFill,
                     entry.placement === 'center' ? styles.centerPlacement : styles.bottomPlacement,
                     entry.placement === 'bottom' && entry.bottomInset != null ? { paddingBottom: entry.bottomInset } : undefined,
                     entry.animatedStyle,
+                    entry.portalTransformStyle,
                     { zIndex: entry.zIndex },
                 ]}
             >
@@ -605,7 +737,7 @@ const PortalGlassSurface = React.memo(function PortalGlassSurface({ providerId, 
 
     const portalContent = entry.portalContent && entry.placement === 'layout' ? (
         <View
-            pointerEvents="none"
+            pointerEvents="box-none"
             accessible={false}
             accessibilityElementsHidden
             importantForAccessibility="no-hide-descendants"
@@ -617,11 +749,12 @@ const PortalGlassSurface = React.memo(function PortalGlassSurface({ providerId, 
 
     return (
         <Animated.View
-            pointerEvents="box-none"
+            pointerEvents={portalPointerEvents}
             style={[
                 styles.portalSurface,
                 { left: entry.frame.x, top: entry.frame.y, width: entry.frame.width, height: entry.frame.height },
                 entry.positioning === 'floating' ? entry.animatedStyle : undefined,
+                entry.portalTransformStyle,
                 { zIndex: entry.zIndex },
             ]}
         >
@@ -631,7 +764,7 @@ const PortalGlassSurface = React.memo(function PortalGlassSurface({ providerId, 
                     pointerEvents="box-none"
                     style={[StyleSheet.absoluteFillObject, { borderRadius: material.radius }, styles.contentAboveGlass]}
                 >
-                    {entry.content}
+                    <View style={entry.contentStyle}>{entry.content}</View>
                 </View>
             ) : null}
             {portalContent}
@@ -643,9 +776,13 @@ const PortalFallbackSurface = React.memo(function PortalFallbackSurface({ entry 
     const runtime = useContext(GlassRuntimeContext);
     if (!runtime) return null;
     const { tokens, dark } = runtime;
+    const portalPointerEvents = entry.interactive || entry.portalContent || entry.contentAboveGlass
+        ? 'box-none'
+        : 'none';
     const material = tokens.materials[entry.variant];
     const fallbackSurface = (
         <View
+            pointerEvents="none"
             style={[
                 styles.fallbackSurface,
                 entry.placement === 'layout'
@@ -664,12 +801,13 @@ const PortalFallbackSurface = React.memo(function PortalFallbackSurface({ entry 
     if (entry.placement === 'bottom' || entry.placement === 'center') {
         return (
             <Animated.View
-                pointerEvents="box-none"
+                pointerEvents={portalPointerEvents}
                 style={[
                     StyleSheet.absoluteFill,
                     entry.placement === 'center' ? styles.centerPlacement : styles.bottomPlacement,
                     entry.placement === 'bottom' && entry.bottomInset != null ? { paddingBottom: entry.bottomInset } : undefined,
                     entry.animatedStyle,
+                    entry.portalTransformStyle,
                     { zIndex: entry.zIndex },
                 ]}
             >
@@ -680,11 +818,12 @@ const PortalFallbackSurface = React.memo(function PortalFallbackSurface({ entry 
 
     return (
         <Animated.View
-            pointerEvents="box-none"
+            pointerEvents={portalPointerEvents}
             style={[
                 styles.portalSurface,
                 { left: entry.frame.x, top: entry.frame.y, width: entry.frame.width, height: entry.frame.height },
                 entry.animatedStyle,
+                entry.portalTransformStyle,
                 { zIndex: entry.zIndex },
             ]}
         >
@@ -707,6 +846,8 @@ export interface GlassSurfaceProps {
     tintColor?: ColorValue;
     /** Content drawn above a portaled glass body, such as a control label. */
     portalContent?: React.ReactNode;
+    /** Touch/accessibility content hosted above the glass portal's native view. */
+    portalInteractionContent?: React.ReactNode;
     /**
      * `aboveGlass` keeps the children out of the scene the glass samples, so a
      * content-bearing surface refracts what is behind it instead of its own text.
@@ -733,8 +874,12 @@ export interface GlassSurfaceProps {
     pointerEvent?: SharedValue<string>;
     /** The same stream as plain state; this is what the native prop receives. */
     pointerEventValue?: string;
+    /** Direct native path for pointer samples that should not rerender portal surfaces. */
+    pointerEventSink?: GlassPointerEventSink;
     /** Knob value stream for value-driven lenses; see useGlassKnobMotion. */
     valueEvent?: string;
+    /** Direct native path for knob values that should not rerender portal surfaces. */
+    valueEventSink?: GlassValueEventSink;
     /** Live thumb fraction for CombinedBackdrop controls such as Toggle. */
     opticalToggleFraction?: SharedValue<number>;
     /** Controlled static progress for deterministic reference snapshots. */
@@ -749,13 +894,29 @@ export interface GlassSurfaceProps {
     opticalMotionX?: SharedValue<number>;
     /** UI-thread vertical velocity in dp/s, forwarded without React renders. */
     opticalMotionY?: SharedValue<number>;
+    /** UI-thread motion applied only when the procedural local renderer is used. */
+    fallbackAnimatedStyle?: AnimatedStyle<ViewStyle>;
     /** Native material overrides, primarily used by the optical debug screen. */
     materialOverrides?: Partial<GlassMaterialTokens>;
+    /** Text silhouette sampled as an SDF mask for custom glass lettering (Android core). */
+    shapeMaskText?: string;
+    shapeMaskFontSize?: number;
+    shapeMaskFontWeight?: number;
+    /** Alpha-mask reference blur from opaque at the top to clear at the bottom. */
+    progressiveBlurIntensity?: number;
     /** Show only the re-sampled backdrop, with tint and lighting removed. */
     displacementOnlyDebug?: boolean;
     style?: StyleProp<ViewStyle>;
     contentStyle?: StyleProp<ViewStyle>;
+    /** Observe the measured surface bounds without replacing portal measurement. */
+    onLayout?: ViewProps['onLayout'];
     animatedStyle?: AnimatedStyle<ViewStyle>;
+    /** UI-thread translation for the portaled backing, independent of its measured frame. */
+    portalTranslateX?: SharedValue<number>;
+    /** UI-thread horizontal scale for the portaled backing, independent of layout measurement. */
+    portalScaleX?: SharedValue<number>;
+    /** UI-thread vertical scale for the portaled backing, independent of layout measurement. */
+    portalScaleY?: SharedValue<number>;
     placement?: 'layout' | 'bottom' | 'center';
     bottomInset?: number;
     zIndex?: number;
@@ -782,6 +943,7 @@ export const GlassSurface = React.memo(function GlassSurface({
     samplingSource,
     tintColor,
     portalContent,
+    portalInteractionContent,
     contentPlacement = 'inFlow',
     inlineBackdrop,
     intrinsicInlineBackdrop = false,
@@ -794,7 +956,9 @@ export const GlassSurface = React.memo(function GlassSurface({
     opticalProgress,
     pointerEvent,
     pointerEventValue,
+    pointerEventSink,
     valueEvent,
+    valueEventSink,
     opticalToggleFraction,
     opticalProgressValue,
     opticalPointX,
@@ -803,11 +967,20 @@ export const GlassSurface = React.memo(function GlassSurface({
     opticalVelocityY,
     opticalMotionX,
     opticalMotionY,
+    fallbackAnimatedStyle,
     materialOverrides,
+    shapeMaskText,
+    shapeMaskFontSize = 0,
+    shapeMaskFontWeight = 700,
+    progressiveBlurIntensity = 0,
     displacementOnlyDebug = false,
     style,
     contentStyle,
+    onLayout: onLayoutProp,
     animatedStyle,
+    portalTranslateX,
+    portalScaleX,
+    portalScaleY,
     placement = 'layout',
     bottomInset,
     zIndex = 1,
@@ -818,6 +991,30 @@ export const GlassSurface = React.memo(function GlassSurface({
     const host = useContext(GlassHostContext);
     const captureSourceProviderId = useContext(GlassCaptureSourceContext);
     const scopeActive = useContext(GlassScopeActiveContext);
+    const routeTransitionX = useContext(GlassRouteTransitionContext);
+    const portalScroll = useContext(GlassPortalScrollContext);
+    const portalTransformStyle = useAnimatedStyle(() => {
+        let scrollY = 0;
+        for (let index = 0; index < portalScroll.offsets.length; index += 1) {
+            scrollY += portalScroll.offsets[index].value;
+        }
+        return {
+            transform: [
+                { translateX: (routeTransitionX?.value ?? 0) + (portalTranslateX?.value ?? 0) },
+                { translateY: -scrollY },
+                ...(portalScaleX ? [{ scaleX: portalScaleX.value }] : []),
+                ...(portalScaleY ? [{ scaleY: portalScaleY.value }] : []),
+            ],
+        };
+    }, [portalScroll.offsets, routeTransitionX, portalTranslateX, portalScaleX, portalScaleY]);
+    const portalOffsetStyle = useAnimatedStyle(() => ({
+        transform: [
+            ...(portalTranslateX ? [{ translateX: portalTranslateX.value }] : []),
+            ...(portalScaleX ? [{ scaleX: portalScaleX.value }] : []),
+            ...(portalScaleY ? [{ scaleY: portalScaleY.value }] : []),
+        ],
+    }), [portalTranslateX, portalScaleX, portalScaleY]);
+    const hasPortalMotion = portalTranslateX != null || portalScaleX != null || portalScaleY != null;
     const resolvedPositioning = positioning ?? (renderMode === 'backdrop' ? 'floating' : 'inFlow');
     const themeMaterial = runtime?.tokens.materials[variant];
     const referenceParity = themeMaterial?.opticsModel === 'referenceParity';
@@ -857,15 +1054,31 @@ export const GlassSurface = React.memo(function GlassSurface({
         // to the full-screen sibling overlay.
         view.measureInWindow((viewX, viewY, width, height) => {
             hostNode.measureInWindow((hostX, hostY) => {
-                const next = { x: viewX - hostX, y: viewY - hostY, width, height };
+                // measureInWindow includes the route container's transform.
+                // Keep the registered base frame untransformed, then apply that
+                // same shared value to the host-level glass overlay below.
+                const scrollOffsetY = portalScroll.offsets.reduce((offset, value) => offset + value.value, 0);
+                const next = {
+                    x: viewX - hostX - (routeTransitionX?.value ?? 0),
+                    y: viewY - hostY + scrollOffsetY,
+                    width,
+                    height,
+                };
                 setFrame((current) => current && current.x === next.x && current.y === next.y && current.width === width && current.height === height
                     ? current
                     : next);
             });
         });
-    }, [host]);
+    }, [host, portalScroll.offsets, routeTransitionX]);
 
-    const onLayout = useCallback((_event: LayoutChangeEvent) => measure(), [measure]);
+    const onLayout = useCallback((event: LayoutChangeEvent) => {
+        measure();
+        onLayoutProp?.(event);
+    }, [measure, onLayoutProp]);
+
+    useEffect(() => {
+        measure();
+    }, [measure, portalScroll.layoutRevision]);
 
     useEffect(() => () => host?.remove(id), [host, id]);
 
@@ -891,13 +1104,20 @@ export const GlassSurface = React.memo(function GlassSurface({
             contentAboveGlass: contentAboveGlass && resolvedRenderMode === 'backdrop' && !resolvedInlineBackdrop,
             sharedSource,
             content: contentAboveGlass ? children : undefined,
+            contentStyle: contentAboveGlass ? contentStyle : undefined,
             variant,
             interactive,
             continuous,
             opticalProgress,
+            portalTransformStyle: routeTransitionX || portalTranslateX || portalScaleX || portalScaleY || portalScroll.offsets.length > 0 ? portalTransformStyle : undefined,
+            portalTranslateX,
+            portalScaleX,
+            portalScaleY,
             pointerEvent,
             pointerEventValue,
+            pointerEventSink,
             valueEvent,
+            valueEventSink,
             opticalToggleFraction,
             opticalProgressValue,
             opticalPointX,
@@ -907,16 +1127,30 @@ export const GlassSurface = React.memo(function GlassSurface({
             opticalMotionX,
             opticalMotionY,
             materialOverrides,
+            shapeMaskText,
+            shapeMaskFontSize,
+            shapeMaskFontWeight,
+            progressiveBlurIntensity,
             displacementOnlyDebug,
             animatedStyle,
             placement,
             bottomInset,
             zIndex,
         });
-    }, [scopeActive, runtime?.tokens.enabled, resolvedRenderMode, resolvedInlineBackdrop, host, id, frame, frameOverride, resolvedPositioning, resolvedSamplingSource, tintColor, portalContent, contentAboveGlass, children, variant, interactive, continuous, sharedSource, captureProbe, opticalProgress, pointerEvent, pointerEventValue, valueEvent, opticalToggleFraction, opticalProgressValue, opticalPointX, opticalPointY, opticalVelocityX, opticalVelocityY, opticalMotionX, opticalMotionY, materialOverrides, displacementOnlyDebug, animatedStyle, placement, bottomInset, zIndex]);
+        if (portalInteractionContent) {
+            host.updateOverlay(id, {
+                children: portalInteractionContent,
+                frame: publishedFrame,
+                contentStyle: routeTransitionX || portalTranslateX || portalScaleX || portalScaleY || portalScroll.offsets.length > 0 ? portalTransformStyle : undefined,
+                zIndex: 10000 + zIndex,
+            });
+        } else {
+            host.removeOverlay(id);
+        }
+    }, [scopeActive, runtime?.tokens.enabled, resolvedRenderMode, resolvedInlineBackdrop, host, id, frame, frameOverride, resolvedPositioning, resolvedSamplingSource, tintColor, portalContent, portalInteractionContent, contentAboveGlass, children, variant, interactive, continuous, sharedSource, captureProbe, opticalProgress, routeTransitionX, portalScroll.offsets, portalTransformStyle, portalTranslateX, portalScaleX, portalScaleY, pointerEvent, pointerEventValue, pointerEventSink, valueEvent, valueEventSink, opticalToggleFraction, opticalProgressValue, opticalPointX, opticalPointY, opticalVelocityX, opticalVelocityY, opticalMotionX, opticalMotionY, materialOverrides, shapeMaskText, shapeMaskFontSize, shapeMaskFontWeight, progressiveBlurIntensity, displacementOnlyDebug, animatedStyle, placement, bottomInset, zIndex]);
 
     if (!runtime?.tokens.enabled) {
-        return <Animated.View style={[style, animatedStyle]}><View style={contentStyle}>{children}</View></Animated.View>;
+        return <Animated.View style={[style, animatedStyle, hasPortalMotion ? portalOffsetStyle : undefined, fallbackAnimatedStyle]}><View style={contentStyle}>{children}</View></Animated.View>;
     }
 
     // An inactive page scope must not paint glass at all. Suppressing only the
@@ -931,7 +1165,7 @@ export const GlassSurface = React.memo(function GlassSurface({
     // motion driver and no press animation was ever created.
     if (resolvedInlineBackdrop && scopeActive) {
         return (
-            <Animated.View pointerEvents={pointerEvents} style={[style, animatedStyle]}>
+            <Animated.View pointerEvents={pointerEvents} onLayout={onLayout} style={[style, animatedStyle, hasPortalMotion ? portalOffsetStyle : undefined]}>
                 <InlineBackdropSurface
                     providerId={resolvedSamplingSource === 'themeBackdrop' ? host?.themeBackdropProviderId ?? '' : captureSourceProviderId ?? host?.routeSceneProviderId ?? host?.themeBackdropProviderId ?? ''}
                     variant={variant}
@@ -943,6 +1177,8 @@ export const GlassSurface = React.memo(function GlassSurface({
                     opticalProgress={opticalProgress}
                     pointerEvent={pointerEvent}
                     pointerEventValue={pointerEventValue}
+                    pointerEventSink={pointerEventSink}
+                    valueEventSink={valueEventSink}
                     valueEvent={valueEvent}
                     opticalToggleFraction={opticalToggleFraction}
                     opticalPointX={opticalPointX}
@@ -970,8 +1206,10 @@ export const GlassSurface = React.memo(function GlassSurface({
                 surfaceRole={surfaceRole}
                 style={style}
                 contentStyle={contentStyle}
-                animatedStyle={animatedStyle}
+                animatedStyle={hasPortalMotion ? portalOffsetStyle : animatedStyle}
+                fallbackAnimatedStyle={fallbackAnimatedStyle}
                 pointerEvents={pointerEvents}
+                onLayout={onLayout}
             >
                 {children}
             </LocalGlassSurface>
@@ -986,7 +1224,7 @@ export const GlassSurface = React.memo(function GlassSurface({
             onLayout={onLayout}
             style={[style, animatedStyle, styles.measureOnly]}
         >
-            <View style={[placement === 'layout' ? styles.portalContentLayout : styles.portalContentWrap, contentStyle]}>
+            <View style={[contentAboveGlass ? styles.portalContentIntrinsic : placement === 'layout' ? styles.portalContentLayout : styles.portalContentWrap, contentStyle]}>
                 {contentAboveGlass ? (
                     // The visible copy lives in the overlay; this one only exists
                     // so a content-sized surface still measures. alpha 0 keeps it
@@ -1017,6 +1255,8 @@ const InlineBackdropSurface = React.memo(function InlineBackdropSurface({
     opticalProgress,
     pointerEvent,
     pointerEventValue,
+    pointerEventSink,
+    valueEventSink,
     valueEvent,
     opticalToggleFraction,
     opticalPointX,
@@ -1042,8 +1282,12 @@ const InlineBackdropSurface = React.memo(function InlineBackdropSurface({
     pointerEvent?: SharedValue<string>;
     /** The same stream as plain state; this is what the native prop receives. */
     pointerEventValue?: string;
+    /** Direct native path for pointer samples that should not rerender inline surfaces. */
+    pointerEventSink?: GlassPointerEventSink;
     /** Knob value stream for value-driven lenses; see useGlassKnobMotion. */
     valueEvent?: string;
+    /** Direct native path for knob values that should not rerender portal surfaces. */
+    valueEventSink?: GlassValueEventSink;
     opticalToggleFraction?: SharedValue<number>;
     opticalPointX?: SharedValue<number>;
     opticalPointY?: SharedValue<number>;
@@ -1067,11 +1311,10 @@ const InlineBackdropSurface = React.memo(function InlineBackdropSurface({
         interactionPointX: opticalPointX?.value,
         interactionPointY: opticalPointY?.value,
         interactionProgress: opticalProgress?.value ?? 0,
-        pointerEvent: pointerEvent?.value,
         toggleFraction: opticalToggleFraction?.value ?? 0,
         motionX: opticalMotionX ? Math.max(-1, Math.min(1, opticalMotionX.value / 1800)) : undefined,
         motionY: opticalMotionY ? Math.max(-1, Math.min(1, opticalMotionY.value / 1800)) : undefined,
-    }), [opticalPointX, opticalPointY, opticalVelocityX, opticalVelocityY, opticalProgress, pointerEvent, pointerEventValue, valueEvent, opticalToggleFraction, opticalMotionX, opticalMotionY]);
+    }), [opticalPointX, opticalPointY, opticalVelocityX, opticalVelocityY, opticalProgress, pointerEventValue, valueEvent, opticalToggleFraction, opticalMotionX, opticalMotionY]);
     if (!runtime) return <>{children}</>;
     const { tokens, dark, reducedMotion } = runtime;
     const material = materialOverrides
@@ -1115,6 +1358,8 @@ const InlineBackdropSurface = React.memo(function InlineBackdropSurface({
                 bodyRefractionAmount={(material.refractionBodyAmount ?? 2.5) * qualityScale}
                 interactionProgress={0}
                 pointerEvent={pointerEventValue}
+                pointerEventSink={pointerEventSink}
+                valueEventSink={valueEventSink}
                 valueEvent={valueEvent}
                 saturation={material.saturation}
                 chromaticAberration={material.opticsModel === 'referenceParity' || tokens.quality === 'high' || variant === 'tabSelectionLens' ? material.chromaticAberration : 0}
@@ -1153,18 +1398,21 @@ function LocalGlassSurface({
     style,
     contentStyle,
     animatedStyle,
+    fallbackAnimatedStyle,
     pointerEvents,
+    onLayout,
     children,
-}: Pick<GlassSurfaceProps, 'variant' | 'surfaceRole' | 'style' | 'contentStyle' | 'animatedStyle' | 'pointerEvents' | 'children'>) {
+}: Pick<GlassSurfaceProps, 'variant' | 'surfaceRole' | 'style' | 'contentStyle' | 'animatedStyle' | 'fallbackAnimatedStyle' | 'pointerEvents' | 'onLayout' | 'children'>) {
     const runtime = useContext(GlassRuntimeContext);
-    if (!runtime?.tokens.enabled) return <Animated.View style={[style, animatedStyle]}><View style={contentStyle}>{children}</View></Animated.View>;
+    if (!runtime?.tokens.enabled) return <Animated.View onLayout={onLayout} style={[style, animatedStyle, fallbackAnimatedStyle]}><View style={contentStyle}>{children}</View></Animated.View>;
     const { tokens, dark } = runtime;
     const material: GlassMaterialTokens = tokens.materials[variant ?? 'surface'];
     const fallback = tokens.quality === 'fallback';
     return (
         <Animated.View
             pointerEvents={pointerEvents}
-            style={[styles.localSurface, { borderRadius: material.radius, backgroundColor: 'transparent' }, style, animatedStyle]}
+            onLayout={onLayout}
+            style={[styles.localSurface, { borderRadius: material.radius, backgroundColor: 'transparent' }, style, animatedStyle, fallbackAnimatedStyle]}
         >
             {fallback ? (
                 <View
@@ -1189,6 +1437,11 @@ function LocalGlassSurface({
 
 export function useGlassProviderId() {
     return useContext(GlassHostContext)?.providerId ?? null;
+}
+
+/** Ref for converting window-measured anchors into the route overlay's local coordinates. */
+export function useGlassOverlayHostRef() {
+    return useContext(GlassHostContext)?.hostRef ?? null;
 }
 
 /** Route-level view overlay for sheets/dialogs; its children remain ordinary native views. */
@@ -1226,6 +1479,7 @@ const styles = StyleSheet.create({
     fallbackSurface: { backgroundColor: 'transparent', borderWidth: StyleSheet.hairlineWidth, overflow: 'hidden' },
     portalContentLayout: { flex: 1, overflow: 'hidden' },
     portalContentWrap: { flexGrow: 1, flexShrink: 1, overflow: 'hidden' },
+    portalContentIntrinsic: { alignSelf: 'stretch', overflow: 'hidden' },
     captureSource: { flex: 1 },
     inlineBackdropSurface: { flex: 1 },
     inlineBackdropIntrinsicSurface: { flexGrow: 1 },

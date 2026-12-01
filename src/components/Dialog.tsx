@@ -163,7 +163,7 @@ export const Dialog = React.memo(function Dialog({ visible = false, onClose, tit
                 </Animated.View>
     );
 
-    if (usesGlassMaterial) return rendered ? <GlassOverlay>{content}</GlassOverlay> : null;
+    if (usesGlassMaterial) return rendered ? <GlassOverlay zIndex={200}>{content}</GlassOverlay> : null;
     return (
         <Modal
             transparent

@@ -34,41 +34,11 @@ class GlassShapeGeometryTest {
     fun a_capsule_resolves_to_half_the_short_axis() {
         val geometry = GlassShapeGeometry.of(200f, 48f, GlassMaterial.RADIUS_CAPSULE)
         assertEquals("capsule radius is half the short axis", 24f, geometry.radiusPx, 0.001f)
-        assertTrue(geometry.usesContinuousCurvature)
-        // A G2 corner is deliberately wider than its own radius: the first
-        // control point sits `extendedFraction * radius` back along the straight
-        // edge from the nominal tangent point. Clamping it to the tangent point
-        // would make the curvature jump at the seam, which is the whole thing the
-        // construction exists to avoid.
-        val extendedFraction = 2f / 3f
-        val tangentPoint = geometry.halfWidth - geometry.radiusPx
-        assertEquals(
-            "the corner cell must extend back along the edge by 2/3 of the radius",
-            tangentPoint - extendedFraction * geometry.radiusPx,
-            geometry.controlPoints[0],
-            0.001f,
-        )
-        assertTrue("the corner must start inside the straight run", geometry.controlPoints[0] > 0f)
-        assertTrue("the corner must not reach the shape centre", geometry.controlPoints[0] < tangentPoint)
-        // The corner cell is mapped from the unit square by
-        //   x = halfWidth  - radius + ux * radius
-        //   y = halfHeight - uy * radius
-        // in centre-origin, y-down local space. The final point (uy = 1) is where
-        // the corner hands back to the straight edge, so it must sit one radius
-        // inside the rim. On a capsule with radius = half the short axis that is
-        // the centre line, which is exactly right: the curve spans the whole half.
-        assertEquals(
-            "the corner must end one radius inside the rim",
-            geometry.halfHeight - geometry.radiusPx,
-            geometry.controlPoints[19],
-            0.001f,
-        )
-        assertEquals(
-            "the corner must start on the rim",
-            geometry.halfHeight,
-            geometry.controlPoints[1],
-            0.001f,
-        )
+        assertTrue(geometry.isCapsule)
+        assertFalse("the reference uses the analytic rounded-rect path for capsules", geometry.usesContinuousCurvature)
+        assertFalse(geometry.isCircle)
+        assertTrue("the capsule centre is inside the shape", geometry.signedDistance(0f, 0f) < 0f)
+        assertEquals("the capsule side lies on the analytic boundary", 0f, geometry.signedDistance(0f, geometry.halfHeight), 0.001f)
     }
 
     @Test
