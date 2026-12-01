@@ -7,6 +7,7 @@ import android.graphics.Color
 import android.graphics.RenderEffect
 import android.graphics.RenderNode
 import android.graphics.RuntimeShader
+import android.graphics.Shader
 import com.newhu.liquidglass.optics.GlassMaterial
 import com.newhu.liquidglass.optics.GlassShapeGeometry
 import com.newhu.liquidglass.optics.GlassOpticsShader
@@ -305,10 +306,10 @@ internal class GlassSurfaceRenderer {
         val identity = abs(scaleX - 1f) < 1e-5f && abs(scaleY - 1f) < 1e-5f
         val save = canvas.save()
         if (!identity) canvas.scale(scaleX, scaleY, width * 0.5f, height * 0.5f)
-        // Keep the output shape at the surface's local origin. The RenderNode is
-        // expanded to give the shader a larger *input* crop, but the shader's
-        // geometry is still defined in surface-local coordinates; translating the
-        // whole node by the crop inset moves the mask out from under the View clip.
+        // The RenderNode is expanded by (leftInset, topInset) so the shader has
+        // scene context outside the surface silhouette; shift it back so the
+        // surface-local origin lands at (0, 0) on the caller's canvas.
+        canvas.translate(-leftInset.toFloat(), -topInset.toFloat())
         canvas.drawRenderNode(node)
         canvas.restoreToCount(save)
         return true
@@ -362,17 +363,24 @@ internal class GlassSurfaceRenderer {
         }
         if (requestedBlur != blurRadius) {
             blurRadius = requestedBlur
-            blurChain = if (requestedBlur > 0f) {
-                ReferenceGaussianDiscBackdropBlur.create(requestedBlur, sourceWidth, sourceHeight)
-            } else null
-            blurEffect = blurChain?.effect
+            if (requestedBlur > 16f) {
+                blurChain = null
+                blurEffect = RenderEffect.createBlurEffect(requestedBlur, requestedBlur, Shader.TileMode.CLAMP)
+            } else if (requestedBlur > 0f) {
+                val disc = ReferenceGaussianDiscBackdropBlur.create(requestedBlur, sourceWidth, sourceHeight)
+                blurChain = disc
+                blurEffect = disc.effect
+            } else {
+                blurChain = null
+                blurEffect = null
+            }
             chainDirty = true
         }
 
         // The shader effect is reused when the shape changes size, but the
         // expanded input node does not. Keep the clamp in the same local pixel
         // space as the layer that is actually fed to this pre-pass.
-        if (requestedBlur > 0f) {
+        if (requestedBlur > 0f && requestedBlur <= 16f) {
             blurChain?.updateSize(sourceWidth, sourceHeight)
         }
 

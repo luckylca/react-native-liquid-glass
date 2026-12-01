@@ -352,7 +352,7 @@ half4 main(float2 coord) {
     // The render node's graphics layer scales the glass around its centre, so a
     // fragment of the layer maps to scene space by dividing out the layer scale.
     float2 nodeScale = max(abs($LAYER_SCALE), float2(1e-4));
-    float2 scaledLocal = coord + $ORIGIN - shapeCenter;
+    float2 scaledLocal = coord - shapeCenter;
     float2 local = scaledLocal / nodeScale;
     if ($DEBUG_STAGE > 7.5 && $DEBUG_STAGE < 8.5) {
         return half4($CONTENT.eval(coord));

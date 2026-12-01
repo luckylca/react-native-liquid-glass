@@ -120,6 +120,7 @@ internal class GlassViewRenderer {
     private var sdfScaleLensShader: RuntimeShader? = null
     private var referenceParityShader: RuntimeShader? = null
     private var referenceBackdropBlur: ReferenceGaussianDiscBackdropBlur? = null
+    private var referenceSystemBlurEffect: RenderEffect? = null
     private var referenceBackdropBlurRadius = Float.NaN
     private var referenceBackdropBlurWidth = Float.NaN
     private var referenceBackdropBlurHeight = Float.NaN
@@ -127,6 +128,8 @@ internal class GlassViewRenderer {
     private var referencePressGlowShader: RuntimeShader? = null
     private var referenceInteractiveOverlayShader: RuntimeShader? = null
     private var referenceParityEffect: RenderEffect? = null
+    private var referenceParitySignature: Int = 0
+    private var hasReferenceParitySignature: Boolean = false
     private var referenceOuterShadowShader: RuntimeShader? = null
     private var referenceInnerShadowShader: RuntimeShader? = null
     // One immutable geometry per light-pass shader: all five reference light
@@ -207,6 +210,9 @@ internal class GlassViewRenderer {
         referencePressGlowShader = null
         referenceInteractiveOverlayShader = null
         referenceParityEffect = null
+        referenceParitySignature = 0
+        hasReferenceParitySignature = false
+        referenceSystemBlurEffect = null
         referenceOuterShadowShader = null
         referenceInnerShadowShader = null
         cachedLightGeometry.clear()
@@ -531,6 +537,12 @@ internal class GlassViewRenderer {
                 )
             }
         }
+        val signature = computeReferenceParitySignature(frame, insets)
+        if (!hasReferenceParitySignature || signature != referenceParitySignature) {
+            referenceParitySignature = signature
+            hasReferenceParitySignature = true
+            referenceParityEffect = null
+        }
         val runtimeEffect = referenceParityEffect
             ?: RenderEffect.createRuntimeShaderEffect(shader, ReferenceParityGlassShader.CONTENT).also {
                 referenceParityEffect = it
@@ -551,15 +563,83 @@ internal class GlassViewRenderer {
         return cachedChainEffect!!
     }
 
+    private fun computeReferenceParitySignature(frame: GlassFrame, insets: GlassOpticalInsets): Int {
+        var result = insets.left.toBits()
+        result = 31 * result + insets.top.toBits()
+        result = 31 * result + frame.widthPx.toBits()
+        result = 31 * result + frame.heightPx.toBits()
+        result = 31 * result + frame.cornerRadiusPx.toBits()
+        result = 31 * result + frame.refractionHeightPx.toBits()
+        result = 31 * result + frame.refractionAmountPx.toBits()
+        result = 31 * result + if (frame.referenceDepthEffect) 1 else 0
+        result = 31 * result + frame.contentScaleX.toBits()
+        result = 31 * result + frame.contentScaleY.toBits()
+        result = 31 * result + frame.contentOffsetXPx.toBits()
+        result = 31 * result + frame.contentOffsetYPx.toBits()
+        result = 31 * result + frame.layerScaleX.toBits()
+        result = 31 * result + frame.layerScaleY.toBits()
+        result = 31 * result + frame.layerTranslationXPx.toBits()
+        result = 31 * result + frame.layerTranslationYPx.toBits()
+        result = 31 * result + if (frame.referenceToggleBackdropEnabled) 1 else 0
+        result = 31 * result + frame.referenceToggleFraction.toBits()
+        result = 31 * result + frame.referenceToggleTrackColorOff
+        result = 31 * result + frame.referenceToggleTrackColorOn
+        result = 31 * result + frame.referenceToggleTrackWidthPx.toBits()
+        result = 31 * result + frame.referenceToggleTrackHeightPx.toBits()
+        result = 31 * result + frame.densityScale.toBits()
+        result = 31 * result + frame.blurRadiusPx.toBits()
+        result = 31 * result + frame.interactionProgress.toBits()
+        result = 31 * result + frame.referenceInteractionProfile
+        result = 31 * result + if (frame.referenceToggleUseSolidBackdropColor) 1 else 0
+        result = 31 * result + frame.referenceToggleSolidBackdropColor
+        result = 31 * result + frame.dispersion.toBits()
+        result = 31 * result + frame.saturation.toBits()
+        result = 31 * result + frame.brightness.toBits()
+        result = 31 * result + frame.contrast.toBits()
+        result = 31 * result + if (frame.displacementOnlyDebug) 1 else 0
+        result = 31 * result + frame.lightAngleDegrees.toBits()
+        result = 31 * result + frame.highlightAlpha.toBits()
+        result = 31 * result + frame.highlightWidthPx.toBits()
+        result = 31 * result + frame.progressiveBlurIntensity.toBits()
+        result = 31 * result + frame.tintColor
+        result = 31 * result + frame.tintAlpha.toBits()
+        result = 31 * result + frame.surfaceColor
+        result = 31 * result + (frame.shapeMaskText?.hashCode() ?: 0)
+        result = 31 * result + frame.shapeMaskFontSizePx.toBits()
+        result = 31 * result + frame.shapeMaskFontWeight
+        result = 31 * result + cachedG2Points.contentHashCode()
+        return result
+    }
+
     @RequiresApi(33)
     private fun buildReferenceBackdropBlurEffect(frame: GlassFrame, insets: GlassOpticalInsets): RenderEffect? {
-        // The pinned WebGL sampler bypasses blur below 0.5px. Above that it uses
-        // a 16-point Gaussian disc in a single backdrop pass.
+        // The pinned WebGL sampler bypasses blur below 0.5px. Small radii use
+        // the 16-point Gaussian disc; large radii (>16px) fall back to separable
+        // platform blur so sparse disc taps do not produce discrete ghost text.
         if (frame.blurRadiusPx < 0.5f) return null
         val width = kotlin.math.ceil(frame.widthPx + insets.left + insets.right).toFloat()
         val height = kotlin.math.ceil(frame.heightPx + insets.top + insets.bottom).toFloat()
+        if (frame.blurRadiusPx > 16f) {
+            val existing = referenceSystemBlurEffect
+            if (existing != null && referenceBackdropBlurRadius == frame.blurRadiusPx && referenceBackdropBlur == null) {
+                return existing
+            }
+            referenceBackdropBlur = null
+            referenceBackdropBlurRadius = frame.blurRadiusPx
+            referenceBackdropBlurWidth = width
+            referenceBackdropBlurHeight = height
+            return RenderEffect.createBlurEffect(
+                frame.blurRadiusPx,
+                frame.blurRadiusPx,
+                Shader.TileMode.CLAMP,
+            ).also {
+                referenceSystemBlurEffect = it
+                LiquidGlassPerfTelemetry.effectBuild()
+            }
+        }
         val blur = referenceBackdropBlur
         if (blur == null || referenceBackdropBlurRadius != frame.blurRadiusPx) {
+            referenceSystemBlurEffect = null
             referenceBackdropBlurRadius = frame.blurRadiusPx
             referenceBackdropBlurWidth = width
             referenceBackdropBlurHeight = height

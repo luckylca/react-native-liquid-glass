@@ -1497,6 +1497,7 @@ function ReferenceControlTile({ progress, safeProgress, width, height, x, y, str
                 shadowRadius: 0,
                 shadowOffsetY: 0,
             }}
+            contentStyle={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}
             style={{ position: 'absolute', left: x, top: y, width, height, borderRadius: 34, backgroundColor: 'transparent', alignItems: 'center', justifyContent: 'center' }}
         >
             {children}

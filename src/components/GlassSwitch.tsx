@@ -88,6 +88,7 @@ export const GlassSwitch = memo(function GlassSwitch({
     const railProgress = useSharedValue(checked ? 1 : 0);
     const pressProgress = useSharedValue(0);
     const gestureFinished = useSharedValue(false);
+    const panActivated = useSharedValue(false);
     const pendingGestureValue = useRef<boolean | null>(null);
     const railRef = useRef<View>(null);
     const railLeftRef = useRef(0);
@@ -176,8 +177,12 @@ export const GlassSwitch = memo(function GlassSwitch({
             .onBegin((event) => {
                 didDrag.value = false;
                 gestureFinished.value = false;
+                panActivated.value = false;
                 pressProgress.value = withSpring(1, VALUE_SPRING);
                 runOnJS(beginAt)(event.absoluteX);
+            })
+            .onStart(() => {
+                panActivated.value = true;
             })
             .onUpdate((event) => {
                 if (Math.abs(event.translationX) > 0.5) didDrag.value = true;
@@ -227,11 +232,13 @@ export const GlassSwitch = memo(function GlassSwitch({
                 runOnJS(settle)(at, 0, false, checked);
             })
             .onFinalize(() => {
-                pressProgress.value = withDelay(PRESS_RELEASE_DELAY_MS, withSpring(0, VALUE_SPRING));
+                if (!panActivated.value) {
+                    pressProgress.value = withDelay(PRESS_RELEASE_DELAY_MS, withSpring(0, VALUE_SPRING));
+                }
             });
 
         return Gesture.Race(pan, tap);
-    }, [beginAt, cancelGesture, checked, didDrag, disabled, dragAt, gestureFinished, pressProgress, railLeft, railProgress, settle]);
+    }, [beginAt, cancelGesture, checked, didDrag, disabled, dragAt, gestureFinished, panActivated, pressProgress, railLeft, railProgress, settle]);
 
     const railStyle = useAnimatedStyle(() => ({
         backgroundColor: interpolateColor(railProgress.value, [0, 1], [railOff, accent]),

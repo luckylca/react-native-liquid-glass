@@ -242,9 +242,8 @@ export const ReferenceTabBar = memo(function ReferenceTabBar({
         .onFinalize((_event, success) => {
             if (!success) {
                 if (panActivated.value) {
-                    // Pan's update/finalize path owns this interaction. Releasing
-                    // to lastIndex here would replace its drag spring and velocity.
-                    pressProgress.value = withDelay(180, withSpring(0, PRESS_SPRING));
+                    // Pan's finalize owns releasing the press spring when the
+                    // finger lifts; do not trigger a release while the drag runs.
                     return;
                 }
                 // A page scroll may cancel the tap before Pan becomes active. The
@@ -333,13 +332,13 @@ export const ReferenceTabBar = memo(function ReferenceTabBar({
         </Animated.View>
     ) : null;
 
-    const tabVisualContent = (
-        <Animated.View
+    const tabPortalVisualContent = (
+        <View
             pointerEvents="none"
             accessible={false}
             accessibilityElementsHidden
             importantForAccessibility="no-hide-descendants"
-            style={[StyleSheet.absoluteFillObject, sourceContentMotionStyle]}
+            style={StyleSheet.absoluteFillObject}
         >
             <View style={[StyleSheet.absoluteFillObject, { padding: indicatorInset, flexDirection: 'row' }]}>
                 {items.map((item, index) => (
@@ -354,6 +353,17 @@ export const ReferenceTabBar = memo(function ReferenceTabBar({
                 ))}
             </View>
             {activeAccentCopy}
+        </View>
+    );
+    const tabSourceVisualContent = (
+        <Animated.View
+            pointerEvents="none"
+            accessible={false}
+            accessibilityElementsHidden
+            importantForAccessibility="no-hide-descendants"
+            style={[StyleSheet.absoluteFillObject, sourceContentMotionStyle]}
+        >
+            {tabPortalVisualContent}
         </Animated.View>
     );
     const tabInteractionContent = (
@@ -389,7 +399,7 @@ export const ReferenceTabBar = memo(function ReferenceTabBar({
                     sampling="backdrop"
                     interactive={false}
                     pointerEvents="none"
-                    portalContent={tabVisualContent}
+                    portalContent={tabPortalVisualContent}
                     portalInteractionContent={tabInteractionContent}
                     portalTranslateX={panelOffset}
                     portalScaleX={containerScale}
@@ -415,7 +425,7 @@ export const ReferenceTabBar = memo(function ReferenceTabBar({
                     }}
                     style={[StyleSheet.absoluteFill, { borderRadius: height / 2 }]}
                 >
-                    {tabVisualContent}
+                    {tabSourceVisualContent}
                 </GlassSurface>
                 {width > 0 ? (
                     <GlassSurface

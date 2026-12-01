@@ -949,6 +949,7 @@ public class GlassViewController(private val host: View) {
                 innerShadowRadiusDp = 4f,
                 outerShadowAlpha = referenceOuterShadowAlpha,
                 outerShadowRadiusDp = referenceOuterShadowRadiusDp,
+                outerShadowOffsetYDp = referenceOuterShadowOffsetYDp,
                 interactionProfile = referenceInteractionProfile,
             ),
         )
@@ -1134,7 +1135,7 @@ public class GlassViewController(private val host: View) {
         frame.outerShadowOffsetYPx = referenceOuterShadowOffsetYDp * density
         frame.highlightWidthPx = highlightWidthDp * density
         if (opticsModel == GlassOpticsModel.REFERENCE_PARITY) {
-            val progress = maxOf(pressAmount, interactionProgress).coerceIn(0f, 1f)
+            val progress = frame.interactionProgress.coerceIn(0f, 1f)
             when (referenceInteractionProfile) {
                 1, 2 -> {
                     // Toggle and slider backdrops remain at scene coordinates;
@@ -1147,7 +1148,6 @@ public class GlassViewController(private val host: View) {
                     frame.refractionAmountPx *= progress
                     frame.highlightAlpha = highlightAlpha * progress
                     frame.innerShadowStrength *= progress
-                    frame.outerShadowAlpha *= progress
                     // The reference body has surfaceAlpha=0. Its solid white
                     // idle pebble is a POST-body SrcOver overlay, fading to
                     // zero while pressed, after any backdrop/inner shadow.

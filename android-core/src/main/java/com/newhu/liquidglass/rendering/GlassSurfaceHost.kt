@@ -231,6 +231,7 @@ public class GlassSurfaceHost(
         innerShadowRadiusDp: Float,
         outerShadowAlpha: Float,
         outerShadowRadiusDp: Float,
+        outerShadowOffsetYDp: Float = outerShadowRadiusDp / 6f,
         interactionProfile: Int,
     ): GlassMaterial {
         val highlight = when (highlightStyle) {
@@ -271,6 +272,8 @@ public class GlassSurfaceHost(
             shadow = if (outerShadowAlpha > 0f && outerShadowRadiusDp > 0f) {
                 GlassShadow(
                     radiusPx = outerShadowRadiusDp * density,
+                    offsetYPx = outerShadowOffsetYDp * density,
+                    color = android.graphics.Color.BLACK,
                     alpha = outerShadowAlpha,
                 )
             } else {

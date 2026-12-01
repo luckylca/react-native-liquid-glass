@@ -96,8 +96,10 @@ export const GlassSlider = memo(function GlassSlider({
     const [internal, setInternal] = React.useState(() => clamp(defaultValue ?? min));
     const current = controlled ? clamp(value) : internal;
     const pendingGestureValue = useRef<number | null>(null);
+    const draggingRef = useRef(false);
     const pressProgress = useSharedValue(0);
     const gestureFinished = useSharedValue(false);
+    const panActivated = useSharedValue(false);
     const didDrag = useSharedValue(false);
     const lastAbsoluteX = useSharedValue(0);
 
@@ -189,15 +191,18 @@ export const GlassSlider = memo(function GlassSlider({
     const onSlidingCompleteRef = useRef(onSlidingComplete);
     onSlidingCompleteRef.current = onSlidingComplete;
     const emitPointer = useCallback((raw: number) => {
+        draggingRef.current = true;
         knobRef.current.begin(localX(raw), Date.now());
     }, [localX]);
     const dragPointer = useCallback((raw: number) => {
+        draggingRef.current = true;
         const px = localX(raw);
         const next = valueForPxRef.current(px);
         knobRef.current.drag(px, Date.now());
         commitRef.current(next, true);
     }, [localX]);
     const releasePointer = useCallback((raw: number) => {
+        draggingRef.current = false;
         const px = localX(raw);
         const next = valueForPxRef.current(px);
         knobRef.current.release(px, railRef.current);
@@ -209,6 +214,7 @@ export const GlassSlider = memo(function GlassSlider({
     }, [localX]);
 
     const cancelPointer = useCallback((raw: number, dragged: boolean) => {
+        draggingRef.current = false;
         if (dragged) {
             const px = localX(raw);
             const next = valueForPxRef.current(px);
@@ -230,10 +236,14 @@ export const GlassSlider = memo(function GlassSlider({
             .shouldCancelWhenOutside(false)
             .onBegin((event) => {
                 gestureFinished.value = false;
+                panActivated.value = false;
                 didDrag.value = false;
                 lastAbsoluteX.value = event.absoluteX;
                 pressProgress.value = withSpring(1, PRESS_SPRING);
                 runOnJS(emitPointer)(event.absoluteX);
+            })
+            .onStart(() => {
+                panActivated.value = true;
             })
             .onUpdate((event) => {
                 didDrag.value = true;
@@ -267,11 +277,13 @@ export const GlassSlider = memo(function GlassSlider({
                 runOnJS(releasePointer)(event.absoluteX);
             })
             .onFinalize(() => {
-                pressProgress.value = withDelay(PRESS_RELEASE_DELAY_MS, withSpring(0, PRESS_SPRING));
+                if (!panActivated.value) {
+                    pressProgress.value = withDelay(PRESS_RELEASE_DELAY_MS, withSpring(0, PRESS_SPRING));
+                }
             });
 
         return Gesture.Race(pan, tap);
-    }, [cancelPointer, disabled, didDrag, dragPointer, emitPointer, gestureFinished, lastAbsoluteX, pressProgress, releasePointer]);
+    }, [cancelPointer, disabled, didDrag, dragPointer, emitPointer, gestureFinished, lastAbsoluteX, panActivated, pressProgress, releasePointer]);
 
     // A controlled change (or a step change from the parent) re-aims the spring. The
     // knob is the only trigger so a parent re-render mid-drag cannot restart it.
@@ -281,6 +293,7 @@ export const GlassSlider = memo(function GlassSlider({
     // while the fill and the label both read 35%.
     const setKnobValue = knob.setValue;
     React.useEffect(() => {
+        if (draggingRef.current) return;
         if (travel <= 0) return;
         if (pendingGestureValue.current != null && Math.abs(pendingGestureValue.current - current) < 1e-6) {
             pendingGestureValue.current = null;
@@ -382,9 +395,9 @@ export const GlassSlider = memo(function GlassSlider({
                         // Pinned build-slider.ts settles at 0.3; 0.15 was too
                         // faint against the frosted rest-state pebble.
                         innerShadowStrength: 0.3,
-                        shadowOpacity: 0.05,
-                        shadowRadius: 4,
-                        shadowOffsetY: 4 / 6,
+                        shadowOpacity: 0.14,
+                        shadowRadius: 10,
+                        shadowOffsetY: 2,
                         surfaceColor: { light: '#FFFFFF', dark: '#FFFFFF' },
                     }}
                     valueEvent={knob.valueEvent}

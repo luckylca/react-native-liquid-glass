@@ -207,19 +207,7 @@ float erfApprox(float value) {
     return sign(value) * y;
 }
 
-float g2Sdf(float2 p, float2 halfSize, float radius, out float2 normal) {
-    if ($G2_MASK_ENABLED > 0.5) {
-        float distance = referenceG2SignedDistance(p, radius);
-        if ($G2_MASK_TEXT_NORMALS > 0.5) {
-            float dx = referenceG2SignedDistance(p + float2(1.0, 0.0), radius) - referenceG2SignedDistance(p - float2(1.0, 0.0), radius);
-            float dy = referenceG2SignedDistance(p + float2(0.0, 1.0), radius) - referenceG2SignedDistance(p - float2(0.0, 1.0), radius);
-            float2 gradient = float2(dx, dy);
-            normal = dot(gradient, gradient) > 1e-6 ? normalize(gradient) : float2(0.0, 1.0);
-        } else {
-            normal = roundedRectGradient(p, halfSize, min(radius * 1.5, min(halfSize.x, halfSize.y)));
-        }
-        return distance;
-    }
+float analyticG2Sdf(float2 p, float2 halfSize, float radius, out float2 normal) {
     if (radius < 0.001 || (abs(halfSize.x - halfSize.y) < 0.001 && radius >= min(halfSize.x, halfSize.y) - 0.001)) {
         return roundedRectSdf(p, halfSize, radius, normal);
     }
@@ -249,6 +237,22 @@ float g2Sdf(float2 p, float2 halfSize, float radius, out float2 normal) {
         return inside ? -distance : distance;
     }
     return roundedRectSdf(p, halfSize, radius, normal);
+}
+
+float g2Sdf(float2 p, float2 halfSize, float radius, out float2 normal) {
+    if ($G2_MASK_ENABLED > 0.5) {
+        float distance = referenceG2SignedDistance(p, radius);
+        if ($G2_MASK_TEXT_NORMALS > 0.5) {
+            float dx = referenceG2SignedDistance(p + float2(1.0, 0.0), radius) - referenceG2SignedDistance(p - float2(1.0, 0.0), radius);
+            float dy = referenceG2SignedDistance(p + float2(0.0, 1.0), radius) - referenceG2SignedDistance(p - float2(0.0, 1.0), radius);
+            float2 gradient = float2(dx, dy);
+            normal = dot(gradient, gradient) > 1e-6 ? normalize(gradient) : float2(0.0, 1.0);
+        } else {
+            normal = roundedRectGradient(p, halfSize, min(radius * 1.5, min(halfSize.x, halfSize.y)));
+        }
+        return distance;
+    }
+    return analyticG2Sdf(p, halfSize, radius, normal);
 }
 
 float3 applyColorControls(float3 color, float brightness, float contrast, float saturation) {
@@ -574,9 +578,14 @@ half4 main(float2 fragCoord) {
     float2 halfSize = $SIZE * 0.5;
     float2 local = fragCoord - $ORIGIN - halfSize - float2(0.0, $SHADOW_PARAMS.z);
     float2 normal;
-    float sd = g2Sdf(local, halfSize, $RADIUS, normal);
+    bool useTextMask = $G2_MASK_ENABLED > 0.5 && $G2_MASK_TEXT_NORMALS > 0.5;
+    float sd = useTextMask
+        ? g2Sdf(local, halfSize, $RADIUS, normal)
+        : analyticG2Sdf(local, halfSize, $RADIUS, normal);
     float sigma = max($SHADOW_PARAMS.y / 3.0, 1.0);
-    float elementSd = g2Sdf(local + float2(0.0, $SHADOW_PARAMS.z), halfSize, $RADIUS, normal);
+    float elementSd = useTextMask
+        ? g2Sdf(local + float2(0.0, $SHADOW_PARAMS.z), halfSize, $RADIUS, normal)
+        : analyticG2Sdf(local + float2(0.0, $SHADOW_PARAMS.z), halfSize, $RADIUS, normal);
     float outsideMask = smoothstep(-1.0, 1.0, elementSd);
     float alpha = $SHADOW_PARAMS.x * 0.5 * exp(-0.5 * sd * sd / (sigma * sigma)) * outsideMask;
     return half4(0.0, 0.0, 0.0, alpha);
