@@ -64,6 +64,10 @@ internal object GlassOpticsShader {
     // Diagnostics.
     const val DEBUG_STAGE = "debugStage"
 
+    // Outer shadow pass (separate RuntimeShader drawn beneath the surface).
+    const val OUTER_SHADOW = "outerShadow"
+    const val OUTER_SHADOW_COLOR = "outerShadowColor"
+
     /** Ten G2 control points as float2 uniforms, matching [G2Corner]. */
     val G2_POINTS: List<String> = (0 until 10).map { "g2Point$it" }
 
@@ -374,6 +378,17 @@ half4 main(float2 coord) {
     // Press squashes the silhouette toward the surface and deepens the band.
     // Scaling the distance field's input rather than the sample coordinate keeps
     // the shape, the edge distance and the refraction band in step.
+    float strokeHalf = max(ceil($HIGHLIGHT_WIDTH), 0.5);
+    float highlightSigma = max($HIGHLIGHT_WIDTH * 0.5, 0.35);
+    float highlightMargin = strokeHalf + 4.0 * highlightSigma;
+    bool highlightActive = $HIGHLIGHT_STYLE > -0.5 && $HIGHLIGHT_ALPHA > 0.001;
+    bool inHighlightBand = highlightActive && abs(sd) <= highlightMargin;
+    // Fast-path skip outside the silhouette and beyond the blurred rim highlight
+    // tail (~4 sigma). Padding around expanded RenderNodes can be 30-45% of total area.
+    if ($DEBUG_STAGE < 0.5 && coverage <= 0.0005 && !inHighlightBand) {
+        return half4(0.0);
+    }
+
     float press = clamp($INTERACTION_PROGRESS, 0.0, 1.0);
     float depth = max(-sd, 0.0);
 
@@ -391,21 +406,24 @@ half4 main(float2 coord) {
     // rectangle gradient here even when the mask is G2: the corner curvature
     // change is sub-pixel over the gradient radius, and the analytic gradient
     // has no numerical noise at the exact corner tangent points.
-    float gradRadius = min($RADIUS * 1.5, min(hs.x, hs.y));
-    float2 gradient = gradRoundedRect(local, hs, gradRadius);
-    if ($DEPTH_EFFECT > 0.5) {
-        float lengthLocal = length(local);
-        if (lengthLocal > 1e-6) {
-            float2 sum = gradient + local / lengthLocal;
-            float sumLength = length(sum);
-            if (sumLength > 1e-6) gradient = sum / sumLength;
+    // Inside the flat interior (zero refraction and outside rim band), skip gradient & depth math.
+    float2 gradient = float2(0.0);
+    bool needsGradient = abs(displacement) > 0.0001 || inHighlightBand || ($DEBUG_STAGE > 9.5 && $DEBUG_STAGE < 10.5);
+    if (needsGradient) {
+        float gradRadius = min($RADIUS * 1.5, min(hs.x, hs.y));
+        gradient = gradRoundedRect(local, hs, gradRadius);
+        if ($DEPTH_EFFECT > 0.5 && abs(displacement) > 0.0001) {
+            float lengthLocal = length(local);
+            if (lengthLocal > 1e-6) {
+                float2 sum = gradient + local / lengthLocal;
+                float sumLength = length(sum);
+                if (sumLength > 1e-6) gradient = sum / sumLength;
+            }
         }
     }
     float2 offset = gradient * displacement;
     if ($DEBUG_STAGE > 9.5 && $DEBUG_STAGE < 10.5) {
-        float strokeHalf = max(ceil($HIGHLIGHT_WIDTH), 0.5);
-        float sigma = max($HIGHLIGHT_WIDTH * 0.5, 0.35);
-        float rootTwoSigma = 1.41421356 * sigma;
+        float rootTwoSigma = 1.41421356 * highlightSigma;
         // The pinned mask clips the centered stroke to the shape before applying
         // its blur. Only the inner half contributes; including the outer half
         // makes this edge visibly brighter and thicker than the reference.
@@ -474,7 +492,9 @@ half4 main(float2 coord) {
         return half4(rgb * coverage, coverage * alpha);
     }
 
-    rgb = applyColorControls(rgb, $BRIGHTNESS, $CONTRAST, $SATURATION);
+    if (abs($BRIGHTNESS) > 0.0001 || abs($CONTRAST - 1.0) > 0.0001 || abs($SATURATION - 1.0) > 0.0001) {
+        rgb = applyColorControls(rgb, $BRIGHTNESS, $CONTRAST, $SATURATION);
+    }
     if ($DEBUG_STAGE > 4.5 && $DEBUG_STAGE < 5.5) {
         return half4(rgb * coverage * alpha, coverage * alpha);
     }
@@ -509,12 +529,8 @@ half4 main(float2 coord) {
         // the capsule and changed the lower rim thickness.
     float3 rimContribution = float3(0.0);
     float rimSourceAlpha = 0.0;
-    if ($HIGHLIGHT_STYLE > -0.5 && $HIGHLIGHT_ALPHA > 0.001) {
-        float strokeHalf = max(ceil($HIGHLIGHT_WIDTH), 0.5);
-        // BlurMaskFilter's radius parameter is the Gaussian sigma. The reference sets
-        // it to half the stroke width.
-        float sigma = max($HIGHLIGHT_WIDTH * 0.5, 0.35);
-        float rootTwoSigma = 1.41421356 * sigma;
+    if (inHighlightBand) {
+        float rootTwoSigma = 1.41421356 * highlightSigma;
         float stroke = 0.5 * (
             erfApprox((strokeHalf - sd) / rootTwoSigma) -
             erfApprox((-strokeHalf - sd) / rootTwoSigma)
@@ -560,17 +576,17 @@ half4 main(float2 coord) {
     // original shape clips it, so the shadow only darkens the interior. The
     // reference's sigma is the radius itself, not radius/3.
     float innerAlpha = 0.0;
-    if ($INNER_SHADOW.x > 0.0005) {
+    float innerSigma = max($INNER_SHADOW.y, 0.5);
+    if ($INNER_SHADOW.x > 0.0005 && sd >= -innerSigma - abs($INNER_SHADOW.z) - 0.5) {
         float2 shiftedNormal;
         float shiftedSd = g2Sdf(local - float2(0.0, $INNER_SHADOW.z), hs, $RADIUS, shiftedNormal);
-        float sigma = max($INNER_SHADOW.y, 0.5);
-        float ring = smoothstep(-sigma, sigma, shiftedSd);
+        float ring = smoothstep(-innerSigma, innerSigma, shiftedSd);
         innerAlpha = coverage * ring * $INNER_SHADOW.x;
     }
     if ($DEBUG_STAGE > 6.5 && $DEBUG_STAGE < 7.5) {
         return half4(innerAlpha, innerAlpha, innerAlpha, 1.0);
     }
-    if ($INNER_SHADOW.x > 0.0005) {
+    if (innerAlpha > 0.0001) {
         premultiplied *= (1.0 - innerAlpha);
     }
 
@@ -585,4 +601,38 @@ half4 main(float2 coord) {
 }
 
 """.trimIndent()
+
+    /**
+     * Single-pass GPU outer drop shadow matching the G2/capsule/circle SDF.
+     * Replaces per-shape CPU Bitmap rasterization and boxBlur pixel loops.
+     */
+    val OUTER_SHADOW_SOURCE: String by lazy {
+        val distanceFieldFunctions = SOURCE
+            .substringAfter("// --- distance field")
+            .substringBefore("// --- colour")
+        """
+uniform float2 $ORIGIN;
+uniform float $RADIUS;
+uniform float2 $HALF_SIZE;
+uniform float4 $OUTER_SHADOW;
+uniform float4 $OUTER_SHADOW_COLOR;
+${G2_POINTS.mapIndexed { index, name -> "uniform float2 $name;" }.joinToString("\n")}
+// --- distance field$distanceFieldFunctions
+half4 main(float2 coord) {
+    float2 hs = max($HALF_SIZE, float2(1e-3));
+    float2 local = coord - $ORIGIN - hs;
+    float2 n;
+    float elementSd = g2Sdf(local, hs, $RADIUS, n);
+    if (elementSd <= -1.0) return half4(0.0);
+    float sigma = max($OUTER_SHADOW.y / 3.0, 1.0);
+    float shiftedSd = g2Sdf(local - float2(0.0, $OUTER_SHADOW.z), hs, $RADIUS, n);
+    if (abs(shiftedSd) > sigma * 4.5) return half4(0.0);
+    float outsideMask = smoothstep(-1.0, 1.0, elementSd);
+    float gaussian = 0.5 * exp(-0.5 * shiftedSd * shiftedSd / (sigma * sigma));
+    float alpha = clamp($OUTER_SHADOW.x * $OUTER_SHADOW_COLOR.a * gaussian * outsideMask, 0.0, 1.0);
+    if (alpha <= 0.0005) return half4(0.0);
+    return half4($OUTER_SHADOW_COLOR.rgb * alpha, alpha);
+}
+""".trimIndent()
+    }
 }

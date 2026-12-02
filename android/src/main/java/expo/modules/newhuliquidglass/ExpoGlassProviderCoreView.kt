@@ -52,6 +52,8 @@ internal class ExpoGlassProviderCoreView(
     private var scrollWindowCaptureActive = false
     private var scrollWindowBounds: Rect? = null
     private var recordedScrollOffsetY = 0
+    private var cachedScrollView: java.lang.ref.WeakReference<ScrollView>? = null
+    private var scrollViewScanned = false
 
     /** True while the current full-size recording carries a usable scroll stamp. */
     private var fullRecordingScrollStampValid = false
@@ -208,7 +210,7 @@ internal class ExpoGlassProviderCoreView(
         if (tracing) LiquidGlassTrace.beginSection("Provider.onBackdropScrollReuseFrame")
         try {
         LiquidGlassPerfTelemetry.routeScrollReuse()
-        val scroll = findVerticalScrollView(this)
+        val scroll = resolveVerticalScrollView()
         if (tracing) {
             LiquidGlassTrace.counter("${traceProviderId()}.scrollY", scroll?.scrollY?.toLong() ?: -1L)
             LiquidGlassTrace.counter("${traceProviderId()}.scrollRangeY", scroll?.let { maxOf(0, (it.getChildAt(0)?.height ?: it.height) - it.height).toLong() } ?: -1L)
@@ -253,6 +255,8 @@ internal class ExpoGlassProviderCoreView(
     override fun renderNodeFor(consumer: View): RenderNode? =
         recorder.regionNodeFor(consumer) ?: contentRenderNode
 
+    override fun renderRevisionFor(consumer: View): Long = recorder.recordingRevision
+
     override fun recordedOriginXFor(consumer: View): Int = recorder.recordedOriginXFor(consumer)
 
     override fun recordedOriginYFor(consumer: View): Int {
@@ -285,7 +289,12 @@ internal class ExpoGlassProviderCoreView(
         } else {
             recorder.originY
         }
-        return LiquidGlassBackdropRenderSource(node, recorder.originX, sourceOriginY)
+        return LiquidGlassBackdropRenderSource(
+            node = node,
+            originX = recorder.originX,
+            originY = sourceOriginY,
+            revision = recorder.lastReferenceBlurRevision,
+        )
     }
 
     private var debugRegistryTick = 0
@@ -339,6 +348,10 @@ internal class ExpoGlassProviderCoreView(
 
     override fun onConsumerGeometryChanged(consumer: View) {
         updateConsumerBounds(consumer)
+    }
+
+    override fun onConsumerGeometryChanged(consumer: View, relativeX: Int, relativeY: Int) {
+        updateConsumerBoundsFromRelative(consumer, relativeX, relativeY)
     }
 
     override fun onConsumerDirty(consumer: View, reason: GlassBackdropDirtyReason) {
@@ -462,6 +475,8 @@ internal class ExpoGlassProviderCoreView(
 
     override fun onViewAdded(child: View) {
         super.onViewAdded(child)
+        scrollViewScanned = false
+        cachedScrollView = null
         directChildBounds[child] = Rect(child.left, child.top, child.right, child.bottom)
         child.addOnLayoutChangeListener(directChildLayoutListener)
         coordinator.refreshScrollTargets()
@@ -473,6 +488,8 @@ internal class ExpoGlassProviderCoreView(
     override fun onViewRemoved(child: View) {
         child.removeOnLayoutChangeListener(directChildLayoutListener)
         directChildBounds.remove(child)
+        scrollViewScanned = false
+        cachedScrollView = null
         super.onViewRemoved(child)
         coordinator.refreshScrollTargets()
         if (shouldCapture()) {
@@ -637,13 +654,15 @@ internal class ExpoGlassProviderCoreView(
         LiquidGlassPerfTelemetry.routeDraw()
         // Clear the previous frame's suppression first: if this frame does not run a
         // pass, the surfaces must draw normally.
-        SharedGlassPassProbeLog.tick(
-            "provider",
-            providerId,
-            "mode=" + captureMode + " consumers=" + consumerBounds.size +
-                " children=" + childCount + " pass=" +
-                com.newhu.liquidglass.core.SharedGlassPass.ENABLED,
-        )
+        if (SharedGlassPassProbeLog.DEBUG_ENABLED) {
+            SharedGlassPassProbeLog.tick(
+                "provider",
+                providerId,
+                "mode=" + captureMode + " consumers=" + consumerBounds.size +
+                    " children=" + childCount + " pass=" +
+                    com.newhu.liquidglass.core.SharedGlassPass.ENABLED,
+            )
+        }
         setPassConsumersHidden(false)
         // The pass lives inside the oneShotPassThrough branch below: it must run after
         // the normal recording bookkeeping (regions, blurred sources), not instead of
@@ -900,27 +919,54 @@ internal class ExpoGlassProviderCoreView(
         consumer.getLocationInWindow(consumerLocation)
         val left = consumerLocation[0] - sourceLocation[0]
         val top = consumerLocation[1] - sourceLocation[1]
-        val next = Rect(
-            left.coerceIn(0, width),
-            top.coerceIn(0, height),
-            (left + consumer.width).coerceIn(0, width),
-            (top + consumer.height).coerceIn(0, height),
-        )
-        if (consumerBounds[consumer] == next) return
-        consumerBounds[consumer] = next
+        updateConsumerBoundsFromRelative(consumer, left, top, fromLayoutResize = true)
+    }
+
+    private fun updateConsumerBoundsFromRelative(
+        consumer: View,
+        left: Int,
+        top: Int,
+        fromLayoutResize: Boolean = false,
+    ) {
+        if (width <= 0 || height <= 0 || consumer.width <= 0 || consumer.height <= 0) return
+        val nextLeft = left.coerceIn(0, width)
+        val nextTop = top.coerceIn(0, height)
+        val nextRight = (left + consumer.width).coerceIn(0, width)
+        val nextBottom = (top + consumer.height).coerceIn(0, height)
+        val previous = consumerBounds[consumer]
+        if (previous != null &&
+            previous.left == nextLeft &&
+            previous.top == nextTop &&
+            previous.right == nextRight &&
+            previous.bottom == nextBottom
+        ) {
+            return
+        }
+        val sizeChanged = previous == null ||
+            previous.width() != (nextRight - nextLeft) ||
+            previous.height() != (nextBottom - nextTop)
+        val next = previous ?: Rect().also { consumerBounds[consumer] = it }
+        next.set(nextLeft, nextTop, nextRight, nextBottom)
         if (DEBUG_SHARED_PASS) android.util.Log.i(
             "LiquidGlassRegistry",
             "bounds id=${consumer.id} ${next.left},${next.top} ${next.width()}x${next.height()} n=${consumerBounds.size} " +
                 "surfaceProvider=${(consumer as? ExpoGlassSurfaceCoreView)?.providerId} thisProvider=$providerId",
         )
-        reportProviderGeometry()
+        if (fromLayoutResize || previous == null) {
+            reportProviderGeometry()
+        }
         if (scrollWindowCaptureActive) {
-            resetScrollWindow()
-            recorder.clearConsumerRegions()
-            coordinator.markDirty(GlassBackdropDirtyReason.SOURCE_GEOMETRY)
-        } else {
+            val bounds = scrollWindowBounds
+            if (sizeChanged || bounds == null || next.top < bounds.top || next.bottom > bounds.bottom) {
+                resetScrollWindow()
+                recorder.clearConsumerRegions()
+                coordinator.markDirty(GlassBackdropDirtyReason.SOURCE_GEOMETRY)
+            }
+        } else if (sizeChanged && (fromLayoutResize || (!fullRecordingScrollStampValid && (captureMode == "live" || captureMode == "oneShot")))) {
             if (recorder.hasRecording) contentRenderNode?.let(::updateConsumerRegions)
             coordinator.markDirty(GlassBackdropDirtyReason.CONSUMER_GEOMETRY)
+        } else if (!fullRecordingScrollStampValid && (captureMode == "live" || captureMode == "oneShot")) {
+            recorder.dropConsumerRegion(consumer)
         }
     }
 
@@ -965,7 +1011,21 @@ internal class ExpoGlassProviderCoreView(
         return false
     }
 
-    private fun currentVerticalScrollOffsetY(): Int = findVerticalScrollView(this)?.scrollY ?: 0
+    private fun resolveVerticalScrollView(): ScrollView? {
+        val cached = cachedScrollView?.get()
+        if (cached != null && cached.isAttachedToWindow) return cached
+        if (scrollViewScanned && cached != null && !cached.isAttachedToWindow) {
+            scrollViewScanned = false
+            cachedScrollView = null
+        }
+        if (scrollViewScanned && cached != null) return cached
+        val found = findVerticalScrollView(this)
+        cachedScrollView = found?.let { java.lang.ref.WeakReference(it) }
+        scrollViewScanned = true
+        return found
+    }
+
+    private fun currentVerticalScrollOffsetY(): Int = resolveVerticalScrollView()?.scrollY ?: 0
 
     private fun findVerticalScrollView(view: View): ScrollView? {
         if (view !== this && view is ScrollView) return view
@@ -997,12 +1057,15 @@ internal class ExpoGlassProviderCoreView(
      * measuring copy - and stops the refraction from duplicating text.
      */
     private inline fun withConsumersHiddenFromScene(block: () -> Unit) {
-        val views = consumerBounds.keys.mapNotNull { it as? ExpoGlassSurfaceCoreView }
-        for (view in views) view.sharedPassHandled = true
+        for (key in consumerBounds.keys) {
+            (key as? ExpoGlassSurfaceCoreView)?.sharedPassHandled = true
+        }
         try {
             block()
         } finally {
-            for (view in views) view.sharedPassHandled = false
+            for (key in consumerBounds.keys) {
+                (key as? ExpoGlassSurfaceCoreView)?.sharedPassHandled = false
+            }
         }
     }
 

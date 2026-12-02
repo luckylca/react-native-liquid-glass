@@ -53,6 +53,7 @@ import Animated, { Easing, runOnJS, useAnimatedReaction, useAnimatedStyle, useSh
 import type { SharedValue } from 'react-native-reanimated';
 import type { ShowcaseScene } from './ShowcaseBackdrop';
 import { SettingsDemoPage } from './SettingsDemoPage';
+import { PerfBenchmarkPage } from './PerfBenchmarkPage';
 import { averageRgbaRelativeLuminance, coverImageSampleRect } from './adaptiveLuminanceSampling';
 
 type PageId =
@@ -72,6 +73,7 @@ type PageId =
     | 'control'
     | 'scroll'
     | 'lazy-scroll'
+    | 'perf-benchmark'
     | 'settings'
     | 'about';
 
@@ -103,6 +105,7 @@ const CATALOG: { title: string; items: CatalogItem[] }[] = [
     {
         title: '实验性功能',
         items: [
+            { id: 'perf-benchmark', title: '120Hz 性能基准测试' },
             { id: 'playground', title: '玻璃游乐场' },
             { id: 'adaptive', title: '自适应亮度玻璃' },
             { id: 'blur', title: '渐进模糊' },
@@ -137,6 +140,7 @@ const TITLES: Record<PageId, string> = {
     control: '控制中心',
     scroll: '滚动容器',
     'lazy-scroll': '懒加载滚动容器',
+    'perf-benchmark': '120Hz 性能基准测试',
     settings: '设置',
     about: '关于',
 };
@@ -364,6 +368,8 @@ export function ShowcaseApp({ mode, backgroundImage, onModeChange, onPickImage, 
             ItemSeparatorComponent={() => <View style={{ height: 16 }} />}
             renderItem={() => <ReferenceScrollCard />}
         />
+    ) : page === 'perf-benchmark' ? (
+        <PerfBenchmarkPage />
     ) : page === 'settings' ? (
         <SettingsDemoPage
             dark={theme.dark}
@@ -413,7 +419,7 @@ export function ShowcaseApp({ mode, backgroundImage, onModeChange, onPickImage, 
                                 // NumberWheel there, so keep the scene picker on the
                                 // other detail routes and let this page use its full
                                 // viewport.
-                                showPickImage={page !== 'settings' && page !== 'about' && page !== 'more-controls' && !menuVisible}
+                                showPickImage={page !== 'settings' && page !== 'about' && page !== 'more-controls' && page !== 'perf-benchmark' && !menuVisible}
                             />
                         </View>
                     </GlassOverlay>

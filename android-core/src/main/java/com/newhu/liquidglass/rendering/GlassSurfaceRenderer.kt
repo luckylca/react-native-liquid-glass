@@ -1,43 +1,42 @@
 package com.newhu.liquidglass.rendering
 
-import android.graphics.Bitmap
-import kotlin.math.abs
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
 import android.graphics.RenderEffect
 import android.graphics.RenderNode
 import android.graphics.RuntimeShader
 import android.graphics.Shader
+import android.os.Looper
+import com.newhu.liquidglass.core.shader.ReferenceGaussianDiscBackdropBlur
+import com.newhu.liquidglass.optics.GlassHighlight
 import com.newhu.liquidglass.optics.GlassMaterial
-import com.newhu.liquidglass.optics.GlassShapeGeometry
 import com.newhu.liquidglass.optics.GlassOpticsShader
+import com.newhu.liquidglass.optics.GlassShapeGeometry
 import com.newhu.liquidglass.optics.GlassSurfaceDescriptor
 import com.newhu.liquidglass.optics.GlassUniformBinder
-import com.newhu.liquidglass.core.shader.ReferenceGaussianDiscBackdropBlur
+import kotlin.math.abs
 import kotlin.math.ceil
-import kotlin.math.exp
 import kotlin.math.max
+import kotlin.math.min
 
 /**
  * Draws one glass surface over a recorded scene, in a single effect chain.
  *
  * The chain is exactly two nodes: a blur of the recorded backdrop, then the
  * optical shader. Everything else — the rim highlight, the inner shadow, the
- * press glow, the surface tint — is a term inside the shader. The previous engine
- * built a separate `RenderNode` and `RenderEffect` for each of those, which meant
- * four to six backdrop replays per surface per frame on a page with several glass
- * elements; on a full Home screen that alone was the frame budget.
+ * press glow, the surface tint — is a term inside the shader.
  *
  * Cache discipline, by change kind:
  *
- *  - geometry      -> re-bind geometry uniforms, keep the shader and effects
- *  - material      -> re-bind material uniforms, keep the shader and effects
+ *  - geometry      -> re-bind geometry uniforms, update effect chain
+ *  - material      -> re-bind material uniforms, update effect chain
  *  - motion        -> re-bind the interaction uniforms
- *  - scene content -> redraw the backdrop node (unavoidable; the scene changed)
+ *  - scene content -> re-record only when the scene itself changed
  *  - blur radius   -> rebuild only the blur effect, the shader effect survives
  *
- * Nothing here allocates per frame: the RenderNode, the RuntimeShader, both
- * RenderEffects and the uniform binder all live for the surface's lifetime.
+ * Drop shadows run in a single GPU RuntimeShader pass ([drawOuterShadow]) with
+ * interior scissor culling and zero CPU Bitmap allocation or upload.
  */
 internal class GlassSurfaceRenderer {
 
@@ -47,179 +46,89 @@ internal class GlassSurfaceRenderer {
     private var blurChain: ReferenceGaussianDiscBackdropBlur? = null
     private var chainedEffect: RenderEffect? = null
 
+    private var outerShadowShader: RuntimeShader? = null
+    private var outerShadowUnavailable: Boolean = false
+    private val shadowPaint: Paint = Paint()
+    private var lastShadowSignature: Long = 0L
+    private var hasShadowSignature: Boolean = false
+
     private var glassNode: RenderNode? = null
     private var appliedEffect: RenderEffect? = null
+    private var appliedSignature: Long = 0L
+    private var hasAppliedSignature: Boolean = false
+
+    private var recordedScene: RenderNode? = null
+    private var recordedSceneRevision: Long = -1L
+    private var recordedOriginX: Float = Float.NaN
+    private var recordedOriginY: Float = Float.NaN
+    private var recordedLayerWidth: Int = -1
+    private var recordedLayerHeight: Int = -1
 
     private val binder = GlassUniformBinder()
 
     /** Identity of every shader uniform set currently baked into [chainedEffect]. */
-    private var opticalSignature: Int = 0
+    private var opticalSignature: Long = 0L
     private var hasOpticalSignature: Boolean = false
 
     /**
-     * Hash of every input [GlassUniformBinder] writes to the RuntimeShader.
+     * 64-bit hash of every input [GlassUniformBinder] writes to the RuntimeShader.
      *
-     * Used to decide when the effect chain must be rebuilt. `RenderEffect`
-     * snapshots RuntimeShader uniforms at creation time, so geometry changes
-     * (e.g. a collapsing SearchBar) must invalidate `opticsEffect` alongside
-     * material and interaction progress changes.
+     * Used to decide when uniform upload / effect chain rebuild / setRenderEffect
+     * can be skipped cleanly.
      */
     private fun opticalSignature(
         descriptor: GlassSurfaceDescriptor,
         originX: Float,
         originY: Float,
-    ): Int {
+    ): Long {
         val material = descriptor.material
-        var result = descriptor.widthPx.toBits()
-        result = 31 * result + descriptor.heightPx.toBits()
-        result = 31 * result + descriptor.cornerRadiusDp.toBits()
-        result = 31 * result + descriptor.density.toBits()
-        result = 31 * result + originX.toBits()
-        result = 31 * result + originY.toBits()
-        result = 31 * result + descriptor.contentScaleX.toBits()
-        result = 31 * result + descriptor.contentScaleY.toBits()
-        result = 31 * result + descriptor.contentOffsetXPx.toBits()
-        result = 31 * result + descriptor.contentOffsetYPx.toBits()
-        result = 31 * result + descriptor.layerScaleX.toBits()
-        result = 31 * result + descriptor.layerScaleY.toBits()
-        result = 31 * result + material.cornerRadiusDp.toBits()
-        result = 31 * result + material.blurRadiusPx.toBits()
-        result = 31 * result + material.refractionHeightPx.toBits()
-        result = 31 * result + material.refractionAmountPx.toBits()
-        result = 31 * result + material.depthEffect.hashCode()
-        result = 31 * result + material.chromaticAberration.hashCode()
-        result = 31 * result + material.saturation.toBits()
-        result = 31 * result + material.brightness.toBits()
-        result = 31 * result + material.contrast.toBits()
-        result = 31 * result + material.tint
-        result = 31 * result + material.surfaceColor
-        result = 31 * result + material.highlightStyle.hashCode()
-        result = 31 * result + material.highlightWidthPx.toBits()
-        result = 31 * result + material.highlightAlpha.toBits()
-        result = 31 * result + material.innerShadow.hashCode()
-        result = 31 * result + descriptor.motion.opticalProgress.toBits()
-        result = 31 * result + descriptor.backdropAlreadyBlurred.hashCode()
-        result = 31 * result + descriptor.debugStage.toBits()
-        return result
+        var h1 = descriptor.widthPx.toBits().toLong()
+        h1 = h1 * 31L + descriptor.heightPx.toBits()
+        h1 = h1 * 31L + descriptor.cornerRadiusDp.toBits()
+        h1 = h1 * 31L + descriptor.density.toBits()
+        h1 = h1 * 31L + originX.toBits()
+        h1 = h1 * 31L + originY.toBits()
+        h1 = h1 * 31L + descriptor.contentScaleX.toBits()
+        h1 = h1 * 31L + descriptor.contentScaleY.toBits()
+        h1 = h1 * 31L + descriptor.contentOffsetXPx.toBits()
+        h1 = h1 * 31L + descriptor.contentOffsetYPx.toBits()
+        h1 = h1 * 31L + descriptor.layerScaleX.toBits()
+        h1 = h1 * 31L + descriptor.layerScaleY.toBits()
+        h1 = h1 * 31L + material.cornerRadiusDp.toBits()
+        h1 = h1 * 31L + material.blurRadiusPx.toBits()
+        h1 = h1 * 31L + material.refractionHeightPx.toBits()
+        h1 = h1 * 31L + material.refractionAmountPx.toBits()
+
+        var h2 = if (material.depthEffect) 1L else 0L
+        h2 = h2 * 31L + if (material.chromaticAberration) 1L else 0L
+        h2 = h2 * 31L + material.saturation.toBits()
+        h2 = h2 * 31L + material.brightness.toBits()
+        h2 = h2 * 31L + material.contrast.toBits()
+        h2 = h2 * 31L + material.tint
+        h2 = h2 * 31L + material.surfaceColor
+        h2 = h2 * 31L + material.highlightStyle.hashCode()
+        h2 = h2 * 31L + material.highlightWidthPx.toBits()
+        h2 = h2 * 31L + material.highlightAlpha.toBits()
+        h2 = h2 * 31L + material.innerShadow.hashCode()
+        h2 = h2 * 31L + descriptor.motion.opticalProgress.toBits()
+        h2 = h2 * 31L + if (descriptor.backdropAlreadyBlurred) 1L else 0L
+        h2 = h2 * 31L + descriptor.debugStage.toBits()
+        return h1 * -7046029254386353131L + h2
     }
 
-    /** Cached soft shadow silhouette; rebuilt only when the shape changes. */
-    private var shadowBitmap: Bitmap? = null
-
-    /** Identity of the shape [shadowBitmap] was built for. */
-    private var shadowBitmapKey: Int = 0
-
-    private fun shadowCacheKey(
+    private fun shadowSignature(
         descriptor: GlassSurfaceDescriptor,
         shadow: com.newhu.liquidglass.optics.GlassShadow,
-    ): Int {
-        var result = descriptor.widthPx.hashCode()
-        result = 31 * result + descriptor.heightPx.hashCode()
-        result = 31 * result + descriptor.cornerRadiusDp.hashCode()
-        result = 31 * result + descriptor.density.hashCode()
-        result = 31 * result + shadow.radiusPx.hashCode()
-        result = 31 * result + shadow.offsetYPx.hashCode()
-        result = 31 * result + shadow.alpha.hashCode()
-        result = 31 * result + shadow.color.hashCode()
-        return result
-    }
-
-    /**
-     * Rasterises the outline into a bitmap and blurs it.
-     *
-     * The blur is a stack-blur approximation of a Gaussian: three box passes converge
-     * on one and run in linear time, which keeps a 78px radius affordable for the
-     * large catalogue surfaces. It is built once per shape, so the cost does not sit
-     * on the frame path.
-     */
-    private fun renderShadowBitmap(
-        path: android.graphics.Path,
-        descriptor: GlassSurfaceDescriptor,
-        shadow: com.newhu.liquidglass.optics.GlassShadow,
-        pad: Int,
-    ): Bitmap {
-        val width = (descriptor.widthPx.toInt() + pad * 2).coerceAtLeast(1)
-        val height = (descriptor.heightPx.toInt() + pad * 2).coerceAtLeast(1)
-        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(bitmap)
-        canvas.translate(pad.toFloat(), pad.toFloat())
-        val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
-        paint.color = Color.BLACK
-        canvas.drawPath(path, paint)
-        // A Gaussian sigma is about radius/3, matching the reference's outer-shadow
-        // treatment. Using the radius itself as sigma spreads the shadow 3x too far and
-        // leaves almost nothing under the edge where it is meant to read.
-        val blurred = boxBlur(bitmap, (shadow.radiusPx / 3f).coerceAtLeast(0.5f))
-        // Tint and scale to the requested opacity in one pass.
-        val pixels = IntArray(blurred.width * blurred.height)
-        blurred.getPixels(pixels, 0, blurred.width, 0, 0, blurred.width, blurred.height)
-        // shadow.alpha is the opacity of the shadow *paint*; the color's own alpha is
-        // separate and is already opaque for the catalogue shadow. Multiplying the two
-        // again would darken a 0.1-alpha shadow to 0.1*255/255 and also drop it a
-        // further factor of 255 when the colour is pure black with full alpha.
-        val colorAlpha = Color.alpha(shadow.color) / 255f
-        val alphaScale = (shadow.alpha * colorAlpha).coerceIn(0f, 1f)
-        val red = Color.red(shadow.color)
-        val green = Color.green(shadow.color)
-        val blue = Color.blue(shadow.color)
-        for (i in pixels.indices) {
-            val coverage = (pixels[i] ushr 24) and 0xFF
-            if (coverage == 0) continue
-            val a = (coverage * alphaScale).toInt().coerceIn(0, 255)
-            pixels[i] = (a shl 24) or (red shl 16) or (green shl 8) or blue
-        }
-        val result = Bitmap.createBitmap(pixels, blurred.width, blurred.height, Bitmap.Config.ARGB_8888)
-        if (blurred !== bitmap) blurred.recycle()
-        bitmap.recycle()
-        return result
-    }
-
-    /** Three box passes, the standard linear-time Gaussian approximation. */
-    private fun boxBlur(source: Bitmap, sigma: Float): Bitmap {
-        val radius = (sigma * 3f).toInt().coerceAtLeast(1)
-        var current = source
-        repeat(3) {
-            current = boxPass(current, radius)
-        }
-        return current
-    }
-
-    private fun boxPass(source: Bitmap, radius: Int): Bitmap {
-        val width = source.width
-        val height = source.height
-        val input = IntArray(width * height)
-        source.getPixels(input, 0, width, 0, 0, width, height)
-        val horizontal = IntArray(width * height)
-        val window = radius * 2 + 1
-        for (y in 0 until height) {
-            val row = y * width
-            var sum = 0
-            for (x in -radius..radius) {
-                sum += (input[row + x.coerceIn(0, width - 1)] ushr 24) and 0xFF
-            }
-            for (x in 0 until width) {
-                horizontal[row + x] = (sum / window) shl 24
-                val outIndex = (x - radius).coerceIn(0, width - 1)
-                val inIndex = (x + radius + 1).coerceIn(0, width - 1)
-                sum += ((input[row + inIndex] ushr 24) and 0xFF) -
-                    ((input[row + outIndex] ushr 24) and 0xFF)
-            }
-        }
-        val output = IntArray(width * height)
-        for (x in 0 until width) {
-            var sum = 0
-            for (y in -radius..radius) {
-                sum += (horizontal[y.coerceIn(0, height - 1) * width + x] ushr 24) and 0xFF
-            }
-            for (y in 0 until height) {
-                output[y * width + x] = (sum / window) shl 24
-                val outIndex = (y - radius).coerceIn(0, height - 1)
-                val inIndex = (y + radius + 1).coerceIn(0, height - 1)
-                sum += ((horizontal[inIndex * width + x] ushr 24) and 0xFF) -
-                    ((horizontal[outIndex * width + x] ushr 24) and 0xFF)
-            }
-        }
-        return Bitmap.createBitmap(output, width, height, Bitmap.Config.ARGB_8888)
+    ): Long {
+        var h1 = descriptor.widthPx.toBits().toLong()
+        h1 = h1 * 31L + descriptor.heightPx.toBits()
+        h1 = h1 * 31L + descriptor.cornerRadiusDp.toBits()
+        h1 = h1 * 31L + descriptor.density.toBits()
+        var h2 = shadow.radiusPx.toBits().toLong()
+        h2 = h2 * 31L + shadow.offsetYPx.toBits()
+        h2 = h2 * 31L + shadow.alpha.toBits()
+        h2 = h2 * 31L + shadow.color
+        return h1 * -7046029254386353131L + h2
     }
 
     /** One-shot uniform dump, enabled by the harness. */
@@ -258,6 +167,7 @@ internal class GlassSurfaceRenderer {
         descriptor: GlassSurfaceDescriptor,
         originX: Float,
         originY: Float,
+        sceneRevision: Long = -1L,
     ): Boolean {
         if (!canvas.isHardwareAccelerated) return false
         val width = descriptor.widthPx.toInt()
@@ -269,15 +179,56 @@ internal class GlassSurfaceRenderer {
         // latter clips the source at the origin while the shader samples using
         // provider coordinates, so color lookups outside the layer become
         // transparent even though the displacement field itself is nonzero.
-        val margin = ceil(
-            descriptor.material.blurRadiusPx * 3f +
-                abs(descriptor.material.refractionAmountPx) +
-                descriptor.material.highlightWidthPx + 2f,
-        ).toInt().coerceAtLeast(0)
-        val leftInset = margin + ceil(max(-descriptor.contentOffsetXPx, 0f)).toInt()
-        val topInset = margin + ceil(max(-descriptor.contentOffsetYPx, 0f)).toInt()
-        val rightInset = margin + ceil(max(descriptor.contentOffsetXPx, 0f)).toInt()
-        val bottomInset = margin + ceil(max(descriptor.contentOffsetYPx, 0f)).toInt()
+        val highlightExtent = if (descriptor.material.highlightAlpha > 0.001f) {
+            val strokeHalf = max(ceil(descriptor.material.highlightWidthPx), 0.5f)
+            val sigma = max(descriptor.material.highlightWidthPx * 0.5f, 0.35f)
+            strokeHalf + 4f * sigma
+        } else {
+            0f
+        }
+        val leftInset: Int
+        val topInset: Int
+        val rightInset: Int
+        val bottomInset: Int
+        if (descriptor.backdropAlreadyBlurred) {
+            // Backdrop is already pre-blurred on the shared full-scene node, so
+            // no blur kernel margin is needed here. When refraction is inward
+            // (refractionAmountPx < 0), samples inside depth < refractionHeight
+            // step toward the opposite edge and can only overshoot the layer by
+            // maxDisp + min(refractionHeight, axisSize * 0.5) - axisSize.
+            val amt = descriptor.material.refractionAmountPx
+            val basePad = max(highlightExtent + 2f, 4f)
+            if (amt < 0f) {
+                val maxScale = max(max(descriptor.layerScaleX, descriptor.layerScaleY), 1f)
+                val dispersionFactor = if (descriptor.material.chromaticAberration) 2f else 1f
+                val maxDisp = (-amt) * 1.3f * dispersionFactor * maxScale
+                val refrH = descriptor.material.refractionHeightPx.coerceAtLeast(0f)
+                val overshootX = max(0f, maxDisp + min(refrH, width * 0.5f) - width)
+                val overshootY = max(0f, maxDisp + min(refrH, height * 0.5f) - height)
+                val marginX = ceil(basePad + overshootX).toInt().coerceAtLeast(0)
+                val marginY = ceil(basePad + overshootY).toInt().coerceAtLeast(0)
+                leftInset = marginX + ceil(max(-descriptor.contentOffsetXPx, 0f)).toInt()
+                topInset = marginY + ceil(max(-descriptor.contentOffsetYPx, 0f)).toInt()
+                rightInset = marginX + ceil(max(descriptor.contentOffsetXPx, 0f)).toInt()
+                bottomInset = marginY + ceil(max(descriptor.contentOffsetYPx, 0f)).toInt()
+            } else {
+                val margin = ceil(basePad + amt).toInt().coerceAtLeast(0)
+                leftInset = margin + ceil(max(-descriptor.contentOffsetXPx, 0f)).toInt()
+                topInset = margin + ceil(max(-descriptor.contentOffsetYPx, 0f)).toInt()
+                rightInset = margin + ceil(max(descriptor.contentOffsetXPx, 0f)).toInt()
+                bottomInset = margin + ceil(max(descriptor.contentOffsetYPx, 0f)).toInt()
+            }
+        } else {
+            val margin = ceil(
+                descriptor.material.blurRadiusPx * 3f +
+                    abs(descriptor.material.refractionAmountPx) +
+                    descriptor.material.highlightWidthPx + 2f,
+            ).toInt().coerceAtLeast(0)
+            leftInset = margin + ceil(max(-descriptor.contentOffsetXPx, 0f)).toInt()
+            topInset = margin + ceil(max(-descriptor.contentOffsetYPx, 0f)).toInt()
+            rightInset = margin + ceil(max(descriptor.contentOffsetXPx, 0f)).toInt()
+            bottomInset = margin + ceil(max(descriptor.contentOffsetYPx, 0f)).toInt()
+        }
         val layerWidth = width + leftInset + rightInset
         val layerHeight = height + topInset + bottomInset
         if (layerWidth <= 0 || layerHeight <= 0) return false
@@ -290,22 +241,40 @@ internal class GlassSurfaceRenderer {
         ) ?: return false
         val node = glassNode ?: RenderNode("LiquidGlassSurface").also { glassNode = it }
 
-        node.setPosition(0, 0, layerWidth, layerHeight)
-        // Guarding this on identity was wrong. `bind` writes new uniforms into the
-        // same RuntimeShader every frame, so the RenderEffect object is unchanged
-        // while the values behind it are not. Skipping setRenderEffect when the
-        // reference matches left the node's recorded effect pointing at whatever
-        // uniforms existed when it was first attached, so a material change produced
-        // no pixel change at all. Setting it unconditionally is what makes the
-        // uniforms on the current bind the ones the frame uses.
-        node.setRenderEffect(effect)
-        appliedEffect = effect
-        val recording = node.beginRecording(layerWidth, layerHeight)
-        try {
-            recording.translate(leftInset - originX, topInset - originY)
-            recording.drawRenderNode(scene)
-        } finally {
-            node.endRecording()
+        val effectChanged = appliedEffect !== effect ||
+            !hasAppliedSignature ||
+            appliedSignature != opticalSignature
+        if (effectChanged) {
+            node.setRenderEffect(effect)
+            appliedEffect = effect
+            appliedSignature = opticalSignature
+            hasAppliedSignature = true
+        }
+
+        val canReuseRecording = sceneRevision >= 0L &&
+            !effectChanged &&
+            node.hasDisplayList() &&
+            recordedScene === scene &&
+            recordedSceneRevision == sceneRevision &&
+            recordedOriginX == originX &&
+            recordedOriginY == originY &&
+            recordedLayerWidth == layerWidth &&
+            recordedLayerHeight == layerHeight
+        if (!canReuseRecording) {
+            node.setPosition(0, 0, layerWidth, layerHeight)
+            val recording = node.beginRecording(layerWidth, layerHeight)
+            try {
+                recording.translate(leftInset - originX, topInset - originY)
+                recording.drawRenderNode(scene)
+            } finally {
+                node.endRecording()
+            }
+            recordedScene = scene
+            recordedSceneRevision = sceneRevision
+            recordedOriginX = originX
+            recordedOriginY = originY
+            recordedLayerWidth = layerWidth
+            recordedLayerHeight = layerHeight
         }
         // The silhouette travels and squashes with the interaction state. Applying it
         // here rather than to the View keeps layout and hit-testing untouched, and it
@@ -334,9 +303,8 @@ internal class GlassSurfaceRenderer {
     /**
      * Builds the effect chain, reusing every part that has not changed.
      *
-     * The blur is rebuilt only when the radius moves. The shader effect is rebuilt
-     * only when the shader itself could not be created, which happens once. The
-     * chain is rebuilt when either input was rebuilt.
+     * Uniforms are only bound when [opticalSignature] changes, eliminating
+     * redundant per-frame JNI uniform writes on stationary or scrolling surfaces.
      */
     private fun ensureEffect(
         descriptor: GlassSurfaceDescriptor,
@@ -346,18 +314,64 @@ internal class GlassSurfaceRenderer {
         sourceHeight: Float,
     ): RenderEffect? {
         if (isShaderUnavailable) return null
-        val shader = opticsShader ?: runCatching {
-            RuntimeShader(GlassOpticsShader.SOURCE).also {
-                opticsShader = it
-                shaderCharacterCount = GlassOpticsShader.SOURCE.length
-            }
-        }.getOrElse {
-            isShaderUnavailable = true
-            return null
+        val signature = opticalSignature(descriptor, originX, originY)
+        val existingEffect = chainedEffect
+        if (hasOpticalSignature && signature == opticalSignature && existingEffect != null) {
+            return existingEffect
         }
 
-        binder.bind(shader, descriptor, originX, originY)
-        if (System.getProperty("glass.debug.uniforms") != null || glassDebugUniforms) {
+        val uiThread = isUiThread()
+        val material = descriptor.material
+        val requestedBlur = if (!descriptor.backdropAlreadyBlurred && material.blurRadiusPx > 0.05f) {
+            material.blurRadiusPx
+        } else {
+            0f
+        }
+        val canUseGlobalCache = uiThread &&
+            descriptor.debugStage == GlassOpticsShader.DebugStage.FINAL &&
+            descriptor.motion.opticalProgress == 0f &&
+            abs(descriptor.layerScaleX - 1f) < 1e-5f &&
+            abs(descriptor.layerScaleY - 1f) < 1e-5f &&
+            requestedBlur == 0f
+        val cacheKey = if (canUseGlobalCache) surfaceEffectKey(descriptor, originX, originY) else null
+        if (cacheKey != null) {
+            sharedEffectCache[cacheKey]?.let { cached ->
+                opticalSignature = signature
+                hasOpticalSignature = true
+                opticsEffect = cached
+                blurEffect = null
+                blurChain = null
+                blurRadius = 0f
+                chainedEffect = cached
+                return cached
+            }
+        }
+
+        val usingSharedTemplate = uiThread
+        val shader = if (usingSharedTemplate) {
+            sharedTemplateOpticsShader ?: runCatching {
+                RuntimeShader(GlassOpticsShader.SOURCE).also {
+                    sharedTemplateOpticsShader = it
+                    shaderCharacterCount = GlassOpticsShader.SOURCE.length
+                }
+            }.getOrElse {
+                isShaderUnavailable = true
+                return null
+            }
+        } else {
+            opticsShader ?: runCatching {
+                RuntimeShader(GlassOpticsShader.SOURCE).also {
+                    opticsShader = it
+                    shaderCharacterCount = GlassOpticsShader.SOURCE.length
+                }
+            }.getOrElse {
+                isShaderUnavailable = true
+                return null
+            }
+        }
+
+        binder.bind(shader, descriptor, originX, originY, forceControlPoints = usingSharedTemplate)
+        if (SYSTEM_DEBUG_UNIFORMS || glassDebugUniforms) {
             android.util.Log.i(
                 "GlassRenderer",
                 "uniforms refrH=${descriptor.material.refractionHeightPx} " +
@@ -371,12 +385,6 @@ internal class GlassSurfaceRenderer {
         }
 
         var chainDirty = false
-        val material = descriptor.material
-        val requestedBlur = if (!descriptor.backdropAlreadyBlurred && material.blurRadiusPx > 0.05f) {
-            material.blurRadiusPx
-        } else {
-            0f
-        }
         if (requestedBlur != blurRadius) {
             blurRadius = requestedBlur
             if (requestedBlur > 16f) {
@@ -393,9 +401,6 @@ internal class GlassSurfaceRenderer {
             chainDirty = true
         }
 
-        // The blur effect snapshots `SIZE` uniforms when created, so a resize of
-        // the expanded layer must rebuild `blurEffect` as well as updating the
-        // clamp bounds. `updateSize` returns true only when dimensions moved.
         if (requestedBlur > 0f && requestedBlur <= 16f) {
             if (blurChain?.updateSize(sourceWidth, sourceHeight) == true) {
                 blurEffect = blurChain?.effect
@@ -403,12 +408,6 @@ internal class GlassSurfaceRenderer {
             }
         }
 
-        // The effect is rebuilt whenever the optical inputs change, not only when
-        // the blur does. An effect holds the values its shader had when the effect
-        // was created, so reusing it freezes the material or dimensions: the
-        // uniforms are written correctly every frame and the frame still draws the
-        // old ones.
-        val signature = opticalSignature(descriptor, originX, originY)
         if (!hasOpticalSignature || signature != opticalSignature) {
             opticalSignature = signature
             hasOpticalSignature = true
@@ -427,169 +426,133 @@ internal class GlassSurfaceRenderer {
         if (chainedEffect == null || chainDirty) {
             chainEffectCreations++
             val blur = blurEffect
-            chainedEffect = if (blur != null) {
-                // The reference blurs first and refracts the blurred result, so
-                // the blur is the *input* to the shader, not a wrapper around it.
+            val built = if (blur != null) {
                 RenderEffect.createChainEffect(shaderEffect, blur)
             } else {
                 shaderEffect
+            }
+            chainedEffect = built
+            if (cacheKey != null) {
+                putSharedEffect(cacheKey, built)
             }
         }
         return chainedEffect
     }
 
     /**
-     * Drop shadows are drawn outside the shape's bounds, so they cannot live in
-     * the surface's own node. The caller draws this beneath the glass; it is only
-     * a shape-and-blur pass over the expanded quad.
+     * Drop shadows are drawn outside the shape's bounds using a single-pass GPU
+     * RuntimeShader matching the G2/capsule/circle SDF, with interior scissor
+     * culling and zero CPU Bitmap allocation or upload.
      */
     fun drawOuterShadow(canvas: Canvas, descriptor: GlassSurfaceDescriptor) {
+        if (!canvas.isHardwareAccelerated || outerShadowUnavailable) return
         val shadow = descriptor.material.shadow
         if (shadow.radiusPx <= 0.0005f || shadow.alpha <= 0.0005f) return
         if (shadow.color == Color.TRANSPARENT) return
-        // The shadow must follow the shape's real outline, not its bounding box: a
-        // rectangular shadow under a 28dp-radius card shows square corners poking out
-        // beside the rounded ones. The path comes from the same geometry the shader
-        // masks with, so the two agree by construction.
-        //
-        // It is drawn with a blur RenderEffect rather than Paint.setShadowLayer.
-        // setShadowLayer is ignored on a hardware-accelerated canvas, which is why
-        // the shadow contributed exactly zero pixels before this.
-        // RADIUS_CAPSULE (-1) is a sentinel meaning "half the short side", not a
-        // radius. Dividing it straight through produced a negative radius and an
-        // empty outline, so the shadow drew nothing at any setting.
-        val radiusPx = if (descriptor.cornerRadiusDp <= GlassMaterial.RADIUS_CAPSULE + 0.001f) {
-            minOf(descriptor.widthPx, descriptor.heightPx) * 0.5f
-        } else {
-            descriptor.cornerRadiusDp * descriptor.density
-        }
-        val geometry = GlassShapeGeometry.of(
-            descriptor.widthPx,
-            descriptor.heightPx,
-            radiusPx,
-        )
-        val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
-        paint.color = Color.argb(
-            (255 * shadow.alpha).toInt().coerceIn(0, 255),
-            Color.red(shadow.color),
-            Color.green(shadow.color),
-            Color.blue(shadow.color),
-        )
-        // A blurred RenderNode, not Paint.setShadowLayer. The hardware pipeline
-        // ignores setShadowLayer entirely, so the previous version drew a solid
-        // opaque shape with no shadow and the shadow term changed zero pixels.
-        // The blur spreads the silhouette by roughly 3 sigma, so the node needs that
-        // much margin on every side or the soft falloff is clipped off square.
-        val distanceShadow = geometry.isCapsule || geometry.isCircle
-        val pad = if (distanceShadow) {
-            ceil(shadow.radiusPx + abs(shadow.offsetYPx) + 1f).toInt().coerceAtLeast(1)
-        } else {
-            (shadow.radiusPx * 3f).toInt().coerceAtLeast(1)
-        }
-        val nodeWidth = descriptor.widthPx.toInt() + pad * 2
-        val nodeHeight = descriptor.heightPx.toInt() + pad * 2
-        if (nodeWidth <= 0 || nodeHeight <= 0) return
-        // Draw the shadow as a pre-blurred bitmap.
-        //
-        // Two approaches do not work on a View-backed hardware canvas and both were
-        // tried before this:
-        //   * `Canvas.drawRenderNode` of a node recorded outside this view's display
-        //     list produces no output — a probe painting 1443x1118 of solid red
-        //     landed zero pixels, while the same rect through `drawRect` filled the
-        //     screen.
-        //   * `Paint.setShadowLayer` is documented as ignored on the hardware path.
-        //
-        // A software bitmap blurred once and cached sidesteps both. The blur cost is
-        // paid when the shape changes, not per frame, and the shadow is a soft
-        // silhouette so the blur is a legitimate way to produce it.
-        val cacheKey = shadowCacheKey(descriptor, shadow)
-        val shadowBitmap = shadowBitmap?.takeIf { cacheKey == shadowBitmapKey }
-            ?: (if (distanceShadow) {
-                renderDistanceShadowBitmap(geometry, descriptor, shadow, pad)
-            } else {
-                renderShadowBitmap(geometry.toPath(), descriptor, shadow, pad)
-            }).also {
-                shadowBitmap = it
-                shadowBitmapKey = cacheKey
-            }
-        val shadowTop = if (distanceShadow) -pad.toFloat() else shadow.offsetYPx - pad.toFloat()
-        val dst = android.graphics.RectF(
-            -pad.toFloat(),
-            shadowTop,
-            -pad.toFloat() + shadowBitmap.width,
-            shadowTop + shadowBitmap.height,
-        )
-        val bitmapPaint = android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG)
-        canvas.drawBitmap(shadowBitmap, null, dst, bitmapPaint)
-        paint.reset()
-        paint.reset()
-    }
+        val w = descriptor.widthPx
+        val h = descriptor.heightPx
+        if (w <= 0f || h <= 0f) return
 
-    /**
-     * The pinned WebGL shadow is a Gaussian falloff of the signed distance to
-     * the shifted shape, not a Gaussian convolution of its filled silhouette.
-     * For a standard pill this evaluates the same circular-arc SDF as the lens,
-     * keeps the inner mask anchored to the unshifted surface, and uses
-     * sigma = radius / 3.
-     */
-    private fun renderDistanceShadowBitmap(
-        geometry: GlassShapeGeometry,
-        descriptor: GlassSurfaceDescriptor,
-        shadow: com.newhu.liquidglass.optics.GlassShadow,
-        pad: Int,
-    ): Bitmap {
-        val width = (descriptor.widthPx.toInt() + pad * 2).coerceAtLeast(1)
-        val height = (descriptor.heightPx.toInt() + pad * 2).coerceAtLeast(1)
-        val pixels = IntArray(width * height)
-        val sigma = (shadow.radiusPx / 3f).coerceAtLeast(1f)
-        val denominator = 2f * sigma * sigma
-        val colorAlpha = Color.alpha(shadow.color) / 255f
-        val alphaScale = (shadow.alpha * colorAlpha).coerceIn(0f, 1f)
-        val red = Color.red(shadow.color)
-        val green = Color.green(shadow.color)
-        val blue = Color.blue(shadow.color)
-        val halfWidth = descriptor.widthPx * 0.5f
-        val halfHeight = descriptor.heightPx * 0.5f
-
-        for (y in 0 until height) {
-            val localY = y + 0.5f - pad - halfHeight
-            for (x in 0 until width) {
-                val localX = x + 0.5f - pad - halfWidth
-                val elementDistance = geometry.signedDistance(localX, localY)
-                val shiftedDistance = geometry.signedDistance(localX, localY - shadow.offsetYPx)
-                val outsideMask = smoothstep(-1f, 1f, elementDistance)
-                val gaussianFalloff = 0.5f * exp(-(shiftedDistance * shiftedDistance) / denominator)
-                val alpha = (255f * alphaScale * outsideMask * gaussianFalloff)
-                    .toInt()
-                    .coerceIn(0, 255)
-                if (alpha > 0) {
-                    pixels[y * width + x] = (alpha shl 24) or (red shl 16) or (green shl 8) or blue
+        val uiThread = isUiThread()
+        val geometry: GlassShapeGeometry
+        if (uiThread) {
+            val key = ShadowCacheKey(
+                widthBits = w.toBits(),
+                heightBits = h.toBits(),
+                radiusDpBits = descriptor.cornerRadiusDp.toBits(),
+                densityBits = descriptor.density.toBits(),
+                shadowRadiusBits = shadow.radiusPx.toBits(),
+                shadowOffsetYBits = shadow.offsetYPx.toBits(),
+                shadowAlphaBits = shadow.alpha.toBits(),
+                shadowColor = shadow.color,
+            )
+            var shader = sharedOuterShadowCache[key]
+            if (shader == null) {
+                shader = runCatching {
+                    RuntimeShader(GlassOpticsShader.OUTER_SHADOW_SOURCE)
+                }.getOrElse {
+                    outerShadowUnavailable = true
+                    return
                 }
+                geometry = binder.bindOuterShadow(shader, descriptor, forceControlPoints = true)
+                putSharedOuterShadow(key, shader)
+            } else {
+                geometry = binder.geometry(w, h, binder.radiusPx(descriptor))
+            }
+            shadowPaint.shader = shader
+        } else {
+            val shader = outerShadowShader ?: runCatching {
+                RuntimeShader(GlassOpticsShader.OUTER_SHADOW_SOURCE).also {
+                    outerShadowShader = it
+                    shadowPaint.shader = it
+                }
+            }.getOrElse {
+                outerShadowUnavailable = true
+                return
+            }
+
+            val sig = shadowSignature(descriptor, shadow)
+            geometry = if (!hasShadowSignature || sig != lastShadowSignature) {
+                lastShadowSignature = sig
+                hasShadowSignature = true
+                binder.bindOuterShadow(shader, descriptor)
+            } else {
+                binder.geometry(w, h, binder.radiusPx(descriptor))
             }
         }
-        return Bitmap.createBitmap(pixels, width, height, Bitmap.Config.ARGB_8888)
-    }
 
-    private fun smoothstep(edge0: Float, edge1: Float, value: Float): Float {
-        val t = ((value - edge0) / (edge1 - edge0)).coerceIn(0f, 1f)
-        return t * t * (3f - 2f * t)
+        val sigma = max(shadow.radiusPx / 3f, 1f)
+        val tail = ceil(max(sigma * 3.4f, shadow.radiusPx) + 2f)
+        val left = -tail
+        val top = -tail + min(shadow.offsetYPx, 0f)
+        val right = w + tail
+        val bottom = h + tail + max(shadow.offsetYPx, 0f)
+        if (right <= left || bottom <= top) return
+
+        // Scissor out guaranteed-zero deep interior bands along the straight sides so the
+        // GPU only dispatches shadow fragments near the outline and corners.
+        val cornerSpan = min(
+            if (geometry.usesContinuousCurvature) geometry.radiusPx * 1.53f else geometry.radiusPx,
+            min(w, h) * 0.5f,
+        )
+        val canClipHoriz = w > cornerSpan * 2f + 6f && h > 6f
+        val canClipVert = h > cornerSpan * 2f + 6f && w > 6f
+        if (canClipHoriz || canClipVert) {
+            val save = canvas.save()
+            if (canClipHoriz) canvas.clipOutRect(cornerSpan + 3f, 2f, w - cornerSpan - 3f, h - 2f)
+            if (canClipVert) canvas.clipOutRect(2f, cornerSpan + 3f, w - 2f, h - cornerSpan - 3f)
+            canvas.drawRect(left, top, right, bottom, shadowPaint)
+            canvas.restoreToCount(save)
+        } else {
+            canvas.drawRect(left, top, right, bottom, shadowPaint)
+        }
     }
 
     /** Releases every GPU-side object. Must be called from the surface's detach. */
     fun release() {
-        shadowBitmap?.recycle()
-        shadowBitmap = null
-        shadowBitmapKey = 0
+        outerShadowShader = null
+        shadowPaint.shader = null
+        outerShadowUnavailable = false
+        lastShadowSignature = 0L
+        hasShadowSignature = false
         glassNode?.discardDisplayList()
         glassNode = null
+        recordedScene = null
+        recordedSceneRevision = -1L
+        recordedOriginX = Float.NaN
+        recordedOriginY = Float.NaN
+        recordedLayerWidth = -1
+        recordedLayerHeight = -1
         opticsEffect = null
         blurEffect = null
         blurChain = null
         chainedEffect = null
         appliedEffect = null
+        appliedSignature = 0L
+        hasAppliedSignature = false
         opticsShader = null
         blurRadius = Float.NaN
-        opticalSignature = 0
+        opticalSignature = 0L
         hasOpticalSignature = false
         binder.invalidate()
     }
@@ -600,5 +563,138 @@ internal class GlassSurfaceRenderer {
     /** Records the material that was last bound, for diagnostics. */
     fun noteMaterial(material: GlassMaterial) {
         lastMaterial = material
+    }
+
+    private companion object {
+        private const val EFFECT_CACHE_CAPACITY = 96
+        private const val SHADOW_CACHE_CAPACITY = 64
+
+        val SYSTEM_DEBUG_UNIFORMS: Boolean = System.getProperty("glass.debug.uniforms") != null
+
+        private data class SurfaceEffectKey(
+            val widthBits: Int,
+            val heightBits: Int,
+            val radiusDpBits: Int,
+            val densityBits: Int,
+            val originXBits: Int,
+            val originYBits: Int,
+            val contentScaleXBits: Int,
+            val contentScaleYBits: Int,
+            val contentOffsetXBits: Int,
+            val contentOffsetYBits: Int,
+            val refrHeightBits: Int,
+            val refrAmountBits: Int,
+            val depthEffect: Boolean,
+            val chromaticAberration: Boolean,
+            val brightnessBits: Int,
+            val contrastBits: Int,
+            val saturationBits: Int,
+            val tint: Int,
+            val surfaceColor: Int,
+            val highlightKind: Int,
+            val highlightColor: Int,
+            val highlightAngleBits: Int,
+            val highlightFalloffBits: Int,
+            val highlightWidthBits: Int,
+            val highlightAlphaBits: Int,
+            val innerAlphaBits: Int,
+            val innerRadiusBits: Int,
+            val innerOffsetYBits: Int,
+            val backdropAlreadyBlurred: Boolean,
+        )
+
+        private data class ShadowCacheKey(
+            val widthBits: Int,
+            val heightBits: Int,
+            val radiusDpBits: Int,
+            val densityBits: Int,
+            val shadowRadiusBits: Int,
+            val shadowOffsetYBits: Int,
+            val shadowAlphaBits: Int,
+            val shadowColor: Int,
+        )
+
+        private var sharedTemplateOpticsShader: RuntimeShader? = null
+        private val sharedEffectCache = LinkedHashMap<SurfaceEffectKey, RenderEffect>(EFFECT_CACHE_CAPACITY, 0.75f, true)
+        private val sharedOuterShadowCache = LinkedHashMap<ShadowCacheKey, RuntimeShader>(SHADOW_CACHE_CAPACITY, 0.75f, true)
+
+        private fun isUiThread(): Boolean = try {
+            val main = Looper.getMainLooper()
+            main != null && Looper.myLooper() === main
+        } catch (_: Throwable) {
+            false
+        }
+
+        private fun surfaceEffectKey(
+            descriptor: GlassSurfaceDescriptor,
+            originX: Float,
+            originY: Float,
+        ): SurfaceEffectKey {
+            val m = descriptor.material
+            val hlKind: Int
+            val hlColor: Int
+            val hlAngle: Float
+            val hlFalloff: Float
+            when (val hl = m.highlightStyle) {
+                is GlassHighlight.Default -> {
+                    hlKind = 0; hlColor = hl.color; hlAngle = hl.angleDegrees; hlFalloff = hl.falloff
+                }
+                is GlassHighlight.Ambient -> {
+                    hlKind = 1; hlColor = Color.WHITE; hlAngle = hl.angleDegrees; hlFalloff = hl.falloff
+                }
+                is GlassHighlight.Plain -> {
+                    hlKind = 2; hlColor = hl.color; hlAngle = 0f; hlFalloff = 1f
+                }
+            }
+            val inner = m.innerShadow
+            val innerAlpha = if (inner.radiusPx > 0.0005f) inner.alpha else 0f
+            return SurfaceEffectKey(
+                widthBits = descriptor.widthPx.toBits(),
+                heightBits = descriptor.heightPx.toBits(),
+                radiusDpBits = descriptor.cornerRadiusDp.toBits(),
+                densityBits = descriptor.density.toBits(),
+                originXBits = originX.toBits(),
+                originYBits = originY.toBits(),
+                contentScaleXBits = descriptor.contentScaleX.toBits(),
+                contentScaleYBits = descriptor.contentScaleY.toBits(),
+                contentOffsetXBits = descriptor.contentOffsetXPx.toBits(),
+                contentOffsetYBits = descriptor.contentOffsetYPx.toBits(),
+                refrHeightBits = m.refractionHeightPx.toBits(),
+                refrAmountBits = m.refractionAmountPx.toBits(),
+                depthEffect = m.depthEffect,
+                chromaticAberration = m.chromaticAberration,
+                brightnessBits = m.brightness.toBits(),
+                contrastBits = m.contrast.toBits(),
+                saturationBits = m.saturation.toBits(),
+                tint = m.tint,
+                surfaceColor = m.surfaceColor,
+                highlightKind = hlKind,
+                highlightColor = hlColor,
+                highlightAngleBits = hlAngle.toBits(),
+                highlightFalloffBits = hlFalloff.toBits(),
+                highlightWidthBits = m.highlightWidthPx.toBits(),
+                highlightAlphaBits = m.highlightAlpha.toBits(),
+                innerAlphaBits = innerAlpha.toBits(),
+                innerRadiusBits = inner.radiusPx.toBits(),
+                innerOffsetYBits = inner.offsetYPx.toBits(),
+                backdropAlreadyBlurred = descriptor.backdropAlreadyBlurred,
+            )
+        }
+
+        private fun putSharedEffect(key: SurfaceEffectKey, effect: RenderEffect) {
+            sharedEffectCache[key] = effect
+            if (sharedEffectCache.size > EFFECT_CACHE_CAPACITY) {
+                val eldest = sharedEffectCache.entries.iterator().next()
+                sharedEffectCache.remove(eldest.key)
+            }
+        }
+
+        private fun putSharedOuterShadow(key: ShadowCacheKey, shader: RuntimeShader) {
+            sharedOuterShadowCache[key] = shader
+            if (sharedOuterShadowCache.size > SHADOW_CACHE_CAPACITY) {
+                val eldest = sharedOuterShadowCache.entries.iterator().next()
+                sharedOuterShadowCache.remove(eldest.key)
+            }
+        }
     }
 }

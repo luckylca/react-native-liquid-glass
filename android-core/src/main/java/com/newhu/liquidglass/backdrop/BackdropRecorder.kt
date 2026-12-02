@@ -2,7 +2,9 @@ package com.newhu.liquidglass.backdrop
 
 import android.graphics.Canvas
 import android.graphics.Rect
+import android.graphics.RenderEffect
 import android.graphics.RenderNode
+import android.graphics.Shader
 import android.os.Build
 import android.view.View
 import androidx.annotation.RequiresApi
@@ -68,15 +70,32 @@ public interface LiquidGlassBackdropSource {
         if (requiresCaptureOnConsumerMovement) requestCaptureFrame()
     }
 
-    /** Classifies glass consumer updates without dirtying its captured source. */
+    /**
+     * Classifies glass consumer updates without dirtying its captured source.
+     */
     public fun onConsumerDirty(consumer: View, reason: GlassBackdropDirtyReason) {}
+
+    /** Fast overload when the caller already computed window-relative coords. */
+    public fun onConsumerGeometryChanged(consumer: View, relativeX: Int, relativeY: Int) {
+        onConsumerGeometryChanged(consumer)
+    }
+
+    /** Monotonic revision of the active render node for [consumer], or -1 if unversioned. */
+    public fun renderRevisionFor(consumer: View): Long = -1L
 }
 
 public data class LiquidGlassBackdropRenderSource(
     public val node: RenderNode,
     public val originX: Int,
     public val originY: Int,
+    public val revision: Long = -1L,
 )
+
+/** Optional hook for glass consumer Views that can defer invalidation while off-screen. */
+public interface BackdropConsumerView {
+    /** Return false when the consumer is off-screen and deferred redraw until re-entry. */
+    public fun notifyBackdropDirty(): Boolean
+}
 
 /**
  * The reusable backdrop capture engine: records a ViewGroup's children into a
@@ -94,10 +113,20 @@ public class BackdropRecorder {
         val width: Int,
         val height: Int,
         val bytes: Long,
+        var sourceRevision: Long,
+        var entryRevision: Long,
     )
 
-    private val referenceBlurEntries = HashMap<Int, ReferenceBlurEntry>()
+    private val referenceBlurEntries = LinkedHashMap<Int, ReferenceBlurEntry>(16, 0.75f, true)
     private var referenceBlurCacheBytes = 0L
+    private var blurEntryRevision = 1L
+
+    /** Monotonic revision bumped whenever the shared backdrop recording changes. */
+    public var recordingRevision: Long = 0L
+        private set
+
+    public var lastReferenceBlurRevision: Long = -1L
+        private set
 
     private val consumers = CopyOnWriteArrayList<View>()
     private val consumerRegionNodes = IdentityHashMap<View, RenderNode>()
@@ -140,6 +169,13 @@ public class BackdropRecorder {
         consumers.remove(consumer)
         val node = consumerRegionNodes.remove(consumer)
         if (Build.VERSION.SDK_INT >= 29) node?.discardDisplayList()
+        consumerRegionBounds.remove(consumer)
+    }
+
+    /** Drop only [consumer]'s cropped slice so a moving surface samples [contentNode] directly. */
+    public fun dropConsumerRegion(consumer: View) {
+        val node = consumerRegionNodes.remove(consumer) ?: return
+        if (Build.VERSION.SDK_INT >= 29) node.discardDisplayList()
         consumerRegionBounds.remove(consumer)
     }
 
@@ -235,19 +271,36 @@ public class BackdropRecorder {
             val blurDp = radiusPx / density
             val commonRadius = COMMON_REFERENCE_BLUR_DP.any { abs(it - blurDp) < 0.01f }
             if (tracing) LiquidGlassTrace.counter("referenceBlurCacheRadiusSupported", if (commonRadius) 1L else 0L)
-            if (!commonRadius) return null
+            if (!commonRadius) {
+                lastReferenceBlurRevision = -1L
+                return null
+            }
             val width = source.width
             val height = source.height
             if (tracing) {
                 LiquidGlassTrace.counter("referenceBlurCacheWidth", width.toLong())
                 LiquidGlassTrace.counter("referenceBlurCacheHeight", height.toLong())
             }
-            if (width <= 0 || height <= 0) return null
+            if (width <= 0 || height <= 0) {
+                lastReferenceBlurRevision = -1L
+                return null
+            }
             val key = radiusPx.toBits()
+            val expectedSourceRevision = if (source === contentNode) recordingRevision else -1L
             val existing = referenceBlurEntries[key]
-            if (existing != null && existing.source === source && existing.width == width && existing.height == height &&
-                existing.node.hasDisplayList()
-            ) {
+            if (existing != null && existing.source === source && existing.width == width && existing.height == height) {
+                if (existing.sourceRevision != expectedSourceRevision || !existing.node.hasDisplayList()) {
+                    existing.node.setPosition(0, 0, width, height)
+                    val recording = existing.node.beginRecording(width, height)
+                    try {
+                        recording.drawRenderNode(source)
+                    } finally {
+                        existing.node.endRecording()
+                    }
+                    existing.sourceRevision = expectedSourceRevision
+                    existing.entryRevision = blurEntryRevision++
+                }
+                lastReferenceBlurRevision = existing.entryRevision
                 LiquidGlassPerfTelemetry.referenceBlurCacheHit()
                 if (tracing) LiquidGlassTrace.counter("referenceBlurCacheHit", 1L)
                 return existing.node
@@ -260,19 +313,29 @@ public class BackdropRecorder {
             }
 
             val byteCount = width.toLong() * height.toLong() * BYTES_PER_PIXEL
-            if (byteCount > MAX_REFERENCE_BLUR_CACHE_BYTES || referenceBlurCacheBytes + byteCount > MAX_REFERENCE_BLUR_CACHE_BYTES) {
+            if (byteCount > MAX_REFERENCE_BLUR_CACHE_BYTES) {
+                lastReferenceBlurRevision = -1L
                 LiquidGlassPerfTelemetry.referenceBlurCacheBypass()
                 if (tracing) LiquidGlassTrace.counter("referenceBlurCacheBypassBytes", byteCount)
                 return null
             }
-            // Route-scene consumers use this provider-shared cache instead of
-            // GlassViewRenderer's per-surface blur. Keep both on the pinned WebGL
-            // 16-tap Gaussian-disc sampling pattern.
-            val blur = ReferenceGaussianDiscBackdropBlur.create(
-                radiusPx,
-                width.toFloat(),
-                height.toFloat(),
-            )
+            while (referenceBlurCacheBytes + byteCount > MAX_REFERENCE_BLUR_CACHE_BYTES && referenceBlurEntries.isNotEmpty()) {
+                val eldest = referenceBlurEntries.entries.iterator().next()
+                eldest.value.node.discardDisplayList()
+                referenceBlurCacheBytes -= eldest.value.bytes
+                referenceBlurEntries.remove(eldest.key)
+            }
+            // Match GlassViewRenderer/GlassSurfaceRenderer blur parity: 16-tap disc
+            // kernel up to 16px, separable hardware Gaussian blur for larger radii.
+            val blurEffect = if (radiusPx > 16f) {
+                RenderEffect.createBlurEffect(radiusPx, radiusPx, Shader.TileMode.CLAMP)
+            } else {
+                ReferenceGaussianDiscBackdropBlur.create(
+                    radiusPx,
+                    width.toFloat(),
+                    height.toFloat(),
+                ).effect
+            }
             val node = RenderNode("LiquidGlassReferenceBackdropBlur-${key.toUInt()}")
             node.setPosition(0, 0, width, height)
             val recording = node.beginRecording(width, height)
@@ -281,9 +344,20 @@ public class BackdropRecorder {
             } finally {
                 node.endRecording()
             }
-            node.setRenderEffect(blur.effect)
-            referenceBlurEntries[key] = ReferenceBlurEntry(source, node, width, height, byteCount)
+            node.setRenderEffect(blurEffect)
+            node.setUseCompositingLayer(true, null)
+            val entryRev = blurEntryRevision++
+            referenceBlurEntries[key] = ReferenceBlurEntry(
+                source = source,
+                node = node,
+                width = width,
+                height = height,
+                bytes = byteCount,
+                sourceRevision = expectedSourceRevision,
+                entryRevision = entryRev,
+            )
             referenceBlurCacheBytes += byteCount
+            lastReferenceBlurRevision = entryRev
             LiquidGlassPerfTelemetry.referenceBlurCacheRecord(width, height)
             if (tracing) {
                 LiquidGlassTrace.counter("referenceBlurCacheRecord", 1L)
@@ -296,17 +370,23 @@ public class BackdropRecorder {
         }
     }
 
+    private inline fun shouldInvalidateConsumer(consumer: View): Boolean =
+        if (consumer is BackdropConsumerView) consumer.notifyBackdropDirty() else true
+
     /** Re-draw consumers against nested RenderNodes without re-recording the route tree. */
     public fun invalidateConsumers() {
         val tracing = LiquidGlassTrace.isEnabled()
         if (!tracing) {
-            for (consumer in consumers) consumer.postInvalidateOnAnimation()
+            for (consumer in consumers) {
+                if (shouldInvalidateConsumer(consumer)) consumer.postInvalidateOnAnimation()
+            }
             return
         }
         if (tracing) LiquidGlassTrace.beginSection("BackdropRecorder.invalidateConsumers")
         try {
             if (tracing) LiquidGlassTrace.counter("consumerInvalidateCount", consumers.size.toLong())
             for (consumer in consumers) {
+                if (!shouldInvalidateConsumer(consumer)) continue
                 LiquidGlassTrace.beginSection("BackdropRecorder.postInvalidateOnAnimation")
                 try {
                     LiquidGlassTrace.counter("consumerInvalidateView", System.identityHashCode(consumer).toLong())
@@ -359,6 +439,7 @@ public class BackdropRecorder {
             }
             this.originX = originX
             this.originY = originY
+            recordingRevision++
             LiquidGlassPerfTelemetry.sourceRenderNodeRecorded(recordedWidth, recordedHeight)
         }
         if (tracing) {
@@ -366,7 +447,9 @@ public class BackdropRecorder {
             LiquidGlassTrace.counter("recordOnlyConsumerInvalidateCount", consumers.size.toLong())
         }
         try {
-            for (consumer in consumers) consumer.postInvalidateOnAnimation()
+            for (consumer in consumers) {
+                if (shouldInvalidateConsumer(consumer)) consumer.postInvalidateOnAnimation()
+            }
         } finally {
             if (tracing) LiquidGlassTrace.endSection()
         }
@@ -407,6 +490,7 @@ public class BackdropRecorder {
         }
         originX = bounds.left
         originY = bounds.top
+        recordingRevision++
         LiquidGlassPerfTelemetry.routeRenderNodeRecord()
         LiquidGlassPerfTelemetry.routeTreeTraversal()
         LiquidGlassPerfTelemetry.sourceRenderNodeRecorded(bounds.width(), bounds.height())
@@ -456,6 +540,7 @@ public class BackdropRecorder {
             }
             originX = 0
             originY = 0
+            recordingRevision++
             LiquidGlassPerfTelemetry.routeRenderNodeRecord()
             LiquidGlassPerfTelemetry.routeTreeTraversal()
             LiquidGlassPerfTelemetry.sourceRenderNodeRecorded(width, height)
@@ -526,6 +611,7 @@ public class BackdropRecorder {
             )
             this.originX = originX
             this.originY = originY
+            recordingRevision++
             if (bounds == null) {
                 canvas.drawRenderNode(node)
             } else {
@@ -558,6 +644,8 @@ public class BackdropRecorder {
         contentNode = null
         originX = 0
         originY = 0
+        recordingRevision = 0L
+        lastReferenceBlurRevision = -1L
         if (Build.VERSION.SDK_INT >= 29) {
             referenceBlurEntries.values.forEach { it.node.discardDisplayList() }
         }
@@ -571,8 +659,8 @@ public class BackdropRecorder {
     }
 
     private companion object {
-        val COMMON_REFERENCE_BLUR_DP = floatArrayOf(2f, 8f, 16f)
+        val COMMON_REFERENCE_BLUR_DP = floatArrayOf(2f, 4f, 6f, 8f, 10f, 12f, 16f)
         const val BYTES_PER_PIXEL = 4L
-        const val MAX_REFERENCE_BLUR_CACHE_BYTES = 64L * 1024L * 1024L
+        const val MAX_REFERENCE_BLUR_CACHE_BYTES = 96L * 1024L * 1024L
     }
 }

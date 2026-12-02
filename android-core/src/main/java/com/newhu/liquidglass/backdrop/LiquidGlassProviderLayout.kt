@@ -84,6 +84,8 @@ public open class LiquidGlassProviderLayout @JvmOverloads constructor(
     override fun renderNodeFor(consumer: View): RenderNode? =
         if (scrollSource == null) recorder.regionNodeFor(consumer) ?: recorder.contentNode else recorder.contentNode
 
+    override fun renderRevisionFor(consumer: View): Long = recorder.recordingRevision
+
     override fun recordedOriginXFor(consumer: View): Int = recorder.recordedOriginXFor(consumer)
 
     override fun recordedOriginYFor(consumer: View): Int {
@@ -102,7 +104,12 @@ public open class LiquidGlassProviderLayout @JvmOverloads constructor(
         val currentOriginY = if (source == null) recorder.originY else {
             recorder.originY - (source.scrollOffsetY - recordedScrollOffsetY)
         }
-        return LiquidGlassBackdropRenderSource(node, recorder.originX, currentOriginY)
+        return LiquidGlassBackdropRenderSource(
+            node = node,
+            originX = recorder.originX,
+            originY = currentOriginY,
+            revision = recorder.lastReferenceBlurRevision,
+        )
     }
 
     override fun requestBackdropSourceRecord() {

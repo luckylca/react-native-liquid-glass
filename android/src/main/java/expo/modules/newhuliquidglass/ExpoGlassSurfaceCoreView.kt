@@ -7,6 +7,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewTreeObserver
+import com.newhu.liquidglass.backdrop.BackdropConsumerView
 import com.newhu.liquidglass.backdrop.CORNER_RADIUS_CAPSULE
 import com.newhu.liquidglass.backdrop.GlassViewController
 import com.newhu.liquidglass.core.GlassOpticsModel
@@ -18,7 +19,7 @@ import com.newhu.liquidglass.core.SharedGlassPass
 internal class ExpoGlassSurfaceCoreView(
     context: Context,
     appContext: AppContext,
-) : ExpoView(context, appContext) {
+) : ExpoView(context, appContext), BackdropConsumerView {
     val glass = GlassViewController(this)
     var providerId: String = "default"
         set(value) {
@@ -40,13 +41,67 @@ internal class ExpoGlassSurfaceCoreView(
 
     private val preDrawMatrix = Matrix()
     private val sourcePreDrawMatrix = Matrix()
-    private val preDrawPoints = floatArrayOf(0f, 0f, 1f, 0f, 0f, 1f)
+    private val preDrawPoints = floatArrayOf(0f, 0f, 1f, 0f, 0f, 1f, 0f, 0f)
     private val sourcePreDrawPoint = floatArrayOf(0f, 0f)
+    private val viewportCheckMatrix = Matrix()
+    private val viewportCheckCorners = floatArrayOf(0f, 0f, 0f, 0f)
     private var lastObservedRelX = Float.NaN
     private var lastObservedRelY = Float.NaN
     private var lastObservedAncestorScaleX = Float.NaN
     private var lastObservedAncestorScaleY = Float.NaN
+    private var lastKnownOnscreen = true
+    private var preDrawValidatedOnscreen = false
+    private var dirtyWhileOffscreen = false
+    private var hasRecordedGlassDisplayList = false
     private var preDrawObserver: ViewTreeObserver? = null
+
+    private fun effectiveOverhangPx(): Float {
+        val density = resources.displayMetrics.density
+        val outer = if (glass.referenceOuterShadowAlpha > 0f) {
+            glass.referenceOuterShadowRadiusDp * 3f +
+                kotlin.math.abs(glass.referenceOuterShadowOffsetYDp)
+        } else {
+            0f
+        }
+        // Small 6dp lookahead beyond optical overhang: preDrawListener wakes newly
+        // entering views synchronously before performDraw(), so far-offscreen rows cost 0.
+        return (outer + glass.highlightWidthDp + 4f + 6f) * density
+    }
+
+    private fun isWithinWindowViewport(padPx: Float): Boolean {
+        val root = rootView ?: return true
+        val rootW = root.width
+        val rootH = root.height
+        if (rootW <= 0 || rootH <= 0 || width <= 0 || height <= 0) return true
+        val parentView = parent as? View ?: return true
+        viewportCheckMatrix.reset()
+        parentView.transformMatrixToGlobal(viewportCheckMatrix)
+        val originX = (left - parentView.scrollX).toFloat()
+        val originY = (top - parentView.scrollY).toFloat()
+        viewportCheckCorners[0] = originX
+        viewportCheckCorners[1] = originY
+        viewportCheckCorners[2] = originX + width.toFloat()
+        viewportCheckCorners[3] = originY + height.toFloat()
+        viewportCheckMatrix.mapPoints(viewportCheckCorners)
+        val extraPad = padPx + kotlin.math.max(
+            kotlin.math.abs(translationX),
+            kotlin.math.abs(translationY),
+        )
+        val minX = kotlin.math.min(viewportCheckCorners[0], viewportCheckCorners[2])
+        val maxX = kotlin.math.max(viewportCheckCorners[0], viewportCheckCorners[2])
+        val minY = kotlin.math.min(viewportCheckCorners[1], viewportCheckCorners[3])
+        val maxY = kotlin.math.max(viewportCheckCorners[1], viewportCheckCorners[3])
+        return maxX >= -extraPad && minX <= rootW + extraPad &&
+            maxY >= -extraPad && minY <= rootH + extraPad
+    }
+
+    override fun notifyBackdropDirty(): Boolean {
+        if (!isAttachedToWindow || !isShown || !lastKnownOnscreen) {
+            dirtyWhileOffscreen = true
+            return false
+        }
+        return true
+    }
 
     private val preDrawListener = ViewTreeObserver.OnPreDrawListener {
         val backdrop = glass.provider ?: return@OnPreDrawListener true
@@ -56,53 +111,75 @@ internal class ExpoGlassSurfaceCoreView(
         ) {
             return@OnPreDrawListener true
         }
-        val parentView = parent as? View
-        val relX: Float
-        val relY: Float
-        val ancestorScaleX: Float
-        val ancestorScaleY: Float
-        if (parentView != null) {
-            preDrawMatrix.reset()
-            parentView.transformMatrixToGlobal(preDrawMatrix)
-            val originX = (left - parentView.scrollX).toFloat()
-            val originY = (top - parentView.scrollY).toFloat()
-            preDrawPoints[0] = originX
-            preDrawPoints[1] = originY
-            preDrawPoints[2] = originX + 1f
-            preDrawPoints[3] = originY
-            preDrawPoints[4] = originX
-            preDrawPoints[5] = originY + 1f
-            preDrawMatrix.mapPoints(preDrawPoints)
-            sourcePreDrawMatrix.reset()
-            backdrop.sourceView.transformMatrixToGlobal(sourcePreDrawMatrix)
-            sourcePreDrawPoint[0] = 0f
-            sourcePreDrawPoint[1] = 0f
-            sourcePreDrawMatrix.mapPoints(sourcePreDrawPoint)
-            relX = preDrawPoints[0] - sourcePreDrawPoint[0]
-            relY = preDrawPoints[1] - sourcePreDrawPoint[1]
-            ancestorScaleX = kotlin.math.hypot(
-                (preDrawPoints[2] - preDrawPoints[0]).toDouble(),
-                (preDrawPoints[3] - preDrawPoints[1]).toDouble(),
-            ).toFloat()
-            ancestorScaleY = kotlin.math.hypot(
-                (preDrawPoints[4] - preDrawPoints[0]).toDouble(),
-                (preDrawPoints[5] - preDrawPoints[1]).toDouble(),
-            ).toFloat()
+        val parentView = parent as? View ?: return@OnPreDrawListener true
+        preDrawMatrix.reset()
+        parentView.transformMatrixToGlobal(preDrawMatrix)
+        val originX = (left - parentView.scrollX).toFloat()
+        val originY = (top - parentView.scrollY).toFloat()
+        preDrawPoints[0] = originX
+        preDrawPoints[1] = originY
+        preDrawPoints[2] = originX + 1f
+        preDrawPoints[3] = originY
+        preDrawPoints[4] = originX
+        preDrawPoints[5] = originY + 1f
+        preDrawPoints[6] = originX + width.toFloat()
+        preDrawPoints[7] = originY + height.toFloat()
+        preDrawMatrix.mapPoints(preDrawPoints)
+        val root = rootView
+        val onscreen = if (root != null && root.width > 0 && root.height > 0) {
+            val pad = effectiveOverhangPx() + kotlin.math.max(
+                kotlin.math.abs(translationX),
+                kotlin.math.abs(translationY),
+            )
+            val minX = kotlin.math.min(preDrawPoints[0], preDrawPoints[6])
+            val maxX = kotlin.math.max(preDrawPoints[0], preDrawPoints[6])
+            val minY = kotlin.math.min(preDrawPoints[1], preDrawPoints[7])
+            val maxY = kotlin.math.max(preDrawPoints[1], preDrawPoints[7])
+            maxX >= -pad && minX <= root.width + pad &&
+                maxY >= -pad && minY <= root.height + pad
         } else {
+            true
+        }
+        val wasOnscreen = lastKnownOnscreen
+        lastKnownOnscreen = onscreen
+        preDrawValidatedOnscreen = true
+        if (!onscreen) {
+            val justExited = wasOnscreen && hasRecordedGlassDisplayList
+            dirtyWhileOffscreen = true
+            if (justExited) invalidate()
             return@OnPreDrawListener true
         }
+
+        sourcePreDrawMatrix.reset()
+        backdrop.sourceView.transformMatrixToGlobal(sourcePreDrawMatrix)
+        sourcePreDrawPoint[0] = 0f
+        sourcePreDrawPoint[1] = 0f
+        sourcePreDrawMatrix.mapPoints(sourcePreDrawPoint)
+        val relX = preDrawPoints[0] - sourcePreDrawPoint[0]
+        val relY = preDrawPoints[1] - sourcePreDrawPoint[1]
+        val ancestorScaleX = kotlin.math.hypot(
+            (preDrawPoints[2] - preDrawPoints[0]).toDouble(),
+            (preDrawPoints[3] - preDrawPoints[1]).toDouble(),
+        ).toFloat()
+        val ancestorScaleY = kotlin.math.hypot(
+            (preDrawPoints[4] - preDrawPoints[0]).toDouble(),
+            (preDrawPoints[5] - preDrawPoints[1]).toDouble(),
+        ).toFloat()
+
         val moved = lastObservedRelX.isNaN() ||
             kotlin.math.abs(relX - lastObservedRelX) > 0.5f ||
             kotlin.math.abs(relY - lastObservedRelY) > 0.5f ||
             kotlin.math.abs(ancestorScaleX - lastObservedAncestorScaleX) > 0.002f ||
             kotlin.math.abs(ancestorScaleY - lastObservedAncestorScaleY) > 0.002f
-        if (moved) {
+        val resumedFromOffscreen = dirtyWhileOffscreen || !wasOnscreen
+        if (moved || resumedFromOffscreen) {
             val hadPrevious = !lastObservedRelX.isNaN()
             lastObservedRelX = relX
             lastObservedRelY = relY
             lastObservedAncestorScaleX = ancestorScaleX
             lastObservedAncestorScaleY = ancestorScaleY
-            if (hadPrevious) invalidate()
+            dirtyWhileOffscreen = false
+            if (hadPrevious || resumedFromOffscreen) invalidate()
         }
         true
     }
@@ -150,6 +227,10 @@ internal class ExpoGlassSurfaceCoreView(
         lastObservedRelY = Float.NaN
         lastObservedAncestorScaleX = Float.NaN
         lastObservedAncestorScaleY = Float.NaN
+        lastKnownOnscreen = true
+        preDrawValidatedOnscreen = false
+        dirtyWhileOffscreen = false
+        hasRecordedGlassDisplayList = false
         applySiblingContentTransform(0f, 0f, 1f, 1f)
         CoreLiquidGlassRegistry.cancelWaiting(glass)
         glass.onHostDetached()
@@ -243,46 +324,61 @@ internal class ExpoGlassSurfaceCoreView(
     }
 
     override fun onDraw(canvas: Canvas) {
-        glass.refreshSharedPassSnapshot()
-        // Portal-hosted glass views can stay mounted while their settings/feed
-        // rows have scrolled fully beyond the visible Canvas clip. An opaque
-        // empty intersection cannot contribute pixels, so avoid building and
-        // submitting a costly backdrop RenderEffect for that view entirely.
-        // Include the worst-case material overhang; the outer-shadow pass
-        // may paint outside the nominal View rectangle. Without the guard,
-        // a barely off-screen glass could lose its visible shadow pixels.
-        val overhangPx = if (glass.referenceOuterShadowAlpha > 0f) {
-            (glass.referenceOuterShadowRadiusDp * 3f +
-                kotlin.math.abs(glass.referenceOuterShadowOffsetYDp) +
-                glass.highlightWidthDp + 4f) * resources.displayMetrics.density
-        } else {
-            (glass.highlightWidthDp + 4f) * resources.displayMetrics.density
-        }
         // A pass that has painted owns those pixels for the rest of the frame.
         if (sharedPassHandled || PassSurfaceSuppression.isSuppressed(this)) {
-            SharedGlassPassProbeLog.tick("skip", providerId, branch() + (if (sharedPassHandled) "handled" else "suppressed"))
+            if (SharedGlassPassProbeLog.DEBUG_ENABLED) {
+                SharedGlassPassProbeLog.tick("skip", providerId, branch() + (if (sharedPassHandled) "handled" else "suppressed"))
+            }
+            hasRecordedGlassDisplayList = false
             return
         }
+        // Portal-hosted glass views can stay mounted while their settings/feed
+        // rows have scrolled fully beyond the visible window viewport. Skip
+        // off-screen draws completely so neither HWUI nor RenderThread allocates
+        // or shades scratch FBOs for rows outside view; preDrawListener wakes
+        // them as soon as they approach the viewport again.
+        val overhangPx = effectiveOverhangPx()
+        val onscreen = if (preDrawValidatedOnscreen) {
+            preDrawValidatedOnscreen = false
+            lastKnownOnscreen
+        } else {
+            isWithinWindowViewport(overhangPx)
+        }
+        if (width <= 0 || height <= 0 ||
+            !onscreen ||
+            canvas.quickReject(
+                -overhangPx, -overhangPx,
+                width.toFloat() + overhangPx, height.toFloat() + overhangPx,
+            )
+        ) {
+            lastKnownOnscreen = false
+            dirtyWhileOffscreen = true
+            hasRecordedGlassDisplayList = false
+            return
+        }
+        lastKnownOnscreen = true
+        dirtyWhileOffscreen = false
+        glass.refreshSharedPassSnapshot()
         // Nothing has painted this surface's pixels yet. Ask the provider to run its pass
         // and keep out of the way: without this the pass draws once, the surface then
         // invalidates and redraws, and its own glass wins every frame after that.
         val passProvider = glass.provider as? ExpoGlassProviderCoreView
         if (passProvider != null && passProvider.passCovers(this)) {
-            SharedGlassPassProbeLog.tick("wait", providerId, branch() + "waiting for pass")
+            if (SharedGlassPassProbeLog.DEBUG_ENABLED) {
+                SharedGlassPassProbeLog.tick("wait", providerId, branch() + "waiting for pass")
+            }
             passProvider.invalidate()
+            hasRecordedGlassDisplayList = false
             return
         }
-        SharedGlassPassProbeLog.tick("draw", providerId, branch() + "own renderer")
-        if (width <= 0 || height <= 0 ||
-            canvas.quickReject(
-                -overhangPx, -overhangPx,
-                width.toFloat() + overhangPx, height.toFloat() + overhangPx,
-            )
-        ) return
+        if (SharedGlassPassProbeLog.DEBUG_ENABLED) {
+            SharedGlassPassProbeLog.tick("draw", providerId, branch() + "own renderer")
+        }
         val tracing = LiquidGlassTrace.isEnabled()
         if (!tracing) {
             super.onDraw(canvas)
             glass.draw(canvas)
+            hasRecordedGlassDisplayList = true
             return
         }
         LiquidGlassTrace.beginSection("Consumer.onDraw")
@@ -294,6 +390,7 @@ internal class ExpoGlassSurfaceCoreView(
             LiquidGlassTrace.counter("consumerHasSourceRecording", if (backdrop?.hasRecording == true) 1L else 0L)
             super.onDraw(canvas)
             glass.draw(canvas)
+            hasRecordedGlassDisplayList = true
         } finally {
             LiquidGlassTrace.endSection()
         }

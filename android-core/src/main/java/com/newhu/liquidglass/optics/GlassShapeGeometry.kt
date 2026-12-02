@@ -191,6 +191,12 @@ public class GlassShapeGeometry private constructor(
 
     public companion object {
 
+        private const val GEOMETRY_CACHE_CAPACITY = 64
+
+        private data class GeometryKey(val widthBits: Int, val heightBits: Int, val radiusBits: Int)
+
+        private val geometryCache = LinkedHashMap<GeometryKey, GlassShapeGeometry>(GEOMETRY_CACHE_CAPACITY, 0.75f, true)
+
         /** A shape with the given size and corner radius, resolved once per size change. */
         public fun of(width: Float, height: Float, radius: Float): GlassShapeGeometry {
             val w = width.coerceAtLeast(0f)
@@ -204,27 +210,40 @@ public class GlassShapeGeometry private constructor(
             // half the short side. Letting this fall through to 0 would render
             // every pill as a sharp rectangle.
             val r = if (radius < 0f) maxRadius else radius.coerceIn(0f, maxRadius)
+            val key = GeometryKey(w.toBits(), h.toBits(), r.toBits())
+            synchronized(geometryCache) {
+                geometryCache[key]?.let { return it }
+            }
             val isRect = r <= 0.001f
             val isCircle = abs(w - h) <= 0.001f && r >= maxRadius - 0.001f
-            if (isRect) {
-                return GlassShapeGeometry(w, h, r, true, false, FloatArray(G2Corner.VALUE_COUNT))
+            val resolved = if (isRect) {
+                GlassShapeGeometry(w, h, r, true, false, FloatArray(G2Corner.VALUE_COUNT))
+            } else {
+                // The corner cell is expressed as a fraction of the radius; a
+                // capsule has no straight edge left on its short axis, so that
+                // fraction is zero and the two axes must be solved separately.
+                val horizontalFraction = ((w * 0.5 - r) / r).toDouble()
+                val verticalFraction = ((h * 0.5 - r) / r).toDouble()
+                val local = G2Corner.controlPoints(horizontalFraction, verticalFraction)
+                val points = FloatArray(G2Corner.VALUE_COUNT)
+                for (index in 0 until G2Corner.POINT_COUNT) {
+                    // Unit cell -> absolute pixels, relative to the shape centre.
+                    // x runs right from the top-right corner's start, y runs down.
+                    val ux = local[index * 2]
+                    val uy = local[index * 2 + 1]
+                    points[index * 2] = (w * 0.5 - r + ux * r).toFloat()
+                    points[index * 2 + 1] = (h * 0.5 - uy * r).toFloat()
+                }
+                GlassShapeGeometry(w, h, r, false, isCircle, points)
             }
-            // The corner cell is expressed as a fraction of the radius; a
-            // capsule has no straight edge left on its short axis, so that
-            // fraction is zero and the two axes must be solved separately.
-            val horizontalFraction = ((w * 0.5 - r) / r).toDouble()
-            val verticalFraction = ((h * 0.5 - r) / r).toDouble()
-            val local = G2Corner.controlPoints(horizontalFraction, verticalFraction)
-            val points = FloatArray(G2Corner.VALUE_COUNT)
-            for (index in 0 until G2Corner.POINT_COUNT) {
-                // Unit cell -> absolute pixels, relative to the shape centre.
-                // x runs right from the top-right corner's start, y runs down.
-                val ux = local[index * 2]
-                val uy = local[index * 2 + 1]
-                points[index * 2] = (w * 0.5 - r + ux * r).toFloat()
-                points[index * 2 + 1] = (h * 0.5 - uy * r).toFloat()
+            synchronized(geometryCache) {
+                geometryCache[key] = resolved
+                if (geometryCache.size > GEOMETRY_CACHE_CAPACITY) {
+                    val eldest = geometryCache.entries.iterator().next()
+                    geometryCache.remove(eldest.key)
+                }
             }
-            return GlassShapeGeometry(w, h, r, false, isCircle, points)
+            return resolved
         }
     }
 }

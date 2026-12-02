@@ -163,6 +163,7 @@ public class GlassViewController(private val host: View) {
     private var previousRelativeY: Float? = null
     private var previousMotionAtNanos = 0L
     private var referenceSampleAuditLogged = false
+    private var cachedV3Material: com.newhu.liquidglass.optics.GlassMaterial? = null
     private var derivedMotionX = 0f
     private var derivedMotionY = 0f
     private var explicitMotionX: Float? = null
@@ -214,6 +215,7 @@ public class GlassViewController(private val host: View) {
 
     /** WebGL radial depth normal blended with the rounded-rect lens normal. */
     public var referenceDepthEffect: Boolean = false
+        set(value) = invalidating(field, value, GlassDirtyKind.OPTICS_DIRTY) { field = it }
 
     /**
      * Sample the provider's single shared recording instead of a per-consumer
@@ -351,6 +353,7 @@ public class GlassViewController(private val host: View) {
             val next = value.coerceIn(0, 4)
             if (field == next) return
             field = next
+            cachedV3Material = null
             resetNativePress()
             reportConsumerDirty(GlassBackdropDirtyReason.MATERIAL)
             host.invalidate()
@@ -832,14 +835,13 @@ public class GlassViewController(private val host: View) {
             LiquidGlassTrace.counter("referenceBlurSourceAvailable", if (sharedBlurredSource != null) 1L else 0L)
         }
         if (sharedBlurredSource != null) {
-            val relative = relativeToProvider()
-            frame.relativeX = relative[0] - sharedBlurredSource.originX
-            frame.relativeY = relative[1] - sharedBlurredSource.originY
+            frame.relativeX = relativePosition[0] - sharedBlurredSource.originX
+            frame.relativeY = relativePosition[1] - sharedBlurredSource.originY
             frame.backdropAlreadyBlurred = true
             if (PASS_SAMPLE_AUDIT && passSampleAuditTick++ % 30 == 0) {
                 android.util.Log.i(
                     "GlassPassAudit",
-                    "blur host=${host.width}x${host.height} rel=${relative[0].toInt()},${relative[1].toInt()} " +
+                    "blur host=${host.width}x${host.height} rel=${relativePosition[0].toInt()},${relativePosition[1].toInt()} " +
                         "srcOrigin=${sharedBlurredSource.originX},${sharedBlurredSource.originY} " +
                         "src=${sharedBlurredSource.node.width}x${sharedBlurredSource.node.height} " +
                         "recOriginY=" + (provider?.recordedOriginYFor(host) ?: -1),
@@ -860,15 +862,18 @@ public class GlassViewController(private val host: View) {
         }
         val useFullReferenceSource = sharedBlurredSource == null && (needsExtendedReferenceSource || sharedSourceSampling)
         if (useFullReferenceSource) {
-            val relative = relativeToProvider()
-            frame.relativeX = relative[0] - (backdrop?.recordedOriginX ?: 0)
-            frame.relativeY = relative[1] - (backdrop?.recordedOriginY ?: 0)
+            frame.relativeX = relativePosition[0] - (backdrop?.recordedOriginX ?: 0)
+            frame.relativeY = relativePosition[1] - (backdrop?.recordedOriginY ?: 0)
         }
         val providerNode = when {
             sharedBlurredSource != null -> sharedBlurredSource.node
             Build.VERSION.SDK_INT < 29 -> null
             useFullReferenceSource -> backdrop?.contentRenderNode
             else -> backdrop?.renderNodeFor(host)
+        }
+        val sceneRevision = when {
+            sharedBlurredSource != null -> sharedBlurredSource.revision
+            else -> backdrop?.renderRevisionFor(host) ?: -1L
         }
 
         if (sharedSceneCaptureProbe && Build.VERSION.SDK_INT >= 29 && providerNode != null) {
@@ -898,7 +903,7 @@ public class GlassViewController(private val host: View) {
         // API level below 33, a shader that failed to link, or no scene to sample
         // — and the older tiers below it stay as the compatibility path so a
         // device that cannot run AGSL still shows a plausible surface.
-        if (canSample && useV3Engine && drawWithV3Engine(canvas, providerNode!!, frame)) {
+        if (canSample && useV3Engine && drawWithV3Engine(canvas, providerNode!!, frame, sceneRevision)) {
             return
         }
 
@@ -923,7 +928,12 @@ public class GlassViewController(private val host: View) {
      * recorded-origin/scroll-offset conversions stay in one place instead of being
      * re-derived in two.
      */
-    private fun drawWithV3Engine(canvas: Canvas, providerNode: RenderNode, frame: GlassFrame): Boolean {
+    private fun drawWithV3Engine(
+        canvas: Canvas,
+        providerNode: RenderNode,
+        frame: GlassFrame,
+        sceneRevision: Long,
+    ): Boolean {
         // The optical core currently renders only its analytic capsule/rounded
         // rectangle geometry. Custom text masks are rasterized by the reference
         // shader path below; letting the core claim this frame silently paints
@@ -934,43 +944,37 @@ public class GlassViewController(private val host: View) {
         }
         val density = frame.densityScale.coerceAtLeast(0.01f)
         engine.setSize(frame.widthPx, frame.heightPx)
-        engine.setCornerRadiusDp(
-            if (cornerRadiusDp < 0f) {
-                com.newhu.liquidglass.optics.GlassMaterial.RADIUS_CAPSULE
-            } else {
-                cornerRadiusDp
-            },
-        )
-        engine.setMaterial(
-            engine.materialFromLegacy(
-                cornerRadiusDp = if (cornerRadiusDp < 0f) {
-                    com.newhu.liquidglass.optics.GlassMaterial.RADIUS_CAPSULE
-                } else {
-                    cornerRadiusDp
-                },
-                blurRadiusDp = blurRadiusDp,
-                refractionHeightDp = refractionHeightDp,
-                refractionAmountDp = refractionAmountDp,
-                depthEffect = referenceDepthEffect,
-                chromaticAberration = chromaticAberration > 0.5f,
-                saturation = saturation,
-                brightness = brightness,
-                contrast = contrast,
-                tintColor = glassTintColor,
-                surfaceColor = glassSurfaceColor,
-                highlightStyle = referenceHighlightStyle,
-                highlightColor = referenceHighlightColor,
-                highlightFalloff = referenceHighlightFalloff,
-                highlightWidthDp = highlightWidthDp,
-                highlightAlpha = highlightAlpha,
-                innerShadowAlpha = innerShadowStrength,
-                innerShadowRadiusDp = 4f,
-                outerShadowAlpha = referenceOuterShadowAlpha,
-                outerShadowRadiusDp = referenceOuterShadowRadiusDp,
-                outerShadowOffsetYDp = referenceOuterShadowOffsetYDp,
-                interactionProfile = referenceInteractionProfile,
-            ),
-        )
+        val effectiveRadiusDp = if (cornerRadiusDp < 0f) {
+            com.newhu.liquidglass.optics.GlassMaterial.RADIUS_CAPSULE
+        } else {
+            cornerRadiusDp
+        }
+        engine.setCornerRadiusDp(effectiveRadiusDp)
+        val material = cachedV3Material ?: engine.materialFromLegacy(
+            cornerRadiusDp = effectiveRadiusDp,
+            blurRadiusDp = blurRadiusDp,
+            refractionHeightDp = refractionHeightDp,
+            refractionAmountDp = refractionAmountDp,
+            depthEffect = referenceDepthEffect,
+            chromaticAberration = chromaticAberration > 0.5f,
+            saturation = saturation,
+            brightness = brightness,
+            contrast = contrast,
+            tintColor = glassTintColor,
+            surfaceColor = glassSurfaceColor,
+            highlightStyle = referenceHighlightStyle,
+            highlightColor = referenceHighlightColor,
+            highlightFalloff = referenceHighlightFalloff,
+            highlightWidthDp = highlightWidthDp,
+            highlightAlpha = highlightAlpha,
+            innerShadowAlpha = innerShadowStrength,
+            innerShadowRadiusDp = 4f,
+            outerShadowAlpha = referenceOuterShadowAlpha,
+            outerShadowRadiusDp = referenceOuterShadowRadiusDp,
+            outerShadowOffsetYDp = referenceOuterShadowOffsetYDp,
+            interactionProfile = referenceInteractionProfile,
+        ).also { cachedV3Material = it }
+        engine.setMaterial(material)
         // A toggle or slider surface asks for the reference's own composite: one pass
         // that lerps the rail colour by the value, places the thumb by it, samples a
         // scaled copy of the rail and fades the idle white overlay. That pass already
@@ -992,6 +996,7 @@ public class GlassViewController(private val host: View) {
             frame.relativeX,
             frame.relativeY,
             backdropAlreadyBlurred = frame.backdropAlreadyBlurred,
+            sceneRevision = sceneRevision,
         )
 
         // The engine's motion driver is the single owner of interaction state when
@@ -1022,9 +1027,12 @@ public class GlassViewController(private val host: View) {
         // squash would cancel itself.
         engine.setLayerScale(1f, 1f)
 
+        val beforeCreations = engine.chainEffectCreations
         engine.drawShadow(canvas)
         val drew = engine.draw(canvas)
-        if (drew) LiquidGlassPerfTelemetry.effectBuild()
+        if (drew && engine.chainEffectCreations != beforeCreations) {
+            LiquidGlassPerfTelemetry.effectBuild()
+        }
         return drew
     }
 
@@ -1253,7 +1261,13 @@ public class GlassViewController(private val host: View) {
         relativePosition[0] = (locationSelf[0] - locationProvider[0]).toFloat()
         relativePosition[1] = (locationSelf[1] - locationProvider[1]).toFloat()
         if (previousX != relativePosition[0] || previousY != relativePosition[1]) {
-            if (!continuousBackdrop) backdrop.onConsumerGeometryChanged(host)
+            if (!continuousBackdrop) {
+                backdrop.onConsumerGeometryChanged(
+                    host,
+                    relativePosition[0].toInt(),
+                    relativePosition[1].toInt(),
+                )
+            }
         }
         return relativePosition
     }
@@ -1527,6 +1541,7 @@ public class GlassViewController(private val host: View) {
     ) {
         if (old != new) {
             assign(new)
+            cachedV3Material = null
             when (kind) {
                 GlassDirtyKind.SOURCE_CONTENT_DIRTY -> Unit
                 GlassDirtyKind.CONSUMER_GEOMETRY_DIRTY -> reportConsumerDirty(GlassBackdropDirtyReason.CONSUMER_GEOMETRY)

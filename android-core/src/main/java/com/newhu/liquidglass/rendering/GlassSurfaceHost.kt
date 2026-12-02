@@ -54,6 +54,11 @@ public class GlassSurfaceHost(
     private var sceneNode: RenderNode? = null
     private var sceneOriginX = 0f
     private var sceneOriginY = 0f
+    private var sceneRevision: Long = -1L
+
+    /** Number of combined RenderEffect chain builds, for accurate telemetry. */
+    public val chainEffectCreations: Int
+        get() = renderer.chainEffectCreations
 
     /** True when the last draw actually painted. */
     public var drewLastFrame: Boolean = false
@@ -140,10 +145,12 @@ public class GlassSurfaceHost(
         originX: Float,
         originY: Float,
         backdropAlreadyBlurred: Boolean = false,
+        sceneRevision: Long = -1L,
     ) {
         sceneNode = node
         sceneOriginX = originX
         sceneOriginY = originY
+        this.sceneRevision = sceneRevision
         descriptor.backdropAlreadyBlurred = backdropAlreadyBlurred
     }
 
@@ -171,7 +178,7 @@ public class GlassSurfaceHost(
         descriptor.layerScaleX = if (descriptor.layerScaleX == 0f) 1f else descriptor.layerScaleX
         descriptor.layerScaleY = if (descriptor.layerScaleY == 0f) 1f else descriptor.layerScaleY
         geometry = resolveGeometry()
-        drewLastFrame = renderer.draw(canvas, node, descriptor, sceneOriginX, sceneOriginY)
+        drewLastFrame = renderer.draw(canvas, node, descriptor, sceneOriginX, sceneOriginY, sceneRevision)
         return drewLastFrame
     }
 

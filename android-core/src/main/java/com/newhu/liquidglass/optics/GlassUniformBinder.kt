@@ -63,6 +63,7 @@ internal class GlassUniformBinder {
      */
     private var geometryGeneration: Long = 0
     private var uploadedGeneration: Long = -1
+    private var uploadedShadowGeneration: Long = -1
 
     private val controlPoints = FloatArray(20)
 
@@ -94,7 +95,13 @@ internal class GlassUniformBinder {
      * Writes every uniform. [originX] / [originY] are the surface's top-left in
      * the coordinate space the content shader samples in.
      */
-    fun bind(shader: RuntimeShader, descriptor: GlassSurfaceDescriptor, originX: Float, originY: Float) {
+    fun bind(
+        shader: RuntimeShader,
+        descriptor: GlassSurfaceDescriptor,
+        originX: Float,
+        originY: Float,
+        forceControlPoints: Boolean = false,
+    ) {
         val geometry = geometry(descriptor.widthPx, descriptor.heightPx, radiusPx(descriptor))
         val material = descriptor.material
         val motion = descriptor.motion
@@ -137,8 +144,10 @@ internal class GlassUniformBinder {
 
         // Only upload the corner solve when the geometry changed; the corner
         // points are a pure function of size and radius, so re-sending them every
-        // frame is 20 uniform writes for a value that has not moved.
-        if (geometryGeneration != uploadedGeneration) {
+        // frame is 20 uniform writes for a value that has not moved. Shared
+        // template shaders pass [forceControlPoints = true] so switching surfaces
+        // never leaves stale corner points behind.
+        if (forceControlPoints || geometryGeneration != uploadedGeneration) {
             uploadControlPoints(shader, geometry)
             uploadedGeneration = geometryGeneration
         }
@@ -221,6 +230,32 @@ internal class GlassUniformBinder {
         )
     }
 
+    /** Binds geometry and Gaussian drop-shadow uniforms for the outer shadow shader. */
+    fun bindOuterShadow(
+        shader: RuntimeShader,
+        descriptor: GlassSurfaceDescriptor,
+        forceControlPoints: Boolean = false,
+    ): GlassShapeGeometry {
+        val geometry = geometry(descriptor.widthPx, descriptor.heightPx, radiusPx(descriptor))
+        val shadow = descriptor.material.shadow
+        shader.setFloatUniform(GlassOpticsShader.ORIGIN, 0f, 0f)
+        shader.setFloatUniform(GlassOpticsShader.RADIUS, geometry.radiusPx)
+        shader.setFloatUniform(GlassOpticsShader.HALF_SIZE, descriptor.widthPx * 0.5f, descriptor.heightPx * 0.5f)
+        shader.setFloatUniform(
+            GlassOpticsShader.OUTER_SHADOW,
+            shadow.alpha.coerceIn(0f, 1f),
+            shadow.radiusPx,
+            shadow.offsetYPx,
+            0f,
+        )
+        setColor(shader, GlassOpticsShader.OUTER_SHADOW_COLOR, shadow.color)
+        if (forceControlPoints || geometryGeneration != uploadedShadowGeneration) {
+            uploadControlPoints(shader, geometry)
+            uploadedShadowGeneration = geometryGeneration
+        }
+        return geometry
+    }
+
     /** Clears the geometry cache; called when a shader is released. */
     fun invalidate() {
         cachedGeometry = null
@@ -229,5 +264,6 @@ internal class GlassUniformBinder {
         cachedRadius = Float.NaN
         geometryGeneration = 0
         uploadedGeneration = -1
+        uploadedShadowGeneration = -1
     }
 }
