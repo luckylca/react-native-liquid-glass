@@ -160,6 +160,7 @@ export const Switch = React.memo(function Switch({ value: valueProp, defaultValu
 
     const tap = Gesture.Tap()
         .enabled(!disabled)
+        .maxDuration(60_000)
         .maxDistance(10)
         .onBegin(() => {
             pressed.value = 1;

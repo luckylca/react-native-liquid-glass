@@ -1,6 +1,6 @@
 import { Text } from '../primitives';
 import { useTheme } from '../theme';
-import { useSurfaceEnvironment } from './SurfaceEnvironmentContext';
+import { GroupedSurfaceScope, useSurfaceEnvironment } from './SurfaceEnvironmentContext';
 import { Surface } from '../primitives/Surface';
 import type { SurfaceMaterialMode } from '../primitives/Surface';
 import React from 'react';
@@ -29,10 +29,10 @@ export const PreferenceGroup = React.memo(function PreferenceGroup({ title, chil
             <View style={{ paddingHorizontal: theme.spacing.lg, paddingTop: theme.spacing.md, paddingBottom: theme.spacing.xs }}>
                 <Text type="footnote1" weight="bold" color={theme.colors.primary}>{title}</Text>
             </View>
-            {children}
+            <GroupedSurfaceScope>{children}</GroupedSurfaceScope>
         </>
     );
-    const groupBorder = theme.dark ? 'rgba(190,214,247,0.34)' : 'rgba(101,139,191,0.30)';
+    const groupBorder = theme.dark ? 'rgba(255,255,255,0.18)' : 'rgba(255,255,255,0.62)';
 
     return (
         <View style={[{ marginTop: theme.spacing.lg }, style]}>

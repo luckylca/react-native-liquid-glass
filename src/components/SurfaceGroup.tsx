@@ -1,9 +1,9 @@
 import React from 'react';
 import type { ReactNode } from 'react';
-import { StyleSheet } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import type { StyleProp, ViewStyle } from 'react-native';
 import { useTheme } from '../theme';
-import { useSurfaceEnvironment } from './SurfaceEnvironmentContext';
+import { useIsInsideGroupedSurface, useSurfaceEnvironment } from './SurfaceEnvironmentContext';
 import { Surface } from '../primitives/Surface';
 import type { SurfaceMaterialMode } from '../primitives/Surface';
 
@@ -17,11 +17,19 @@ export interface SurfaceGroupProps {
  *
  * A group on a page samples the live scene as a preference panel; a group
  * already inside a glass overlay paints a flat tint instead, because nesting a
- * second lens inside the sheet showed its own content through twice.
+ * second lens inside the sheet showed its own content through twice. When
+ * already nested inside PreferenceGroup, keep the children in one shared panel
+ * instead of drawing double borders.
  */
 export const SurfaceGroup = React.memo(function SurfaceGroup({ children, style }: SurfaceGroupProps) {
     const theme = useTheme();
     const embeddedInGlassOverlay = useSurfaceEnvironment() === 'glassOverlay';
+    const nestedInGroup = useIsInsideGroupedSurface();
+
+    if (nestedInGroup) {
+        return <View style={style}>{children}</View>;
+    }
+
     const material: SurfaceMaterialMode = embeddedInGlassOverlay ? 'overlayTint' : 'glass';
 
     return (
@@ -37,7 +45,7 @@ export const SurfaceGroup = React.memo(function SurfaceGroup({ children, style }
             borderWidth={StyleSheet.hairlineWidth}
             borderColor={embeddedInGlassOverlay
                 ? theme.colors.dividerLine
-                : theme.dark ? 'rgba(190,214,247,0.34)' : 'rgba(101,139,191,0.30)'}
+                : theme.dark ? 'rgba(255,255,255,0.18)' : 'rgba(255,255,255,0.62)'}
             style={style}
             contentStyle={embeddedInGlassOverlay ? { overflow: 'hidden' } : undefined}
         >

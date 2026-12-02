@@ -165,12 +165,15 @@ export {
     RouteGlassCaptureScope,
     RouteGlassCaptureSource,
     useGlassAppearance,
+    useGlassInsideCaptureScope,
+    useGlassInsideScroll,
     useGlassProviderId,
     useGlassReducedMotion,
+    useGlassSamplingProviderId,
 } from './GlassSurface';
 export type { GlassAppearanceProviderProps, GlassMaterialProviderProps, GlassSamplingSource, GlassSurfaceProps } from './GlassSurface';
-export { useGlassPressMotion } from './useGlassPressMotion';
-export type { GlassPressMotion } from './useGlassPressMotion';
+export { useGlassButtonGesture, useGlassPressMotion } from './useGlassPressMotion';
+export type { GlassButtonGestureOptions, GlassPressMotion } from './useGlassPressMotion';
 export { glassController, setSharedPassEnabled, setSharedPassProbe } from './glassController';
 export { getGlassNativeEngine, setGlassNativeEngine } from './glassNativeEngine';
 export type { GlassNativeEngine } from './glassNativeEngine';

@@ -2,7 +2,7 @@ import React, { memo, useCallback, useMemo, useRef } from 'react';
 import { View } from 'react-native';
 import type { LayoutChangeEvent, StyleProp, ViewStyle } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
-import { runOnJS, useAnimatedStyle, useSharedValue, withDelay, withSpring } from 'react-native-reanimated';
+import Animated, { runOnJS, useAnimatedStyle, useSharedValue, withDelay, withSpring } from 'react-native-reanimated';
 import { GlassSurface } from '../GlassSurface';
 import { useGlassKnobMotion } from '../useGlassKnobMotion';
 import { useTheme } from '../theme';
@@ -95,17 +95,23 @@ export const GlassSlider = memo(function GlassSlider({
     const controlled = value !== undefined;
     const [internal, setInternal] = React.useState(() => clamp(defaultValue ?? min));
     const current = controlled ? clamp(value) : internal;
+    const initialProgress = span > 0 ? (current - min) / span : 0;
     const pendingGestureValue = useRef<number | null>(null);
     const draggingRef = useRef(false);
     const pressProgress = useSharedValue(0);
+    const railProgress = useSharedValue(initialProgress);
+    const railWidthShared = useSharedValue(0);
     const gestureFinished = useSharedValue(false);
     const panActivated = useSharedValue(false);
     const didDrag = useSharedValue(false);
-    const lastAbsoluteX = useSharedValue(0);
+    const grabbedKnob = useSharedValue(false);
+    const grabOffsetPx = useSharedValue(0);
+    const lastDragPx = useSharedValue(0);
 
     const [railWidth, setRailWidth] = React.useState(0);
     const railRef = useRef(railWidth);
     railRef.current = railWidth;
+    const railLeft = useSharedValue(0);
     // The driver needs a value the moment layout produces a track. Emitting from an
     // effect keyed on `travel` is not enough on the first pass: `useGlassKnobMotion`
     // returns a new object every render, and the effect's deps include a value derived
@@ -149,14 +155,16 @@ export const GlassSlider = memo(function GlassSlider({
     const onLayout = useCallback((event: LayoutChangeEvent) => {
         const width = event.nativeEvent.layout.width;
         setRailWidth(width);
+        railWidthShared.value = width;
         // RNGH reports `event.x` relative to the view the detector wraps, but on
         // Fabric that view can report the screen coordinate instead. Measuring the
         // window position once lets a local x be derived from either, so the control
         // cannot invert horizontally when the gesture container moves.
         railViewRef.current?.measureInWindow((x) => {
             pageX.current = x;
+            railLeft.value = x;
         });
-    }, []);
+    }, [railLeft, railWidthShared]);
 
     // Reads the measured width through the ref, not the closure. The gesture callbacks
     // are reassigned every render but the ones a running gesture captured are the ones
@@ -194,51 +202,61 @@ export const GlassSlider = memo(function GlassSlider({
         draggingRef.current = true;
         knobRef.current.begin(localX(raw), Date.now());
     }, [localX]);
-    const dragPointer = useCallback((raw: number) => {
+    const dragToPx = useCallback((px: number) => {
         draggingRef.current = true;
-        const px = localX(raw);
-        const next = valueForPxRef.current(px);
-        knobRef.current.drag(px, Date.now());
+        const clampedPx = Math.min(railRef.current, Math.max(0, px));
+        const next = valueForPxRef.current(clampedPx);
+        const targetPx = span > 0 ? ((next - min) / span) * railRef.current : clampedPx;
+        railProgress.value = railRef.current > 0 ? withSpring(targetPx / railRef.current, PRESS_SPRING) : 0;
+        knobRef.current.drag(targetPx, Date.now());
         commitRef.current(next, true);
-    }, [localX]);
-    const releasePointer = useCallback((raw: number) => {
+    }, [min, railProgress, span]);
+    const releaseToPx = useCallback((px: number) => {
         draggingRef.current = false;
-        const px = localX(raw);
-        const next = valueForPxRef.current(px);
-        knobRef.current.release(px, railRef.current);
-        // Released position is authoritative. A tap on the rail never produces an
-        // onUpdate, so committing only from the drag callback left a tap with the old
-        // value and a knob the spring had moved — the label and the lens disagreed.
+        const clampedPx = Math.min(railRef.current, Math.max(0, px));
+        const next = valueForPxRef.current(clampedPx);
+        const targetPx = span > 0 ? ((next - min) / span) * railRef.current : clampedPx;
+        railProgress.value = railRef.current > 0 ? withSpring(targetPx / railRef.current, PRESS_SPRING) : 0;
+        knobRef.current.release(targetPx, railRef.current);
         commitRef.current(next, true);
         onSlidingCompleteRef.current?.(next);
-    }, [localX]);
+    }, [min, railProgress, span]);
 
-    const cancelPointer = useCallback((raw: number, dragged: boolean) => {
+    const cancelPointer = useCallback((px: number, dragged: boolean) => {
         draggingRef.current = false;
         if (dragged) {
-            const px = localX(raw);
-            const next = valueForPxRef.current(px);
-            knobRef.current.release(px, railRef.current);
+            const clampedPx = Math.min(railRef.current, Math.max(0, px));
+            const next = valueForPxRef.current(clampedPx);
+            const targetPx = span > 0 ? ((next - min) / span) * railRef.current : clampedPx;
+            railProgress.value = railRef.current > 0 ? withSpring(targetPx / railRef.current, PRESS_SPRING) : 0;
+            knobRef.current.release(targetPx, railRef.current);
             commitRef.current(next, true);
             return;
         }
         const progress = span > 0 ? (current - min) / span : 0;
+        railProgress.value = withSpring(progress, PRESS_SPRING);
         knobRef.current.release(progress * railRef.current, railRef.current);
-    }, [current, localX, min, span]);
+    }, [current, min, railProgress, span]);
 
     const gesture = useMemo(() => {
         const pan = Gesture.Pan()
             .enabled(!disabled)
             // Claim only clear horizontal movement. This keeps a slider inside a
             // vertical PageScrollView draggable without stealing page scrolling.
-            .activeOffsetX([-4, 4])
-            .failOffsetY([-12, 12])
+            .activeOffsetX([-3, 3])
+            .failOffsetY([-14, 14])
             .shouldCancelWhenOutside(false)
             .onBegin((event) => {
                 gestureFinished.value = false;
                 panActivated.value = false;
                 didDrag.value = false;
-                lastAbsoluteX.value = event.absoluteX;
+                const width = Math.max(railWidthShared.value, 1);
+                const pointerLocal = pointerXInView(event.absoluteX, railLeft.value, width);
+                const knobCenter = railProgress.value * width;
+                const nearKnob = Math.abs(pointerLocal - knobCenter) <= KNOB_WIDTH * 0.7;
+                grabbedKnob.value = nearKnob;
+                grabOffsetPx.value = nearKnob ? pointerLocal - knobCenter : 0;
+                lastDragPx.value = nearKnob ? knobCenter : pointerLocal;
                 pressProgress.value = withSpring(1, PRESS_SPRING);
                 runOnJS(emitPointer)(event.absoluteX);
             })
@@ -247,20 +265,24 @@ export const GlassSlider = memo(function GlassSlider({
             })
             .onUpdate((event) => {
                 didDrag.value = true;
-                lastAbsoluteX.value = event.absoluteX;
-                // Absolute position, not an accumulated delta: an accumulated sum
-                // drifts away from the finger after a direction change, and the
-                // reference tracks the pointer position directly.
-                runOnJS(dragPointer)(event.absoluteX);
+                const width = Math.max(railWidthShared.value, 1);
+                const pointerLocal = pointerXInView(event.absoluteX, railLeft.value, width);
+                const px = Math.min(width, Math.max(0, pointerLocal - grabOffsetPx.value));
+                lastDragPx.value = px;
+                runOnJS(dragToPx)(px);
             })
             .onEnd((event) => {
                 gestureFinished.value = true;
-                runOnJS(releasePointer)(event.absoluteX);
+                const width = Math.max(railWidthShared.value, 1);
+                const pointerLocal = pointerXInView(event.absoluteX, railLeft.value, width);
+                const px = Math.min(width, Math.max(0, pointerLocal - grabOffsetPx.value));
+                lastDragPx.value = px;
+                runOnJS(releaseToPx)(px);
             })
             .onFinalize(() => {
                 if (!gestureFinished.value) {
                     gestureFinished.value = true;
-                    runOnJS(cancelPointer)(lastAbsoluteX.value, didDrag.value);
+                    runOnJS(cancelPointer)(lastDragPx.value, didDrag.value);
                 }
                 pressProgress.value = withDelay(PRESS_RELEASE_DELAY_MS, withSpring(0, PRESS_SPRING));
             });
@@ -273,8 +295,10 @@ export const GlassSlider = memo(function GlassSlider({
             .maxDuration(60_000)
             .onEnd((event) => {
                 gestureFinished.value = true;
-                runOnJS(dragPointer)(event.absoluteX);
-                runOnJS(releasePointer)(event.absoluteX);
+                const width = Math.max(railWidthShared.value, 1);
+                const px = pointerXInView(event.absoluteX, railLeft.value, width);
+                lastDragPx.value = px;
+                runOnJS(releaseToPx)(px);
             })
             .onFinalize(() => {
                 if (!panActivated.value) {
@@ -283,7 +307,7 @@ export const GlassSlider = memo(function GlassSlider({
             });
 
         return Gesture.Race(pan, tap);
-    }, [cancelPointer, disabled, didDrag, dragPointer, emitPointer, gestureFinished, lastAbsoluteX, panActivated, pressProgress, releasePointer]);
+    }, [cancelPointer, disabled, didDrag, dragToPx, emitPointer, gestureFinished, grabOffsetPx, grabbedKnob, lastDragPx, panActivated, pressProgress, railLeft, railProgress, railWidthShared, releaseToPx]);
 
     // A controlled change (or a step change from the parent) re-aims the spring. The
     // knob is the only trigger so a parent re-render mid-drag cannot restart it.
@@ -301,22 +325,26 @@ export const GlassSlider = memo(function GlassSlider({
         }
         pendingGestureValue.current = null;
         const progressValue = span > 0 ? (current - min) / span : 0;
+        railProgress.value = withSpring(progressValue, PRESS_SPRING);
         // The first emission after layout must not animate from nowhere: the knob is
         // already at its value and should appear there, not slide in from the start.
         setKnobValue(progressValue, travel);
-    }, [current, min, span, travel, setKnobValue]);
+    }, [current, min, railProgress, span, travel, setKnobValue]);
 
     const adjustByAccessibility = useCallback((direction: -1 | 1) => {
         const increment = step > 0 ? step : Math.max(span / 100, 0.01);
         const next = clamp(current + increment * direction);
         if (Math.abs(next - current) < 1e-6) return;
         const progressValue = span > 0 ? (next - min) / span : 0;
+        railProgress.value = withSpring(progressValue, PRESS_SPRING);
         setKnobValue(progressValue, travel);
         commit(next, true);
         onSlidingComplete?.(next);
-    }, [clamp, commit, current, min, onSlidingComplete, setKnobValue, span, step, travel]);
+    }, [clamp, commit, current, min, onSlidingComplete, railProgress, setKnobValue, span, step, travel]);
 
-    const fillWidth = span > 0 ? ((current - min) / span) * railWidth : 0;
+    const fillStyle = useAnimatedStyle(() => ({
+        width: Math.max(0, railWidthShared.value * railProgress.value),
+    }), [railProgress, railWidthShared]);
 
     return (
         <GestureDetector gesture={gesture}>
@@ -345,17 +373,16 @@ export const GlassSlider = memo(function GlassSlider({
                         backgroundColor: railOff,
                     }}
                 />
-                <View
+                <Animated.View
                     pointerEvents="none"
-                    style={{
+                    style={[{
                         position: 'absolute',
                         left: 0,
                         top: (KNOB_HEIGHT - RAIL_HEIGHT) / 2,
                         height: RAIL_HEIGHT,
-                        width: fillWidth,
                         borderRadius: RAIL_HEIGHT / 2,
                         backgroundColor: accent,
-                    }}
+                    }, fillStyle]}
                 />
 
                 {/* The knob sits at the rail's start; the driver's spring carries it, and

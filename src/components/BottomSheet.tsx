@@ -48,7 +48,7 @@ export interface AppBottomSheetProps {
 }
 
 const UPWARD_DAMPING = 0.1;
-const FROZEN_SHEET_MATERIAL_OVERRIDE = { blurRadius: 0 } as const;
+const FROZEN_SHEET_MATERIAL_OVERRIDE = { blurRadius: 0, referenceDepthEffect: true, highlightAlpha: 0.45 } as const;
 
 export const BottomSheet = React.memo(function BottomSheet({
     visible = false,
@@ -70,7 +70,10 @@ export const BottomSheet = React.memo(function BottomSheet({
     const c = theme.components.bottomSheet;
     const { height: windowH } = useWindowDimensions();
     const insets = useSafeAreaInsets();
-    const sheetBackground = theme.colors.surfaceContainer;
+    const sheetBackground = usesGlassMaterial ? 'transparent' : theme.colors.surfaceContainer;
+    const overscrollFill = usesGlassMaterial
+        ? (theme.dark ? 'rgba(20,24,32,0.52)' : 'rgba(250,250,252,0.54)')
+        : sheetBackground;
     const providerId = useGlassProviderId();
 
     const [rendered, setRendered] = useState(visible);
@@ -89,7 +92,7 @@ export const BottomSheet = React.memo(function BottomSheet({
         if (visible) {
             if (!openAnimationStarted.current) {
                 openAnimationStarted.current = true;
-                if (usesGlassMaterial) glassController.prepareFrozenBackdrop(providerId, 32);
+                if (usesGlassMaterial) glassController.prepareFrozenBackdrop(providerId, 18);
                 setRendered(true);
                 sheetY.value = windowH;
                 dimOpacity.value = 0;
@@ -209,25 +212,27 @@ export const BottomSheet = React.memo(function BottomSheet({
             <Animated.View
                 pointerEvents="none"
                 style={[
-                    { position: 'absolute', left: 0, right: 0, bottom: 0, backgroundColor: sheetBackground },
+                    { position: 'absolute', left: 0, right: 0, bottom: 0, backgroundColor: overscrollFill },
                     overscrollHeight,
                 ]}
             />
-            {/* Drag handle area (only this region drags, like the source) */}
+            {/* Drag handle + title header area own pan-to-dismiss cleanly */}
             <GestureDetector gesture={pan}>
-                <View style={{ height: theme.spacing.xl, alignItems: 'center', justifyContent: 'center' }}>
-                    <Animated.View style={[{ height: c.handleHeight, borderRadius: 2, backgroundColor: usesGlassMaterial ? theme.colors.onGlassMuted : theme.colors.onSurfaceVariantSummary }, handleStyle]} />
+                <View>
+                    <View style={{ height: theme.spacing.xl, alignItems: 'center', justifyContent: 'center' }}>
+                        <Animated.View style={[{ height: c.handleHeight, borderRadius: 2, backgroundColor: usesGlassMaterial ? theme.colors.onGlassMuted : theme.colors.onSurfaceVariantSummary }, handleStyle]} />
+                    </View>
+                    {(title != null || startAction != null || endAction != null) && (
+                        <View style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 6, paddingBottom: 12 }}>
+                            <View style={{ flex: 0, justifyContent: 'flex-start' }}>{startAction}</View>
+                            <Text type="title4" weight="medium" color={usesGlassMaterial ? theme.colors.onGlass : theme.colors.onSurface} style={{ flex: 1, textAlign: 'center' }}>
+                                {title}
+                            </Text>
+                            <View style={{ flex: 0, justifyContent: 'flex-end', marginLeft: 'auto' }}>{endAction}</View>
+                        </View>
+                    )}
                 </View>
             </GestureDetector>
-            {(title != null || startAction != null || endAction != null) && (
-                <View style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 6, paddingBottom: 12 }}>
-                    <View style={{ flex: 0, justifyContent: 'flex-start' }}>{startAction}</View>
-                    <Text type="title4" weight="medium" color={usesGlassMaterial ? theme.colors.onGlass : theme.colors.onSurface} style={{ flex: 1, textAlign: 'center' }}>
-                        {title}
-                    </Text>
-                    <View style={{ flex: 0, justifyContent: 'flex-end', marginLeft: 'auto' }}>{endAction}</View>
-                </View>
-            )}
             {/* Keep sheet content content-sized unless a child scroll view has a height. */}
             <View style={{ width: '100%', minHeight: 0, flexGrow: 0, flexShrink: 1 }}>
                 {typeof children === 'function' ? (children as (close: () => void) => ReactNode)(handleClose) : children}
@@ -244,6 +249,8 @@ export const BottomSheet = React.memo(function BottomSheet({
                             positioning="floating"
                             sampling="backdrop"
                             samplingSource="routeScene"
+                            inlineBackdrop
+                            intrinsicInlineBackdrop
                             materialOverrides={usesGlassMaterial ? FROZEN_SHEET_MATERIAL_OVERRIDE : undefined}
                             placement="bottom"
                             animatedStyle={sheetStyle}

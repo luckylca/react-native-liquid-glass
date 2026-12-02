@@ -96,9 +96,13 @@ export interface PageScrollViewProps extends ScrollViewProps {
     pageScrollRef?: React.Ref<ScrollView>;
 }
 
-export function PageScrollView({ pageScrollRef, contentContainerStyle, onScroll, onContentSizeChange, scrollEventThrottle, ...props }: PageScrollViewProps) {
-    const inset = usePageContentInset();
-    const adjustedStyle = useMemo(() => withTopInset(contentContainerStyle, inset), [contentContainerStyle, inset]);
+const AnimatedFlashList = Animated.createAnimatedComponent(FlashList) as typeof FlashList;
+
+/** Tracks animated scroll offset & layout revisions so portaled glass surfaces move in lockstep with virtualized lists. */
+export function usePortalScrollTracking(
+    onScroll?: (event: NativeSyntheticEvent<NativeScrollEvent>) => void,
+    onContentSizeChange?: (width: number, height: number) => void,
+) {
     const scrollOffset = useSharedValue(0);
     const [layoutRevision, setLayoutRevision] = React.useState(0);
     const onScrollRef = React.useRef(onScroll);
@@ -117,6 +121,13 @@ export function PageScrollView({ pageScrollRef, contentContainerStyle, onScroll,
         setLayoutRevision((current) => current + 1);
         onContentSizeChange?.(width, height);
     }, [onContentSizeChange]);
+    return { scrollOffset, layoutRevision, scrollHandler, handleContentSizeChange };
+}
+
+export function PageScrollView({ pageScrollRef, contentContainerStyle, onScroll, onContentSizeChange, scrollEventThrottle, ...props }: PageScrollViewProps) {
+    const inset = usePageContentInset();
+    const adjustedStyle = useMemo(() => withTopInset(contentContainerStyle, inset), [contentContainerStyle, inset]);
+    const { scrollOffset, layoutRevision, scrollHandler, handleContentSizeChange } = usePortalScrollTracking(onScroll, onContentSizeChange);
     return (
         <GlassPortalScrollScope scrollOffset={scrollOffset} layoutRevision={layoutRevision}>
             <Animated.ScrollView
@@ -137,21 +148,28 @@ export interface PageFlatListProps<ItemT> extends FlatListProps<ItemT> {
     listRef?: React.Ref<FlatList<ItemT>>;
 }
 
-export function PageFlatList<ItemT>({ listRef, ...props }: PageFlatListProps<ItemT>) {
+export function PageFlatList<ItemT>({ listRef, onScroll, onContentSizeChange, scrollEventThrottle, ...props }: PageFlatListProps<ItemT>) {
     const inset = usePageContentInset();
     const adjustedStyle = useMemo(() => withTopInset(props.contentContainerStyle, inset), [props.contentContainerStyle, inset]);
+    const { scrollOffset, layoutRevision, scrollHandler, handleContentSizeChange } = usePortalScrollTracking(onScroll, onContentSizeChange);
+    const AnimatedFlatList = Animated.FlatList as unknown as React.ComponentType<FlatListProps<ItemT> & { ref?: React.Ref<FlatList<ItemT>> }>;
     return (
-        <FlatList
-            {...props}
-            ref={listRef}
-            initialNumToRender={props.initialNumToRender ?? 5}
-            maxToRenderPerBatch={props.maxToRenderPerBatch ?? 5}
-            windowSize={props.windowSize ?? 5}
-            updateCellsBatchingPeriod={props.updateCellsBatchingPeriod ?? 48}
-            removeClippedSubviews={props.removeClippedSubviews ?? false}
-            style={[styles.scroll, props.style]}
-            contentContainerStyle={adjustedStyle}
-        />
+        <GlassPortalScrollScope scrollOffset={scrollOffset} layoutRevision={layoutRevision}>
+            <AnimatedFlatList
+                {...props}
+                ref={listRef}
+                initialNumToRender={props.initialNumToRender ?? 5}
+                maxToRenderPerBatch={props.maxToRenderPerBatch ?? 5}
+                windowSize={props.windowSize ?? 5}
+                updateCellsBatchingPeriod={props.updateCellsBatchingPeriod ?? 48}
+                removeClippedSubviews={props.removeClippedSubviews ?? false}
+                style={[styles.scroll, props.style]}
+                contentContainerStyle={adjustedStyle}
+                onScroll={scrollHandler as unknown as FlatListProps<ItemT>['onScroll']}
+                onContentSizeChange={handleContentSizeChange}
+                scrollEventThrottle={scrollEventThrottle ?? 16}
+            />
+        </GlassPortalScrollScope>
     );
 }
 
@@ -160,16 +178,22 @@ export interface PageFlashListProps<ItemT> extends FlashListProps<ItemT> {
     listRef?: React.Ref<FlashListRef<ItemT>>;
 }
 
-export function PageFlashList<ItemT>({ listRef, contentContainerStyle, ...props }: PageFlashListProps<ItemT>) {
+export function PageFlashList<ItemT>({ listRef, contentContainerStyle, onScroll, onContentSizeChange, scrollEventThrottle, ...props }: PageFlashListProps<ItemT>) {
     const inset = usePageContentInset();
     const adjustedStyle = useMemo(() => withTopInset(contentContainerStyle, inset), [contentContainerStyle, inset]);
+    const { scrollOffset, layoutRevision, scrollHandler, handleContentSizeChange } = usePortalScrollTracking(onScroll, onContentSizeChange);
     return (
-        <FlashList
-            {...props}
-            ref={listRef}
-            style={[styles.scroll, props.style]}
-            contentContainerStyle={adjustedStyle}
-        />
+        <GlassPortalScrollScope scrollOffset={scrollOffset} layoutRevision={layoutRevision}>
+            <AnimatedFlashList
+                {...props}
+                ref={listRef}
+                style={[styles.scroll, props.style]}
+                contentContainerStyle={adjustedStyle}
+                onScroll={scrollHandler as unknown as FlashListProps<ItemT>['onScroll']}
+                onContentSizeChange={handleContentSizeChange}
+                scrollEventThrottle={scrollEventThrottle ?? 16}
+            />
+        </GlassPortalScrollScope>
     );
 }
 
@@ -186,19 +210,25 @@ export interface PageSettingsListProps extends Omit<FlashListProps<PageSettingsS
 }
 
 /** Virtualizes settings by complete visual group so grouped surfaces stay intact. */
-export function PageSettingsList({ sections, listRef, contentContainerStyle, ...props }: PageSettingsListProps) {
+export function PageSettingsList({ sections, listRef, contentContainerStyle, onScroll, onContentSizeChange, scrollEventThrottle, ...props }: PageSettingsListProps) {
     const inset = usePageContentInset();
     const adjustedStyle = useMemo(() => withTopInset(contentContainerStyle, inset), [contentContainerStyle, inset]);
+    const { scrollOffset, layoutRevision, scrollHandler, handleContentSizeChange } = usePortalScrollTracking(onScroll, onContentSizeChange);
     return (
-        <FlashList
-            {...props}
-            ref={listRef}
-            data={sections}
-            keyExtractor={(section) => section.key}
-            renderItem={renderPageSettingsSection}
-            style={[styles.scroll, props.style]}
-            contentContainerStyle={adjustedStyle}
-        />
+        <GlassPortalScrollScope scrollOffset={scrollOffset} layoutRevision={layoutRevision}>
+            <AnimatedFlashList
+                {...props}
+                ref={listRef}
+                data={sections}
+                keyExtractor={(section) => section.key}
+                renderItem={renderPageSettingsSection}
+                style={[styles.scroll, props.style]}
+                contentContainerStyle={adjustedStyle}
+                onScroll={scrollHandler as unknown as FlashListProps<PageSettingsSection>['onScroll']}
+                onContentSizeChange={handleContentSizeChange}
+                scrollEventThrottle={scrollEventThrottle ?? 16}
+            />
+        </GlassPortalScrollScope>
     );
 }
 

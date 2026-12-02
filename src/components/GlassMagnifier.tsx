@@ -1,6 +1,8 @@
-import React, { memo, useRef, type ReactNode } from 'react';
+import React, { memo, useMemo, useRef, type ReactNode } from 'react';
 import type { StyleProp, ViewStyle } from 'react-native';
-import { Pressable, View } from 'react-native';
+import { View } from 'react-native';
+import { Gesture, GestureDetector } from 'react-native-gesture-handler';
+import { runOnJS } from 'react-native-reanimated';
 import { GlassSurface } from '../GlassSurface';
 import type { GlassMaterialTokens } from '../types';
 
@@ -21,6 +23,8 @@ export interface GlassMagnifierProps {
     onDragStart?: () => void;
     /** Cumulative drag offset relative to the current touch origin. */
     onDrag?: (offset: { x: number; y: number }) => void;
+    /** Called when dragging the lens ends or is cancelled. */
+    onDragEnd?: () => void;
     style?: StyleProp<ViewStyle>;
 }
 
@@ -37,12 +41,29 @@ export const GlassMagnifier = memo(function GlassMagnifier({
     children,
     onDragStart,
     onDrag,
+    onDragEnd,
     style,
 }: GlassMagnifierProps) {
     const lensWidth = Math.max(size === undefined ? 64 : 48, size ?? width);
     const lensHeight = Math.max(size === undefined ? 48 : 48, size ?? height);
     const strength = Math.max(0.5, Math.min(2, magnification));
-    const dragOrigin = useRef({ x: 0, y: 0 });
+    const callbacksRef = useRef({ onDragStart, onDrag, onDragEnd });
+    callbacksRef.current = { onDragStart, onDrag, onDragEnd };
+    const emitDragStart = () => callbacksRef.current.onDragStart?.();
+    const emitDrag = (x: number, y: number) => callbacksRef.current.onDrag?.({ x, y });
+    const emitDragEnd = () => callbacksRef.current.onDragEnd?.();
+    const dragGesture = useMemo(() => Gesture.Pan()
+        .minDistance(0)
+        .shouldCancelWhenOutside(false)
+        .onBegin(() => {
+            runOnJS(emitDragStart)();
+        })
+        .onUpdate((event) => {
+            runOnJS(emitDrag)(event.translationX, event.translationY);
+        })
+        .onFinalize(() => {
+            runOnJS(emitDragEnd)();
+        }), []);
     const material: Partial<GlassMaterialTokens> = {
         opticsModel: 'referenceParity',
         referenceHighlightStyle: 'default',
@@ -86,23 +107,17 @@ export const GlassMagnifier = memo(function GlassMagnifier({
                 materialOverrides={material}
                 style={{ width: lensWidth, height: lensHeight, borderRadius: lensHeight / 2, backgroundColor: 'transparent' }}
             >
-                <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={accessibilityLabel}
-                    onPressIn={(event) => {
-                        dragOrigin.current = { x: event.nativeEvent.pageX, y: event.nativeEvent.pageY };
-                        onDragStart?.();
-                    }}
-                    onTouchMove={(event) => {
-                        onDrag?.({
-                            x: event.nativeEvent.pageX - dragOrigin.current.x,
-                            y: event.nativeEvent.pageY - dragOrigin.current.y,
-                        });
-                    }}
-                    style={{ width: lensWidth, height: lensHeight, alignItems: 'center', justifyContent: 'center', borderRadius: lensHeight / 2 }}
-                >
-                    {children}
-                </Pressable>
+                <GestureDetector gesture={dragGesture}>
+                    <View
+                        accessible
+                        accessibilityRole="button"
+                        accessibilityLabel={accessibilityLabel}
+                        collapsable={false}
+                        style={{ width: lensWidth, height: lensHeight, alignItems: 'center', justifyContent: 'center', borderRadius: lensHeight / 2 }}
+                    >
+                        {children}
+                    </View>
+                </GestureDetector>
             </GlassSurface>
         </View>
     );

@@ -8,9 +8,13 @@ import Animated, {
     useAnimatedStyle,
     useDerivedValue,
     useSharedValue,
+    withDelay,
     withSpring,
 } from 'react-native-reanimated';
 import { GlassSurface } from '../GlassSurface';
+import { useGlassKnobMotion } from '../useGlassKnobMotion';
+import { referenceSliderKnobOffset } from '../fallbackKnobGeometry';
+import { pointerXInView } from '../pointerGeometry';
 
 /**
  * Reference-parity Liquid Glass slider.
@@ -44,7 +48,8 @@ export interface ReferenceSliderProps {
 const TRACK_HEIGHT = 6;
 const KNOB_WIDTH = 40;
 const KNOB_HEIGHT = 24;
-const KNOB_OVERHANG = KNOB_WIDTH / 4; // 10dp off each end
+const VALUE_SPRING = { damping: 2 * Math.sqrt(1000), stiffness: 1000, mass: 1 };
+const PRESS_RELEASE_DELAY_MS = 180;
 
 export const ReferenceSlider = memo(function ReferenceSlider({
     fraction: fractionProp,
@@ -65,32 +70,42 @@ export const ReferenceSlider = memo(function ReferenceSlider({
     const cardBg = dark ? '#121212' : '#FFFFFF';
 
     const [width, setWidth] = useState(0);
+    const widthRef = useRef(0);
+    widthRef.current = width;
     const [layoutReady, setLayoutReady] = useState(false);
     const w = useSharedValue(0);
     const trackLeft = useSharedValue(0);
     const progress = useSharedValue(clamp01(fraction));
-    const knobOffsetX = useSharedValue(0);
     const pressed = useSharedValue(0);
     const dragging = useSharedValue(0);
-    const startX = useSharedValue(0);
-    const startY = useSharedValue(0);
+    const didDrag = useSharedValue(false);
+    const gestureFinished = useSharedValue(false);
+    const panActivated = useSharedValue(false);
+    const grabOffsetPx = useSharedValue(0);
+    const lastDragPx = useSharedValue(0);
     const trackRef = useRef<View>(null);
     const lastEmittedFraction = useRef<number | null>(null);
+    const draggingRef = useRef(false);
+
+    const knobMotion = useGlassKnobMotion(clamp01(fraction), width);
+    const knobRef = useRef(knobMotion);
+    knobRef.current = knobMotion;
+    const setKnobValue = knobMotion.setValue;
+    const fallbackKnobStyle = useAnimatedStyle(() => ({
+        transform: [{ translateX: referenceSliderKnobOffset(knobMotion.fallbackProgress.value, width, KNOB_WIDTH) }],
+    }), [knobMotion.fallbackProgress, width]);
 
     useEffect(() => {
+        if (draggingRef.current || width <= 0) return;
         const next = clamp01(fraction);
-        // Parents commonly mirror every onValueChange into `fraction`. That
-        // render must not restart a spring under the finger; the UI-thread
-        // gesture already placed the fill and lens at this exact value.
         if (lastEmittedFraction.current != null && Math.abs(lastEmittedFraction.current - next) < 1e-5) {
             lastEmittedFraction.current = null;
-            progress.value = next;
-            knobOffsetX.value = next * Math.max(w.value - KNOB_WIDTH / 2, 0);
             return;
         }
-        progress.value = withSpring(next, { damping: 22, stiffness: 240, mass: 0.6 });
-        knobOffsetX.value = withSpring(next * Math.max(w.value - KNOB_WIDTH / 2, 0), { damping: 22, stiffness: 240, mass: 0.6 });
-    }, [fraction, knobOffsetX, progress, w]);
+        lastEmittedFraction.current = null;
+        progress.value = withSpring(next, VALUE_SPRING);
+        setKnobValue(next, width);
+    }, [fraction, progress, setKnobValue, width]);
 
     const emit = useCallback((next: number) => {
         lastEmittedFraction.current = next;
@@ -105,97 +120,119 @@ export const ReferenceSlider = memo(function ReferenceSlider({
         const next = event.nativeEvent.layout.width;
         setWidth(next);
         w.value = next;
-        // A derived value begins at zero until its worklet has run on the UI
-        // thread. The glass knob is rendered in a sibling portal, so its first
-        // native frame can be committed before that derived update arrives.
-        // Seed the portal's actual position synchronously from the layout and
-        // current controlled value to keep its very first frame aligned.
-        knobOffsetX.value = clamp01(fraction) * Math.max(next - KNOB_WIDTH / 2, 0);
         trackRef.current?.measureInWindow((x) => {
             trackLeft.value = x;
-            // Mount the portaled knob only after the track's window geometry is
-            // known. This makes its initial derived translation land on the
-            // selected fraction before the first native glass frame is drawn.
             setLayoutReady(true);
         });
-    }, [fraction, knobOffsetX, trackLeft, w]);
-
-    const positionToFraction = useCallback((x: number) => {
-        'worklet';
-        const travel = Math.max(w.value - KNOB_WIDTH / 2, 1);
-        const localX = x - trackLeft.value;
-        return clamp01((localX - KNOB_OVERHANG) / travel);
     }, [trackLeft, w]);
 
-    const seek = useCallback((x: number) => {
-        'worklet';
-        const next = positionToFraction(x);
-        progress.value = next;
-        knobOffsetX.value = next * Math.max(w.value - KNOB_WIDTH / 2, 0);
-        runOnJS(emit)(next);
-    }, [emit, knobOffsetX, positionToFraction, progress, w]);
+    const beginNative = useCallback(() => {
+        draggingRef.current = true;
+        knobRef.current.begin(progress.value * widthRef.current, Date.now());
+    }, [progress]);
+    const dragNative = useCallback((px: number) => {
+        draggingRef.current = true;
+        const tw = widthRef.current;
+        if (tw <= 0) return;
+        const next = clamp01(px / tw);
+        progress.value = withSpring(next, VALUE_SPRING);
+        knobRef.current.drag(next * tw, Date.now());
+        emit(next);
+    }, [emit, progress]);
+    const releaseNative = useCallback((px: number) => {
+        draggingRef.current = false;
+        const tw = widthRef.current;
+        if (tw <= 0) return;
+        const next = clamp01(px / tw);
+        progress.value = withSpring(next, VALUE_SPRING);
+        knobRef.current.release(next * tw, tw);
+        emit(next);
+        complete(next);
+    }, [complete, emit, progress]);
+    const cancelNative = useCallback((px: number, moved: boolean) => {
+        draggingRef.current = false;
+        const tw = widthRef.current;
+        if (tw <= 0) return;
+        if (moved) {
+            const next = clamp01(px / tw);
+            progress.value = withSpring(next, VALUE_SPRING);
+            knobRef.current.release(next * tw, tw);
+            emit(next);
+            return;
+        }
+        const resting = clamp01(fraction);
+        progress.value = withSpring(resting, VALUE_SPRING);
+        knobRef.current.release(resting * tw, tw);
+    }, [emit, fraction, progress]);
 
     const gesture = useMemo(() => {
-        return Gesture.Pan()
+        const pan = Gesture.Pan()
             .enabled(!disabled)
-            .manualActivation(true)
+            .activeOffsetX([-3, 3])
+            .failOffsetY([-14, 14])
             .shouldCancelWhenOutside(false)
-            .maxPointers(1)
-            .onTouchesDown((event, manager) => {
-                'worklet';
-                const touch = event.changedTouches[0] ?? event.allTouches[0];
-                if (!touch) {
-                    manager.fail();
-                    return;
-                }
-                startX.value = touch.absoluteX;
-                startY.value = touch.absoluteY;
-                dragging.value = 0;
+            .onBegin((event) => {
+                gestureFinished.value = false;
+                panActivated.value = false;
+                didDrag.value = false;
                 pressed.value = 1;
-                manager.begin();
+                dragging.value = 1;
+                const tw = Math.max(w.value, 1);
+                const pointerLocal = pointerXInView(event.absoluteX, trackLeft.value, tw);
+                const knobCenter = progress.value * tw;
+                const nearKnob = Math.abs(pointerLocal - knobCenter) <= KNOB_WIDTH * 0.7;
+                grabOffsetPx.value = nearKnob ? pointerLocal - knobCenter : 0;
+                lastDragPx.value = nearKnob ? knobCenter : pointerLocal;
+                runOnJS(beginNative)();
             })
-            .onTouchesMove((event, manager) => {
-                'worklet';
-                const touch = event.changedTouches[0] ?? event.allTouches[0];
-                if (!touch) return;
-                const dx = touch.absoluteX - startX.value;
-                const dy = touch.absoluteY - startY.value;
-                if (dragging.value === 0) {
-                    if (Math.abs(dy) > 6 && Math.abs(dy) > Math.abs(dx)) {
-                        pressed.value = 0;
-                        manager.fail();
-                        return;
-                    }
-                    if (Math.abs(dx) <= 3) return;
-                    dragging.value = 1;
-                    manager.activate();
-                }
-                seek(touch.absoluteX);
-            })
-            .onEnd((event) => {
-                // Pan's last update can be coalesced with pointer-up. Commit the
-                // release coordinate itself so the fill, lens and callback agree.
-                seek(event.absoluteX);
-                runOnJS(complete)(positionToFraction(event.absoluteX));
+            .onStart(() => {
+                panActivated.value = true;
             })
             .onUpdate((event) => {
-                seek(event.absoluteX);
+                didDrag.value = true;
+                const tw = Math.max(w.value, 1);
+                const pointerLocal = pointerXInView(event.absoluteX, trackLeft.value, tw);
+                const px = Math.min(tw, Math.max(0, pointerLocal - grabOffsetPx.value));
+                lastDragPx.value = px;
+                runOnJS(dragNative)(px);
             })
-            .onTouchesUp((_event, manager) => {
-                'worklet';
-                if (dragging.value === 1) return;
-                manager.activate();
-                manager.end();
+            .onEnd((event) => {
+                gestureFinished.value = true;
+                const tw = Math.max(w.value, 1);
+                const pointerLocal = pointerXInView(event.absoluteX, trackLeft.value, tw);
+                const px = Math.min(tw, Math.max(0, pointerLocal - grabOffsetPx.value));
+                lastDragPx.value = px;
+                runOnJS(releaseNative)(px);
             })
             .onFinalize(() => {
-                pressed.value = 0;
-                dragging.value = 0;
-            })
-            .onTouchesCancelled(() => {
-                pressed.value = 0;
+                if (!gestureFinished.value) {
+                    gestureFinished.value = true;
+                    runOnJS(cancelNative)(lastDragPx.value, didDrag.value);
+                }
+                pressed.value = withDelay(PRESS_RELEASE_DELAY_MS, withSpring(0, VALUE_SPRING));
                 dragging.value = 0;
             });
-    }, [complete, disabled, dragging, positionToFraction, pressed, progress, seek, startX, startY]);
+
+        const tap = Gesture.Tap()
+            .enabled(!disabled)
+            .maxDistance(10)
+            .maxDuration(60_000)
+            .onEnd((event) => {
+                gestureFinished.value = true;
+                const tw = Math.max(w.value, 1);
+                const px = pointerXInView(event.absoluteX, trackLeft.value, tw);
+                lastDragPx.value = px;
+                runOnJS(releaseNative)(px);
+            })
+            .onFinalize(() => {
+                if (!panActivated.value) {
+                    pressed.value = withDelay(PRESS_RELEASE_DELAY_MS, withSpring(0, VALUE_SPRING));
+                    dragging.value = 0;
+                }
+            });
+
+        return Gesture.Race(pan, tap);
+    }, [beginNative, cancelNative, didDrag, disabled, dragNative, dragging, gestureFinished, grabOffsetPx, lastDragPx, panActivated, pressed, progress, releaseNative, trackLeft, w]);
 
     const fillStyle = useAnimatedStyle(() => ({
         width: Math.max(0, w.value * progress.value),
@@ -205,19 +242,19 @@ export const ReferenceSlider = memo(function ReferenceSlider({
         if (disabled) return;
         const next = clamp01(clamp01(fraction) + 0.01 * direction);
         if (Math.abs(next - clamp01(fraction)) < 1e-6) return;
-        progress.value = withSpring(next, { damping: 22, stiffness: 240, mass: 0.6 });
-        knobOffsetX.value = withSpring(next * Math.max(w.value - KNOB_WIDTH / 2, 0), { damping: 22, stiffness: 240, mass: 0.6 });
+        progress.value = withSpring(next, VALUE_SPRING);
+        setKnobValue(next, width);
         emit(next);
         complete(next);
-    }, [complete, disabled, emit, fraction, knobOffsetX, progress, w]);
+    }, [complete, disabled, emit, fraction, progress, setKnobValue, width]);
 
     const pressProgress = useDerivedValue<number>(() => {
         const active = pressed.value === 1 || dragging.value === 1;
-        return withSpring(active ? 1 : 0, { damping: 2 * Math.sqrt(1000), stiffness: 1000, mass: 1 });
+        return withSpring(active ? 1 : 0, VALUE_SPRING);
     }, [dragging, pressed]);
 
     const knob = (
-        <Animated.View
+        <View
             pointerEvents="none"
             style={[
                 styles.knob,
@@ -231,7 +268,9 @@ export const ReferenceSlider = memo(function ReferenceSlider({
                 interactive={false}
                 pointerEvents="none"
                 opticalProgress={pressProgress}
-                portalTranslateX={knobOffsetX}
+                fallbackAnimatedStyle={fallbackKnobStyle}
+                valueEvent={knobMotion.valueEvent}
+                valueEventSink={knobMotion.valueEventSink}
                 materialOverrides={{
                     opticsModel: 'referenceParity',
                     referenceHighlightStyle: 'ambient',
@@ -252,7 +291,7 @@ export const ReferenceSlider = memo(function ReferenceSlider({
                 }}
                 style={{ position: 'absolute', left: 0, top: 0, width: KNOB_WIDTH, height: KNOB_HEIGHT, borderRadius: KNOB_HEIGHT / 2 }}
             />
-        </Animated.View>
+        </View>
     );
 
     return (
@@ -319,7 +358,7 @@ const styles = StyleSheet.create({
     },
     knob: {
         position: 'absolute',
-        left: -KNOB_OVERHANG,
+        left: 0,
         top: (TRACK_HEIGHT - KNOB_HEIGHT) / 2,
     },
 });

@@ -726,9 +726,27 @@ export function GlassTabBar({
             const distanceSquared = dx * dx + dy * dy;
 
             if (!holdActivated.value) {
-                if (distanceSquared > PRE_HOLD_SLOP * PRE_HOLD_SLOP) {
+                if (Math.abs(dy) > Math.abs(dx) && distanceSquared > PRE_HOLD_SLOP * PRE_HOLD_SLOP) {
                     touchMovedPastSlop.value = true;
                     holdCandidate.value = false;
+                    cancelAnimation(holdTimerProgress);
+                    holdTimerProgress.value = 0;
+                    manager.fail();
+                    return;
+                }
+                if (holdCandidate.value && Math.abs(dx) >= DRAG_START_SLOP && Math.abs(dx) >= Math.abs(dy) * 1.25) {
+                    cancelAnimation(holdTimerProgress);
+                    holdTimerProgress.value = 0;
+                    activateHoldOnUI(sessionId.value, originSelectedIndex.value);
+                    if (holdActivated.value) {
+                        panActivationRequested.value = true;
+                        runOnJS(logGlassTabGesture)('PAN_REQUEST_ACTIVATE', 'immediate');
+                        manager.activate();
+                    }
+                    return;
+                }
+                if (!holdCandidate.value && distanceSquared > PRE_HOLD_SLOP * PRE_HOLD_SLOP) {
+                    touchMovedPastSlop.value = true;
                     cancelAnimation(holdTimerProgress);
                     holdTimerProgress.value = 0;
                     manager.fail();

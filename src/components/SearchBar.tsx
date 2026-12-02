@@ -74,7 +74,7 @@ export const SearchBar = React.memo(function SearchBar({
     onAction,
     cancelText = 'Cancel',
     horizontalPadding,
-    actionWidth = 88,
+    actionWidth = 64,
     actionPaddingHorizontal,
     glassRenderMode,
     placeholderTextColor,
@@ -121,18 +121,17 @@ export const SearchBar = React.memo(function SearchBar({
 
     const cancelShown = useSharedValue(isExpanded ? 1 : 0);
     useEffect(() => {
-        cancelShown.value = isExpanded ? 1 : 0;
+        cancelShown.value = withSpring(isExpanded ? 1 : 0, searchBarReveal);
     }, [isExpanded, cancelShown]);
 
-    const cancelWidthStyle = useAnimatedStyle(() => ({
-        width: withSpring(cancelShown.value * actionWidth, searchBarReveal),
+    const cancelActionStyle = useAnimatedStyle(() => ({
         opacity: cancelShown.value,
-    }), [actionWidth]);
+        transform: [{ translateX: (1 - cancelShown.value) * 14 }],
+    }), [cancelShown]);
 
     const resultsStyle = useAnimatedStyle(() => ({
         opacity: cancelShown.value,
-        maxHeight: cancelShown.value * 400,
-    }));
+    }), [cancelShown]);
 
     const handleFocus = useCallback(() => {
         updateExpanded(true);
@@ -191,12 +190,21 @@ export const SearchBar = React.memo(function SearchBar({
                         minWidth: 0,
                         minHeight: c.minHeight,
                         borderRadius: c.radius,
+                        overflow: 'hidden',
                         backgroundColor: usesGlassMaterial ? 'transparent' : theme.colors.surfaceContainerHigh,
-                        borderColor: theme.colors.outline,
-                        borderWidth: usesGlassMaterial ? 0.5 : 0,
+                        borderColor: usesGlassMaterial
+                            ? (theme.dark ? 'rgba(255,255,255,0.22)' : 'rgba(255,255,255,0.72)')
+                            : theme.colors.outline,
+                        borderWidth: usesGlassMaterial ? 0.75 : 0,
                     }}
                 >
-                    <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center' }}>
+                    <View
+                        style={{ flex: 1, flexDirection: 'row', alignItems: 'center' }}
+                        onTouchStart={onPress ? undefined : (event) => pressMotion.onPressIn(event)}
+                        onTouchMove={onPress ? undefined : pressMotion.onTouchMove}
+                        onTouchEnd={onPress ? undefined : pressMotion.onPressOut}
+                        onTouchCancel={onPress ? undefined : pressMotion.emitPointerCancel}
+                    >
                     <View style={{ paddingLeft: theme.spacing.lg, paddingRight: theme.spacing.sm }}>
                         <Icon name="magnify" size={22} color={glassForegroundSecondary} />
                     </View>
@@ -297,28 +305,32 @@ export const SearchBar = React.memo(function SearchBar({
                     </View>
                 </GlassSurface>
 
-                {/* Trailing action — springs in from the right when expanded */}
-                <Animated.View
-                    style={[
-                        {
-                            overflow: 'hidden',
-                            flexDirection: 'row',
-                            alignItems: 'center',
-                        },
-                        cancelWidthStyle,
-                    ]}
-                >
-                    <Pressable accessibilityRole="button" onPress={handleAction} style={{ paddingHorizontal: actionPadding }}>
-                        <Text type="button" weight="bold" color={theme.colors.primary}>
-                            {actionText ?? cancelText}
-                        </Text>
-                    </Pressable>
-                </Animated.View>
+                {/* Trailing action — mounts cleanly on expand so native glass flex bounds never desync */}
+                {isExpanded ? (
+                    <Animated.View
+                        style={[
+                            {
+                                minWidth: actionWidth,
+                                marginLeft: 8,
+                                flexDirection: 'row',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                            },
+                            cancelActionStyle,
+                        ]}
+                    >
+                        <Pressable accessibilityRole="button" onPress={handleAction} style={{ paddingHorizontal: actionPadding }}>
+                            <Text type="button" weight="bold" color={theme.colors.primary}>
+                                {actionText ?? cancelText}
+                            </Text>
+                        </Pressable>
+                    </Animated.View>
+                ) : null}
             </View>
 
-            {children != null && (
+            {children != null && isExpanded ? (
                 <Animated.View style={[{ overflow: 'hidden' }, resultsStyle]}>{children}</Animated.View>
-            )}
+            ) : null}
         </View>
     );
 });

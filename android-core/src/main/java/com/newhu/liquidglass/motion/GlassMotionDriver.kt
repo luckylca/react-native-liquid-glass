@@ -50,10 +50,12 @@ public class GlassMotionDriver(
     private val pointerX = SpringState()
     private val pointerY = SpringState()
     private val optical = SpringState()
+    private val dragVelocity = SpringState()
 
     private val velocityTracker = PointerVelocityTracker()
 
     private var valueSpec: SpringSpec = GlassSprings.value(GlassSprings.REST_THRESHOLD)
+    private var velocitySpec: SpringSpec = GlassSprings.velocity(GlassSprings.REST_THRESHOLD)
     private var pressSpec: SpringSpec = if (kind == GlassInteractionKind.BUTTON) {
         GlassSprings.highlightProgress
     } else {
@@ -89,6 +91,11 @@ public class GlassMotionDriver(
     private var pointerYVelocityStart = 0f
     private var opticalStart = 0f
     private var opticalVelocityStart = 0f
+    private var dragVelocityTarget = 0f
+    private var dragVelocityStart = 0f
+    private var dragVelocityVelocityStart = 0f
+    private var dragVelocityStartedAtNanos = -1L
+    private var lastValueEventNanos = -1L
 
     private var startedAtNanos = 0L
     private var hasAnimation = false
@@ -325,18 +332,11 @@ public class GlassMotionDriver(
         // left it, so the spring's start value must be the live offset and not a
         // re-evaluation of the drag's own start point.
         pointerHeld = false
+        pointerTargetX = 0f
+        pointerTargetY = 0f
         pointerX.velocity = 0f
         pointerY.velocity = 0f
         retargetAll()
-        // retargetAll captured the pointer while it still pointed at the finger, so
-        // the spring would hold the drag offset as its start and never return. Clear
-        // the target and recapture from the released position.
-        pointerTargetX = 0f
-        pointerTargetY = 0f
-        pointerXStart = pointerX.value
-        pointerYStart = pointerY.value
-        pointerXVelocityStart = 0f
-        pointerYVelocityStart = 0f
     }
 
     /**
@@ -376,8 +376,14 @@ public class GlassMotionDriver(
         retargetAll()
     }
 
+    /** True while the control is pressed or springing toward the pressed state. */
+    public val isPressEngaged: Boolean
+        get() = hasInput && pressTarget > 0.5f
+
     /** Programmatic press for controls that animate without a pointer (a tap). */
     public fun press() {
+        syncToNow()
+        if (hasInput && pressTarget == 1f && opticalTarget == 1f && scaleTarget == pressedScale) return
         hasInput = true
         pressTarget = 1f
         opticalTarget = 1f
@@ -386,6 +392,9 @@ public class GlassMotionDriver(
     }
 
     public fun release() {
+        syncToNow()
+        if (!hasInput && pressTarget == 0f && opticalTarget == 0f && scaleTarget == 1f) return
+        if (pressTarget == 0f && opticalTarget == 0f && scaleTarget == 1f && pointerTargetX == 0f && pointerTargetY == 0f) return
         pressTarget = 0f
         opticalTarget = 0f
         scaleTarget = 1f
@@ -407,8 +416,8 @@ public class GlassMotionDriver(
      * makes a rapid reversal feel continuous instead of restarting.
      */
     public fun dragValueTravel(travel: Float, trackLength: Float) {
-        // No explicit velocity: the retarget inherits whatever the spring already has.
-        animateValueTravel(travel, trackLength)
+        // Track smoothed normalized velocity across discrete drag packets.
+        animateValueTravel(travel, trackLength, velocity = 0f, isDrag = true)
     }
 
     /**
@@ -422,21 +431,60 @@ public class GlassMotionDriver(
         trackLength: Float,
         velocity: Float = 0f,
     ) {
+        animateValueTravel(travel, trackLength, velocity, isDrag = false)
+    }
+
+    private fun animateValueTravel(
+        travel: Float,
+        trackLength: Float,
+        velocity: Float,
+        isDrag: Boolean,
+    ) {
         syncToNow()
+        val now = clockNanos()
+        val previousTarget = valueTarget
         this.trackLength = trackLength
         val target = if (trackLength > 0f) (travel / trackLength).coerceIn(0f, 1f) else 0f
         val arriving = kotlin.math.abs(target - valueTarget) < 1e-6f
         valueTarget = target
-        if (velocity != 0f) {
-            valueVelocityStart = velocity
-            value.velocity = velocity
+        if (isDrag) {
+            val dt = if (lastValueEventNanos >= 0L && now > lastValueEventNanos) {
+                ((now - lastValueEventNanos) / 1e9f).coerceIn(1f / 120f, 0.08f)
+            } else {
+                0f
+            }
+            val nextVelocityTarget = if (dt > 0f && !arriving) {
+                ((target - previousTarget) / dt).coerceIn(-25f, 25f)
+            } else {
+                0f
+            }
+            retargetDragVelocity(nextVelocityTarget, now)
+            lastValueEventNanos = now
+        } else {
+            lastValueEventNanos = -1L
+            if (velocity != 0f) {
+                valueVelocityStart = velocity
+                value.velocity = velocity
+                dragVelocity.value = velocity
+                dragVelocity.velocity = 0f
+            }
+            retargetDragVelocity(0f, now)
         }
         hasInput = true
-        if (arriving && !valueMoving()) {
+        val velocityMoving = kotlin.math.abs(dragVelocity.value - dragVelocityTarget) > GlassSprings.REST_THRESHOLD ||
+            kotlin.math.abs(dragVelocity.velocity) > GlassSprings.REST_THRESHOLD
+        if (arriving && !valueMoving() && !velocityMoving) {
             publish()
             return
         }
         retargetAll()
+    }
+
+    private fun retargetDragVelocity(target: Float, now: Long) {
+        dragVelocityStart = dragVelocity.value
+        dragVelocityVelocityStart = dragVelocity.velocity
+        dragVelocityTarget = target
+        dragVelocityStartedAtNanos = now
     }
 
     private fun valueMoving(): Boolean =
@@ -617,11 +665,30 @@ public class GlassMotionDriver(
         optical.value = opticalTarget + evaluate[0]
         optical.velocity = evaluateVelocity[0]
 
-        if (!valueMoving && !pressMoving && !scaleXMoving && !scaleYMoving &&
+        if (lastValueEventNanos >= 0L && dragVelocityTarget != 0f && nowNanos - lastValueEventNanos > 55_000_000L) {
+            retargetDragVelocity(0f, nowNanos)
+        }
+        val dragVelocityElapsed = if (dragVelocityStartedAtNanos >= 0L) {
+            ((nowNanos - dragVelocityStartedAtNanos).coerceAtLeast(0L) / 1e9f)
+        } else {
+            elapsed
+        }
+        val dragVelocityMoving = velocitySpec.evaluate(
+            dragVelocityStart - dragVelocityTarget,
+            dragVelocityVelocityStart,
+            dragVelocityElapsed,
+            evaluate,
+            evaluateVelocity,
+        )
+        dragVelocity.value = dragVelocityTarget + evaluate[0]
+        dragVelocity.velocity = evaluateVelocity[0]
+
+        if (!valueMoving && !dragVelocityMoving && !pressMoving && !scaleXMoving && !scaleYMoving &&
             !pointerXMoving && !pointerYMoving && !opticalMoving
         ) {
             state.isSettled = true
             startedAtNanos = 0L
+            dragVelocityStartedAtNanos = -1L
             hasAnimation = false
             publish()
             return false
@@ -654,7 +721,14 @@ public class GlassMotionDriver(
             kind == GlassInteractionKind.SLIDER_KNOB ||
             kind == GlassInteractionKind.TAB_LENS
         ) {
-            state.velocityX = -value.velocity * trackLength
+            // InteractionDeformation divides normalized value velocity (fraction/s)
+            // by 50 (toggle) or 10 (slider/tab); multiplying by px trackLength or
+            // inverting sign saturated shear to +-0.2 and flipped X/Y axes mid-drag.
+            val activeVelocity = kotlin.math.max(
+                kotlin.math.abs(dragVelocity.value),
+                if (lastValueEventNanos < 0L) kotlin.math.abs(value.velocity) else 0f,
+            )
+            state.velocityX = activeVelocity
         }
         // The knob's sampled backdrop is a scaled copy of the track, not the scene.
         // Publishing the scale here is what makes the thumb read as a detached bubble

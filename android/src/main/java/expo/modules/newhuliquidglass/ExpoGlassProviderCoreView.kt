@@ -94,9 +94,10 @@ internal class ExpoGlassProviderCoreView(
             if (field == value) return
             field = value
             when (value) {
-                "oneShot", "oneShotPassThrough" -> {
+                "oneShot", "oneShotPassThrough", "livePassThrough" -> {
                     coordinator.cancel(clearSourceDirties = true)
                     oneShotCaptured = false
+                    backdropDirty = true
                     resetScrollWindow()
                     frozenBackdrop?.release()
                     frozenBackdrop = null
@@ -133,7 +134,7 @@ internal class ExpoGlassProviderCoreView(
             val next = value.coerceAtLeast(0f)
             if (field == next) return
             field = next
-            if (captureMode == "oneShot" || captureMode == "oneShotPassThrough") {
+            if (captureMode == "oneShot" || captureMode == "oneShotPassThrough" || captureMode == "livePassThrough") {
                 oneShotCaptured = false
                 coordinator.markDirty(GlassBackdropDirtyReason.SOURCE_REVISION)
             }
@@ -143,7 +144,7 @@ internal class ExpoGlassProviderCoreView(
         set(value) {
             if (field == value) return
             field = value
-            if (captureMode == "oneShot" || captureMode == "oneShotPassThrough") oneShotCaptured = false
+            if (captureMode == "oneShot" || captureMode == "oneShotPassThrough" || captureMode == "livePassThrough") oneShotCaptured = false
             if (shouldCapture()) coordinator.markDirty(GlassBackdropDirtyReason.SOURCE_REVISION)
         }
 
@@ -152,6 +153,13 @@ internal class ExpoGlassProviderCoreView(
         providerId = { providerId },
         host = this,
     )
+
+    init {
+        // Android ViewGroup skips invalidate()/dispatchDraw() when WILL_NOT_DRAW
+        // is true and no child was explicitly invalidated; enable drawing so
+        // coordinator.requestBackdropSourceRecord() always executes on route mount.
+        setWillNotDraw(false)
+    }
 
     override val hasBackdropConsumers: Boolean
         get() = recorder.hasConsumers
@@ -348,18 +356,18 @@ internal class ExpoGlassProviderCoreView(
             // Route transition controls target the route host and all its child
             // providers. Keep this explicitly configured source in pass-through
             // mode so its ScrollView always draws through the native view tree.
-            if (captureMode == "oneShotPassThrough") {
+            if (captureMode == "oneShotPassThrough" || captureMode == "livePassThrough") {
                 if (tracing) LiquidGlassTrace.counter("${traceProviderId()}.imperativePreservedPassThrough", 1L)
                 return
             }
-            if (mode in setOf("live", "static", "oneShot", "oneShotPassThrough", "frozen")) captureMode = mode
+            if (mode in setOf("live", "static", "oneShot", "oneShotPassThrough", "livePassThrough", "frozen")) captureMode = mode
         } finally {
             if (tracing) LiquidGlassTrace.endSection()
         }
     }
 
     fun prepareFrozenBackdropImperatively(blurRadiusDp: Float) {
-        if (captureMode == "oneShotPassThrough") {
+        if (captureMode == "oneShotPassThrough" || captureMode == "livePassThrough") {
             if (LiquidGlassTrace.isEnabled()) {
                 LiquidGlassTrace.counter("${traceProviderId()}.prepareFrozenPreservedPassThrough", 1L)
             }
@@ -395,7 +403,7 @@ internal class ExpoGlassProviderCoreView(
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         CoreLiquidGlassRegistry.registerProvider(providerId, this)
-        if (captureMode == "oneShot" || captureMode == "oneShotPassThrough") oneShotCaptured = false
+        if (captureMode == "oneShot" || captureMode == "oneShotPassThrough" || captureMode == "livePassThrough") oneShotCaptured = false
         if (captureMode == "frozen" && recorder.hasConsumers && !recorder.hasRecording) captureMode = "oneShot"
         updateScrollObservation()
         coordinator.refreshScrollTargets()
@@ -443,7 +451,10 @@ internal class ExpoGlassProviderCoreView(
         if (shouldCapture() && recorder.hasConsumers) {
             LiquidGlassPerfTelemetry.descendantInvalidationReceived()
             if (!recorder.isConsumerSubtree(target, this)) {
-                coordinator.markDirty(GlassBackdropDirtyReason.SOURCE_PAINT)
+                coordinator.markDirty(
+                    if (captureMode == "live" || captureMode == "livePassThrough") GlassBackdropDirtyReason.SOURCE_STRUCTURE
+                    else GlassBackdropDirtyReason.SOURCE_PAINT,
+                )
             }
         }
         super.onDescendantInvalidated(child, target)
@@ -562,7 +573,7 @@ internal class ExpoGlassProviderCoreView(
             // Route-content providers only. A provider whose subtree does not contain the
             // backdrop content (the tab bar's provider, mode "static") records an empty
             // scene, and a pass on top of it paints transparent glass over the bar.
-            captureMode == "oneShotPassThrough" &&
+            (captureMode == "oneShotPassThrough" || captureMode == "livePassThrough") &&
             consumerBounds.isNotEmpty() &&
             // During scroll the scene is a *windowed* recording whose origin and live
             // scroll delta the per-surface sampling chain compensates for; the pass's
@@ -643,7 +654,7 @@ internal class ExpoGlassProviderCoreView(
             super.dispatchDraw(canvas)
             return
         }
-        if (captureMode == "oneShotPassThrough") {
+        if (captureMode == "oneShotPassThrough" || captureMode == "livePassThrough") {
             if (tracing) LiquidGlassTrace.counter("${traceProviderId()}.drawPath", 1L)
             // Settle-time full re-record is requested by the coordinator via
             // hasWindowedRecordingOnly(); the provider is invalidated through the
@@ -651,7 +662,7 @@ internal class ExpoGlassProviderCoreView(
             val recordScrollWindow = scrollWindowCapturePending && coordinator.isScrollActive &&
                 !coordinator.hasPendingSourceRerecord
             val shouldRecord = shouldCapture() &&
-                (recordScrollWindow || backdropDirty || !recorder.hasRecording || coordinator.shouldRecordSourceNow)
+                (captureMode == "livePassThrough" || recordScrollWindow || backdropDirty || !recorder.hasRecording || coordinator.shouldRecordSourceNow)
             if (shouldRecord && canvas.isHardwareAccelerated && width > 0 && height > 0) {
                 backdropDirty = false
                 val didRecord = if (recordScrollWindow) {
@@ -838,8 +849,23 @@ internal class ExpoGlassProviderCoreView(
         val tracing = LiquidGlassTrace.isEnabled()
         if (tracing) LiquidGlassTrace.beginSection("Provider.captureTreeTraversal")
         try {
-            underlayProviderId?.let(CoreLiquidGlassRegistry::provider)?.contentRenderNode?.let { node ->
-                if (node.hasDisplayList()) canvas.drawRenderNode(node)
+            underlayProviderId?.let(CoreLiquidGlassRegistry::provider)?.takeIf { it !== this }?.let { underlay ->
+                underlay.contentRenderNode?.takeIf { it.hasDisplayList() }?.let { node ->
+                    val saved = canvas.save()
+                    val underlayView = underlay.sourceView
+                    if (underlayView.isAttachedToWindow && isAttachedToWindow) {
+                        val underlayLoc = IntArray(2)
+                        val selfLoc = IntArray(2)
+                        underlayView.getLocationInWindow(underlayLoc)
+                        getLocationInWindow(selfLoc)
+                        canvas.translate(
+                            (underlayLoc[0] + underlay.recordedOriginX - selfLoc[0] - recordedOriginX).toFloat(),
+                            (underlayLoc[1] + underlay.recordedOriginY - selfLoc[1] - recordedOriginY).toFloat(),
+                        )
+                    }
+                    canvas.drawRenderNode(node)
+                    canvas.restoreToCount(saved)
+                }
             }
             super.dispatchDraw(canvas)
         } finally {
@@ -858,7 +884,7 @@ internal class ExpoGlassProviderCoreView(
     }
 
     private fun shouldCapture(): Boolean = when (captureMode) {
-        "live", "static" -> true
+        "live", "static", "livePassThrough" -> true
         "oneShot" -> !oneShotCaptured
         // Pass-through keeps the visible route on the normal View drawing path,
         // while remaining eligible for a source rerecord when the coordinator
@@ -986,7 +1012,7 @@ internal class ExpoGlassProviderCoreView(
 
     private fun updateScrollObservation() {
         coordinator.setScrollObservationEnabled(
-            recorder.hasConsumers && (captureMode == "live" || captureMode == "oneShotPassThrough") && isAttachedToWindow,
+            recorder.hasConsumers && (captureMode == "live" || captureMode == "oneShotPassThrough" || captureMode == "livePassThrough") && isAttachedToWindow,
         )
     }
 

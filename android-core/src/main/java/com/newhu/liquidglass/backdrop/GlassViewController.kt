@@ -56,7 +56,7 @@ private const val DEFAULT_SCRIM_COLOR = 0x59FFFFFF.toInt() // white @ 35%
  */
 private val passSampleAuditDone = java.util.Collections.synchronizedSet(HashSet<Int>())
 private var passSampleAuditTick = 0
-private const val PASS_SAMPLE_AUDIT = true
+private const val PASS_SAMPLE_AUDIT = false
 
 public class GlassViewController(private val host: View) {
 
@@ -167,6 +167,9 @@ public class GlassViewController(private val host: View) {
     private var derivedMotionY = 0f
     private var explicitMotionX: Float? = null
     private var explicitMotionY: Float? = null
+    /** Called whenever the surface transform changes for interaction deformation. */
+    public var onInteractionTransformUpdated: ((Float, Float, Float, Float) -> Unit)? = null
+
     /** The backdrop this glass refracts. Must be drawn below the host. */
     public var provider: LiquidGlassBackdropSource? = null
         set(value) {
@@ -458,6 +461,7 @@ public class GlassViewController(private val host: View) {
     private var pendingValueTravel = 0f
     private var pendingValueTrackLength = 0f
     private var pendingValueAnimate = true
+    private var pendingValueKeepPressed = false
     private var pendingValueVelocity = 0f
     private var pendingValueDirty = false
 
@@ -473,16 +477,29 @@ public class GlassViewController(private val host: View) {
         val motion = engine.motion
         if (motion.kindOf() == com.newhu.liquidglass.motion.GlassInteractionKind.STATIC) return
         pendingValueDirty = false
-        if (pendingValueAnimate) {
-            motion.animateValueTravel(pendingValueTravel, pendingValueTrackLength, pendingValueVelocity)
-            motion.release()
-        } else {
-            motion.dragValueTravel(pendingValueTravel, pendingValueTrackLength)
-            motion.press()
+        when {
+            pendingValueAnimate && pendingValueKeepPressed -> {
+                motion.press()
+                motion.animateValueTravel(pendingValueTravel, pendingValueTrackLength, pendingValueVelocity)
+            }
+            pendingValueAnimate -> {
+                motion.release()
+                motion.animateValueTravel(pendingValueTravel, pendingValueTrackLength, pendingValueVelocity)
+            }
+            else -> {
+                motion.press()
+                motion.dragValueTravel(pendingValueTravel, pendingValueTrackLength)
+            }
         }
     }
 
-    public fun forwardValue(travel: Float, trackLength: Float, animate: Boolean, velocity: Float = 0f) {
+    public fun forwardValue(
+        travel: Float,
+        trackLength: Float,
+        animate: Boolean,
+        velocity: Float = 0f,
+        keepPressed: Boolean = false,
+    ) {
         if (!useV3Engine) return
         if (!com.newhu.liquidglass.rendering.GlassEngineSelection.supportsEngine(Build.VERSION.SDK_INT)) return
         // Recorded unconditionally. A prop can arrive before the first draw has
@@ -493,6 +510,7 @@ public class GlassViewController(private val host: View) {
         pendingValueTravel = travel
         pendingValueTrackLength = trackLength
         pendingValueAnimate = animate
+        pendingValueKeepPressed = keepPressed
         pendingValueVelocity = velocity
         pendingValueDirty = true
         applyPendingValue()
@@ -1386,6 +1404,12 @@ public class GlassViewController(private val host: View) {
             host.translationY = motion.translationY
             host.scaleX = motion.deformationScaleX
             host.scaleY = motion.deformationScaleY
+            onInteractionTransformUpdated?.invoke(
+                host.translationX,
+                host.translationY,
+                host.scaleX,
+                host.scaleY,
+            )
             return
         }
         val interactionScale = interactionScale()
@@ -1418,6 +1442,12 @@ public class GlassViewController(private val host: View) {
             host.scaleX = interactionScale.first
             host.scaleY = interactionScale.second
         }
+        onInteractionTransformUpdated?.invoke(
+            host.translationX,
+            host.translationY,
+            host.scaleX,
+            host.scaleY,
+        )
     }
 
     private fun hasReferenceButtonMotion(): Boolean =
@@ -1428,12 +1458,10 @@ public class GlassViewController(private val host: View) {
 
     /** Matches the View graphics-layer transform in applyInteractionTransform(). */
     private fun interactionScale(): Pair<Float, Float> {
-        if (referenceInteractionProfile == 1 || referenceInteractionProfile == 2) {
-            // Toggle and slider lenses use DampedDragAnimation(pressedScale = 1.5).
-            // Their value event starts the native driver on pointer-down, so read
-            // that same spring for both the Android layer and shader sample map.
-            // Falling back to the controller progress keeps older render paths in
-            // sync with the same reference scale.
+        if (referenceInteractionProfile in 1..3) {
+            // Toggle/slider (pressedScale = 1.5) and tab lens (78/56) share the
+            // native DampedDragAnimation / VelocityTracker deformation spring.
+            // Reading it keeps both the View layer and the shader sample map in sync.
             if (useV3Engine &&
                 com.newhu.liquidglass.rendering.GlassEngineSelection.supportsEngine(Build.VERSION.SDK_INT) &&
                 engine.motion.hasInput
@@ -1441,7 +1469,8 @@ public class GlassViewController(private val host: View) {
                 return Pair(engine.motion.state.deformationScaleX, engine.motion.state.deformationScaleY)
             }
             val progress = maxOf(interactionProgress, pressAmount).coerceIn(0f, 1f)
-            val scale = 1f + 0.5f * progress
+            val maxScale = if (referenceInteractionProfile == 3) 78f / 56f else 1.5f
+            val scale = 1f + (maxScale - 1f) * progress
             return Pair(scale, scale)
         }
         if (referenceInteractionProfile != 0) {

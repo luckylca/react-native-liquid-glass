@@ -52,38 +52,54 @@ internal class GlassSurfaceRenderer {
 
     private val binder = GlassUniformBinder()
 
-    /** Identity of the optical parameter set currently baked into [chainedEffect]. */
+    /** Identity of every shader uniform set currently baked into [chainedEffect]. */
     private var opticalSignature: Int = 0
+    private var hasOpticalSignature: Boolean = false
 
     /**
-     * Hash of every material input the shader reads.
+     * Hash of every input [GlassUniformBinder] writes to the RuntimeShader.
      *
-     * Used to decide when the effect chain must be rebuilt. Hashing the inputs rather
-     * than comparing object identity matters because a caller may mutate or replace a
-     * material without telling the renderer, and the frame must still be correct.
+     * Used to decide when the effect chain must be rebuilt. `RenderEffect`
+     * snapshots RuntimeShader uniforms at creation time, so geometry changes
+     * (e.g. a collapsing SearchBar) must invalidate `opticsEffect` alongside
+     * material and interaction progress changes.
      */
     private fun opticalSignature(
-        material: GlassMaterial,
-        opticalProgress: Float,
-        backdropAlreadyBlurred: Boolean,
+        descriptor: GlassSurfaceDescriptor,
+        originX: Float,
+        originY: Float,
     ): Int {
-        var result = material.cornerRadiusDp.hashCode()
-        result = 31 * result + material.blurRadiusPx.hashCode()
-        result = 31 * result + material.refractionHeightPx.hashCode()
-        result = 31 * result + material.refractionAmountPx.hashCode()
+        val material = descriptor.material
+        var result = descriptor.widthPx.toBits()
+        result = 31 * result + descriptor.heightPx.toBits()
+        result = 31 * result + descriptor.cornerRadiusDp.toBits()
+        result = 31 * result + descriptor.density.toBits()
+        result = 31 * result + originX.toBits()
+        result = 31 * result + originY.toBits()
+        result = 31 * result + descriptor.contentScaleX.toBits()
+        result = 31 * result + descriptor.contentScaleY.toBits()
+        result = 31 * result + descriptor.contentOffsetXPx.toBits()
+        result = 31 * result + descriptor.contentOffsetYPx.toBits()
+        result = 31 * result + descriptor.layerScaleX.toBits()
+        result = 31 * result + descriptor.layerScaleY.toBits()
+        result = 31 * result + material.cornerRadiusDp.toBits()
+        result = 31 * result + material.blurRadiusPx.toBits()
+        result = 31 * result + material.refractionHeightPx.toBits()
+        result = 31 * result + material.refractionAmountPx.toBits()
         result = 31 * result + material.depthEffect.hashCode()
         result = 31 * result + material.chromaticAberration.hashCode()
-        result = 31 * result + material.saturation.hashCode()
-        result = 31 * result + material.brightness.hashCode()
-        result = 31 * result + material.contrast.hashCode()
-        result = 31 * result + material.tint.hashCode()
-        result = 31 * result + material.surfaceColor.hashCode()
+        result = 31 * result + material.saturation.toBits()
+        result = 31 * result + material.brightness.toBits()
+        result = 31 * result + material.contrast.toBits()
+        result = 31 * result + material.tint
+        result = 31 * result + material.surfaceColor
         result = 31 * result + material.highlightStyle.hashCode()
-        result = 31 * result + material.highlightWidthPx.hashCode()
-        result = 31 * result + material.highlightAlpha.hashCode()
+        result = 31 * result + material.highlightWidthPx.toBits()
+        result = 31 * result + material.highlightAlpha.toBits()
         result = 31 * result + material.innerShadow.hashCode()
-        result = 31 * result + opticalProgress.hashCode()
-        result = 31 * result + backdropAlreadyBlurred.hashCode()
+        result = 31 * result + descriptor.motion.opticalProgress.toBits()
+        result = 31 * result + descriptor.backdropAlreadyBlurred.hashCode()
+        result = 31 * result + descriptor.debugStage.toBits()
         return result
     }
 
@@ -377,28 +393,25 @@ internal class GlassSurfaceRenderer {
             chainDirty = true
         }
 
-        // The shader effect is reused when the shape changes size, but the
-        // expanded input node does not. Keep the clamp in the same local pixel
-        // space as the layer that is actually fed to this pre-pass.
+        // The blur effect snapshots `SIZE` uniforms when created, so a resize of
+        // the expanded layer must rebuild `blurEffect` as well as updating the
+        // clamp bounds. `updateSize` returns true only when dimensions moved.
         if (requestedBlur > 0f && requestedBlur <= 16f) {
-            blurChain?.updateSize(sourceWidth, sourceHeight)
+            if (blurChain?.updateSize(sourceWidth, sourceHeight) == true) {
+                blurEffect = blurChain?.effect
+                chainDirty = true
+            }
         }
 
         // The effect is rebuilt whenever the optical inputs change, not only when
         // the blur does. An effect holds the values its shader had when the effect
-        // was created, so reusing it freezes the material: the uniforms are written
-        // correctly every frame and the frame still draws the old ones.
-        // The interaction progress is animated every frame, so it belongs in the
-        // signature too: without it a press would change the uniform and the frame
-        // would keep drawing the old value, freezing the optical response at the
-        // start of the gesture.
-        val signature = opticalSignature(
-            descriptor.material,
-            descriptor.motion.opticalProgress,
-            descriptor.backdropAlreadyBlurred,
-        )
-        if (signature != opticalSignature) {
+        // was created, so reusing it freezes the material or dimensions: the
+        // uniforms are written correctly every frame and the frame still draws the
+        // old ones.
+        val signature = opticalSignature(descriptor, originX, originY)
+        if (!hasOpticalSignature || signature != opticalSignature) {
             opticalSignature = signature
+            hasOpticalSignature = true
             chainDirty = true
             opticsEffect = null
         }
@@ -576,6 +589,8 @@ internal class GlassSurfaceRenderer {
         appliedEffect = null
         opticsShader = null
         blurRadius = Float.NaN
+        opticalSignature = 0
+        hasOpticalSignature = false
         binder.invalidate()
     }
 

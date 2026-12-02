@@ -85,6 +85,8 @@ export const GlassSwitch = memo(function GlassSwitch({
     const [internal, setInternal] = React.useState(defaultValue);
     const checked = controlled ? value : internal;
     const didDrag = useSharedValue(false);
+    const startFraction = useSharedValue(checked ? 1 : 0);
+    const startTouchX = useSharedValue(0);
     const railProgress = useSharedValue(checked ? 1 : 0);
     const pressProgress = useSharedValue(0);
     const gestureFinished = useSharedValue(false);
@@ -131,9 +133,9 @@ export const GlassSwitch = memo(function GlassSwitch({
     // these JS callbacks; the UI worklet never dereferences a React ref.
     const begin = knob.begin;
     const drag = knob.drag;
-    const beginAt = useCallback((absoluteX: number) => {
-        const localX = pointerXInView(absoluteX, railLeftRef.current, RAIL_WIDTH);
-        begin(Math.min(TRAVEL, Math.max(0, localX - INSET - THUMB_WIDTH / 2)), Date.now());
+    const beginAt = useCallback((fractionAtDown: number) => {
+        const clamped = Math.min(1, Math.max(0, fractionAtDown));
+        begin(clamped * TRAVEL, Date.now());
     }, [begin]);
     const dragAt = useCallback((travelPx: number) => drag(travelPx, Date.now()), [drag]);
     const toggleFromAccessibility = useCallback(() => {
@@ -171,40 +173,40 @@ export const GlassSwitch = memo(function GlassSwitch({
             // Claim clear horizontal drags while letting the surrounding vertical
             // PageScrollView keep ownership of vertical movement. Tap's onBegin
             // still starts the press spring immediately on touch-down.
-            .activeOffsetX([-4, 4])
-            .failOffsetY([-12, 12])
+            .activeOffsetX([-3, 3])
+            .failOffsetY([-14, 14])
             .shouldCancelWhenOutside(false)
             .onBegin((event) => {
                 didDrag.value = false;
                 gestureFinished.value = false;
                 panActivated.value = false;
+                startFraction.value = railProgress.value;
+                startTouchX.value = event.absoluteX;
                 pressProgress.value = withSpring(1, VALUE_SPRING);
-                runOnJS(beginAt)(event.absoluteX);
+                runOnJS(beginAt)(startFraction.value);
             })
             .onStart(() => {
                 panActivated.value = true;
             })
             .onUpdate((event) => {
-                if (Math.abs(event.translationX) > 0.5) didDrag.value = true;
-                const localX = Math.min(RAIL_WIDTH, Math.max(0, event.absoluteX - railLeft.value));
-                const travel = Math.min(TRAVEL, Math.max(0, localX - INSET - THUMB_WIDTH / 2));
-                railProgress.value = travel / TRAVEL;
-                runOnJS(dragAt)(travel);
+                if (Math.abs(event.translationX) >= 2) didDrag.value = true;
+                // Relative drag from the thumb's resting/current fraction prevents
+                // jumping to the finger's X when starting a slide after long-press.
+                const nextFraction = Math.min(1, Math.max(0, startFraction.value + (event.absoluteX - startTouchX.value) / TRAVEL));
+                railProgress.value = nextFraction;
+                runOnJS(dragAt)(nextFraction * TRAVEL);
             })
             .onEnd((event) => {
                 gestureFinished.value = true;
-                const localX = Math.min(RAIL_WIDTH, Math.max(0, event.absoluteX - railLeft.value));
-                const travel = Math.min(TRAVEL, Math.max(0, localX - INSET - THUMB_WIDTH / 2));
-                // RNGH reports point units per second, while TRAVEL is in points.
-                // Dividing by 1000 here made real flicks 1000× too small, so the
-                // direction rule always fell back to the midpoint on release.
+                const nextFraction = Math.min(1, Math.max(0, startFraction.value + (event.absoluteX - startTouchX.value) / TRAVEL));
+                const travel = nextFraction * TRAVEL;
                 const normalised = TRAVEL > 0 ? event.velocityX / TRAVEL : 0;
                 const dragged = didDrag.value;
                 const flick = Math.abs(normalised) > 1.5;
                 const next = flick
                     ? normalised > 0
                     : dragged
-                        ? travel / TRAVEL >= 0.5
+                        ? nextFraction >= 0.5
                         : !checked;
                 railProgress.value = withSpring(next ? 1 : 0, VALUE_SPRING);
                 runOnJS(settle)(travel, normalised, dragged, checked);
@@ -238,7 +240,7 @@ export const GlassSwitch = memo(function GlassSwitch({
             });
 
         return Gesture.Race(pan, tap);
-    }, [beginAt, cancelGesture, checked, didDrag, disabled, dragAt, gestureFinished, panActivated, pressProgress, railLeft, railProgress, settle]);
+    }, [beginAt, cancelGesture, checked, didDrag, disabled, dragAt, gestureFinished, panActivated, pressProgress, railProgress, settle, startFraction, startTouchX]);
 
     const railStyle = useAnimatedStyle(() => ({
         backgroundColor: interpolateColor(railProgress.value, [0, 1], [railOff, accent]),

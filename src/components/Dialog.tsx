@@ -44,7 +44,7 @@ export const Dialog = React.memo(function Dialog({ visible = false, onClose, tit
     // stops native sampling and the surface falls back to its own tint.
     const usesGlassMaterial = theme.glass.enabled;
     const reducedMotion = useReducedMotionPreference();
-    const dialogBackground = theme.colors.surfaceContainer;
+    const dialogBackground = usesGlassMaterial ? 'transparent' : theme.colors.surfaceContainer;
     const c = theme.components.dialog;
     const { width: windowW, height: windowH } = useWindowDimensions();
 
@@ -119,7 +119,6 @@ export const Dialog = React.memo(function Dialog({ visible = false, onClose, tit
                             intrinsicInlineBackdrop
                             placement="center"
                             bottomInset={c.outsideMargin}
-                            animatedStyle={largeStyle}
                             zIndex={101}
                             style={{
                                 alignSelf: 'center',

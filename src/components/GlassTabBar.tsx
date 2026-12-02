@@ -1,8 +1,8 @@
-import React, { memo, useCallback, useMemo, useRef, useState } from 'react';
+import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import type { LayoutChangeEvent, StyleProp, ViewStyle } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
-import { runOnJS, useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
+import Animated, { runOnJS, useAnimatedStyle, useDerivedValue, useSharedValue, withSpring } from 'react-native-reanimated';
 import { GlassSurface } from '../GlassSurface';
 import { useGlassKnobMotion } from '../useGlassKnobMotion';
 import { useTheme } from '../theme';
@@ -57,6 +57,8 @@ const ACCENT_DARK = '#0091FF';
 /** Reference container: 0xFFFAFAFA @ 0.4 light, 0xFF121212 @ 0.4 dark. */
 const CONTAINER_LIGHT = 'rgba(250,250,250,0.4)';
 const CONTAINER_DARK = 'rgba(18,18,18,0.4)';
+const VALUE_SPRING = { damping: 2 * Math.sqrt(300), stiffness: 300, mass: 1 };
+const PRESS_SPRING = { damping: 2 * Math.sqrt(1000), stiffness: 1000, mass: 1 };
 
 export const GlassTabBar = memo(function GlassTabBar({
     items,
@@ -105,6 +107,35 @@ export const GlassTabBar = memo(function GlassTabBar({
         transform: [{ translateX: knob.fallbackProgress.value * travel }],
     }), [knob.fallbackProgress, travel]);
     const pendingGestureSelection = useRef<number | null>(null);
+    const barW = useSharedValue(0);
+    const fraction = useSharedValue(current);
+    const pressProgress = useSharedValue(0);
+    const panelOffset = useSharedValue(0);
+    const startFraction = useSharedValue(current);
+    const indicatorOffsetX = useDerivedValue(() =>
+        fraction.value * Math.max(barW.value - inset * 2, 0) / count,
+    );
+    const containerScale = useDerivedValue(() => 1 + 16 / Math.max(barW.value, 1) * pressProgress.value);
+    const containerAnimatedStyle = useAnimatedStyle(() => ({
+        transform: [{ translateX: panelOffset.value }, { scale: containerScale.value }],
+    }), [containerScale, panelOffset]);
+    const activeMaskStyle = useAnimatedStyle(() => ({
+        transform: [{ translateX: indicatorOffsetX.value }],
+    }), [indicatorOffsetX]);
+    const activeRowStyle = useAnimatedStyle(() => ({
+        transform: [{ translateX: -indicatorOffsetX.value }],
+    }), [indicatorOffsetX]);
+    const tabPressStyle = useAnimatedStyle(() => ({
+        transform: [{ scale: 1 + 0.2 * pressProgress.value }],
+    }), [pressProgress]);
+    const tapPulseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+    const clearTapPulse = useCallback(() => {
+        if (tapPulseTimerRef.current) {
+            clearTimeout(tapPulseTimerRef.current);
+            tapPulseTimerRef.current = null;
+        }
+    }, []);
+    useEffect(() => () => clearTapPulse(), [clearTapPulse]);
 
     const commit = useCallback((next: number) => {
         const clamped = Math.max(0, Math.min(count - 1, next));
@@ -117,156 +148,167 @@ export const GlassTabBar = memo(function GlassTabBar({
     const knobRef = useRef(knob);
     knobRef.current = knob;
 
+    const barRef = useRef<View>(null);
+    const barLeftRef = useRef(0);
+    const barLeft = useSharedValue(0);
+
     const onLayout = useCallback((event: LayoutChangeEvent) => {
-        setWidth(event.nativeEvent.layout.width);
+        const nextWidth = event.nativeEvent.layout.width;
+        setWidth(nextWidth);
+        barW.value = nextWidth;
         barRef.current?.measureInWindow((left) => {
             barLeftRef.current = left;
+            barLeft.value = left;
         });
-    }, []);
+    }, [barLeft, barW]);
 
     // Re-aim the spring when the selected index or the geometry changes. Keying on
     // travel as well means the lens lands in the right place once layout runs, instead
     // of being told to travel 0 and never corrected — the failure the slider hit.
     const setKnobValue = knob.setValue;
     React.useEffect(() => {
-        if (travel <= 0) return;
-        // A tap/drag has already sent its release target and finger velocity to
-        // the native driver. The resulting controlled prop update must not
-        // replace that spring with a zero-velocity setValue event.
+        // A tap/drag has already sent its release/glide target to the driver
+        // and animated `fraction`. Suppress duplicate controlled re-sync.
         if (pendingGestureSelection.current === current) {
             pendingGestureSelection.current = null;
             return;
         }
         pendingGestureSelection.current = null;
-        setKnobValue(current / (count - 1), travel);
-    }, [current, count, travel, setKnobValue]);
+        fraction.value = withSpring(current, VALUE_SPRING);
+        if (travel > 0) {
+            setKnobValue(current / (count - 1), travel);
+        }
+    }, [current, count, fraction, travel, setKnobValue]);
 
-    const barRef = useRef<View>(null);
-    const barLeftRef = useRef(0);
-
-    // A worklet cannot read a React ref, so the last pointer position lives in a shared
-    // value: `onFinalize` carries no coordinates, and a press is resolved from where the
-    // finger actually was.
     const lastX = useSharedValue(0);
-    const gestureStarted = useSharedValue(false);
     const gestureFinished = useSharedValue(false);
+    const panActivated = useSharedValue(false);
 
-    const beginPointer = useCallback((x: number) => {
+    const beginPointer = useCallback((fractionAtDown: number) => {
+        clearTapPulse();
         const { rowWidth: row, travel: currentTravel } = geometry.current;
-        if (row <= 0) return;
-        const local = Math.min(row, Math.max(0, pointerXInView(x, barLeftRef.current, width) - inset));
-        knobRef.current.begin((local / row) * currentTravel, Date.now());
-    }, [inset, width]);
-    const dragPointer = useCallback((x: number) => {
+        if (row <= 0 || currentTravel <= 0) return;
+        const clamped = Math.max(0, Math.min(count - 1, fractionAtDown));
+        knobRef.current.begin(count > 1 ? (clamped / (count - 1)) * currentTravel : 0, Date.now());
+    }, [clearTapPulse, count]);
+    const dragPointer = useCallback((nextFraction: number) => {
         const { rowWidth: row, tabWidth: tab, travel: currentTravel } = geometry.current;
         if (row <= 0 || tab <= 0) return;
-        const local = Math.min(row, Math.max(0, pointerXInView(x, barLeftRef.current, width) - inset));
-        // pay for the distance it already travelled. The reference does the same with
-        // `targetValue + dragAmount / tabWidth`.
-        knobRef.current.drag((local / row) * currentTravel, Date.now());
-        // Use the same tab-cell edge while dragging and when releasing below.
-        // Rounding local/tab selected the next tab at its midpoint, while release
-        // selected by the tab's actual bounds; near a right edge the highlight
-        // therefore jumped back as soon as the finger lifted.
-        commitRef.current(indexForTabPosition(local, tab, count));
-    }, [count, inset, width]);
-    const releasePointer = useCallback((x: number) => {
-        const { rowWidth: row, tabWidth: tab, travel: currentTravel } = geometry.current;
-        if (row <= 0 || tab <= 0) return;
-        // A press resolves by nearest tab *centre*, which is why the reference subtracts
-        // half a tab before rounding: a finger anywhere in a tab's left half still
-        // selects that tab rather than the one before it.
-        const local = Math.min(row, Math.max(0, pointerXInView(x, barLeftRef.current, width) - inset));
-        const next = indexForTabPosition(local, tab, count);
+        const clamped = Math.max(0, Math.min(count - 1, nextFraction));
+        knobRef.current.drag(count > 1 ? (clamped / (count - 1)) * currentTravel : 0, Date.now());
+        commitRef.current(indexForTabPosition(clamped * tab, tab, count));
+    }, [count]);
+    const releaseToIndex = useCallback((next: number) => {
+        clearTapPulse();
+        const { rowWidth: row, travel: currentTravel } = geometry.current;
+        if (row <= 0 || currentTravel <= 0) return;
         knobRef.current.release(
             count > 1 ? (next / (count - 1)) * currentTravel : 0,
             currentTravel,
         );
-        commitRef.current(next);
-    }, [count, inset, width]);
-
-    const cancelPointer = useCallback(() => {
-        // A vertical page scroll or interrupted touch must not select the tab under
-        // the finger. Release the native press spring back to the last committed
-        // selection instead, otherwise the lens can remain enlarged indefinitely.
+    }, [clearTapPulse, count]);
+    const triggerTapPulse = useCallback((next: number) => {
+        clearTapPulse();
         const { travel: currentTravel } = geometry.current;
-        const selectedTravel = count > 1
-            ? (currentRef.current / (count - 1)) * currentTravel
-            : 0;
-        knobRef.current.release(selectedTravel, currentTravel);
-    }, [count]);
+        const targetTravel = count > 1 ? (next / (count - 1)) * currentTravel : 0;
+        if (currentTravel > 0) {
+            knobRef.current.glidePressed(targetTravel, currentTravel);
+        }
+        tapPulseTimerRef.current = setTimeout(() => {
+            tapPulseTimerRef.current = null;
+            pressProgress.value = withSpring(0, PRESS_SPRING);
+            if (geometry.current.travel > 0) {
+                knobRef.current.release(targetTravel, geometry.current.travel);
+            }
+        }, 160);
+    }, [clearTapPulse, count, pressProgress]);
 
     const gesture = useMemo(() => {
-        // A Pan that never activates fires no `onEnd` and no `onFinalize`, so a plain
-        // tap would select nothing. The tap recognizer handles taps; the pan only
-        // claims clear horizontal movement so a tab bar in a page cannot swallow a
-        // vertical scroll. runOnJS always receives a JS callback; it never dereferences
-        // a React ref on the UI runtime.
         const pan = Gesture.Pan()
             .activeOffsetX([-4, 4])
             .failOffsetY([-12, 12])
             .shouldCancelWhenOutside(false)
             .onBegin((event) => {
-                if (gestureFinished.value) {
-                    gestureFinished.value = false;
-                    gestureStarted.value = false;
-                }
+                gestureFinished.value = false;
+                panActivated.value = false;
+                startFraction.value = fraction.value;
                 lastX.value = event.absoluteX;
-                if (!gestureStarted.value) {
-                    gestureStarted.value = true;
-                    runOnJS(beginPointer)(event.absoluteX);
-                }
+                pressProgress.value = withSpring(1, PRESS_SPRING);
+                runOnJS(beginPointer)(fraction.value);
+            })
+            .onStart(() => {
+                panActivated.value = true;
+                pressProgress.value = withSpring(1, PRESS_SPRING);
             })
             .onUpdate((event) => {
                 lastX.value = event.absoluteX;
-                runOnJS(dragPointer)(event.absoluteX);
+                const step = Math.max((barW.value - inset * 2) / count, 1);
+                const next = Math.max(0, Math.min(count - 1, startFraction.value + event.translationX / step));
+                const offsetFraction = Math.max(-1, Math.min(1, event.translationX / (step * count)));
+                const easeOut = 1 - Math.pow(1 - Math.abs(offsetFraction), 2);
+                fraction.value = next;
+                panelOffset.value = 4 * Math.sign(offsetFraction) * easeOut;
+                runOnJS(dragPointer)(next);
             })
-            .onEnd((event) => {
+            .onEnd((event, success) => {
                 gestureFinished.value = true;
                 lastX.value = event.absoluteX;
-                runOnJS(releasePointer)(event.absoluteX);
+                const step = Math.max((barW.value - inset * 2) / count, 1);
+                const projected = success
+                    ? Math.max(0, Math.min(count - 1, fraction.value + (event.velocityX / step) * 0.08))
+                    : fraction.value;
+                const next = Math.round(projected);
+                fraction.value = withSpring(next, VALUE_SPRING);
+                panelOffset.value = withSpring(0, { damping: 34.64, stiffness: 300, mass: 1 });
+                pressProgress.value = withSpring(0, PRESS_SPRING);
+                runOnJS(commit)(next);
+                runOnJS(releaseToIndex)(next);
             })
             .onFinalize(() => {
-                if (!gestureFinished.value) {
+                if (panActivated.value && !gestureFinished.value) {
                     gestureFinished.value = true;
-                    runOnJS(cancelPointer)();
+                    const next = Math.round(fraction.value);
+                    fraction.value = withSpring(next, VALUE_SPRING);
+                    panelOffset.value = withSpring(0, { damping: 34.64, stiffness: 300, mass: 1 });
+                    pressProgress.value = withSpring(0, PRESS_SPRING);
+                    runOnJS(commit)(next);
+                    runOnJS(releaseToIndex)(next);
                 }
             });
 
         const tap = Gesture.Tap()
             .maxDistance(12)
             .maxDuration(60_000)
-            .onBegin((event) => {
-                if (gestureFinished.value) {
-                    gestureFinished.value = false;
-                    gestureStarted.value = false;
-                }
-                lastX.value = event.absoluteX;
-                if (!gestureStarted.value) {
-                    gestureStarted.value = true;
-                    runOnJS(beginPointer)(event.absoluteX);
-                }
-            })
-            .onEnd((event) => {
+            .onEnd((event, success) => {
+                if (!success || gestureFinished.value) return;
                 gestureFinished.value = true;
-                runOnJS(releasePointer)(event.absoluteX);
+                const step = Math.max((barW.value - inset * 2) / count, 1);
+                const localX = pointerXInView(event.absoluteX, barLeft.value, barW.value);
+                const next = Math.max(0, Math.min(count - 1, Math.floor((localX - inset) / step)));
+                fraction.value = withSpring(next, VALUE_SPRING);
+                panelOffset.value = withSpring(0, { damping: 34.64, stiffness: 300, mass: 1 });
+                pressProgress.value = withSpring(1, PRESS_SPRING);
+                runOnJS(commit)(next);
+                runOnJS(triggerTapPulse)(next);
             })
             .onFinalize((_event, success) => {
-                if (!success && !gestureFinished.value) {
+                if (!success && !panActivated.value && !gestureFinished.value) {
                     gestureFinished.value = true;
-                    runOnJS(cancelPointer)();
+                    const next = currentRef.current;
+                    fraction.value = withSpring(next, VALUE_SPRING);
+                    panelOffset.value = withSpring(0, { damping: 34.64, stiffness: 300, mass: 1 });
+                    pressProgress.value = withSpring(0, PRESS_SPRING);
+                    runOnJS(releaseToIndex)(next);
                 }
             });
 
-        return Gesture.Exclusive(pan, tap);
-    }, [beginPointer, cancelPointer, dragPointer, gestureFinished, gestureStarted, lastX, releasePointer]);
-
-    const lensLeft = count > 1 ? current * tabWidth : 0;
+        return Gesture.Race(pan, tap);
+    }, [barLeft, barW, beginPointer, commit, count, dragPointer, fraction, gestureFinished, inset, lastX, panActivated, panelOffset, pressProgress, releaseToIndex, startFraction, triggerTapPulse]);
 
     const renderRow = (color: string, activeColor: string, exposeTabs = false) => (
         <View style={styles.row}>
             {items.map((item, i) => (
-                <View
+                <Animated.View
                     key={`${item.label}-${i}`}
                     accessible={exposeTabs}
                     accessibilityRole={exposeTabs ? 'tab' : undefined}
@@ -275,10 +317,13 @@ export const GlassTabBar = memo(function GlassTabBar({
                     accessibilityActions={exposeTabs ? [{ name: 'activate', label: 'Select tab' }] : undefined}
                     onAccessibilityAction={exposeTabs
                         ? (event) => {
-                            if (event.nativeEvent.actionName === 'activate') commit(i);
+                            if (event.nativeEvent.actionName === 'activate') {
+                                commit(i);
+                                triggerTapPulse(i);
+                            }
                         }
                         : undefined}
-                    style={styles.tab}
+                    style={[styles.tab, tabPressStyle]}
                 >
                     <View style={styles.icon}>
                         {item.icon
@@ -288,20 +333,20 @@ export const GlassTabBar = memo(function GlassTabBar({
                     <Text numberOfLines={1} style={[styles.label, { color: i === current ? activeColor : color }]}>
                         {item.label}
                     </Text>
-                </View>
+                </Animated.View>
             ))}
         </View>
     );
 
     return (
         <GestureDetector gesture={gesture}>
-            <View
+            <Animated.View
                 ref={barRef}
                 onLayout={onLayout}
                 collapsable={false}
                 accessibilityRole="tablist"
                 accessibilityLabel={accessibilityLabel}
-                style={[{ height }, style]}
+                style={[{ height }, style, containerAnimatedStyle]}
             >
                 {/* 1. The capsule that samples the scene. Each glass is wrapped in a
                     pass-through View: a GlassSurface's own `pointerEvents` reaches the
@@ -359,30 +404,36 @@ export const GlassTabBar = memo(function GlassTabBar({
                     row inside counter-translates, so the accent glyphs stay registered
                     with the plain row while only the selected one is visible — through
                     the travelling glass above it. */}
-                <View
+                <Animated.View
                     pointerEvents="none"
-                    style={{
-                        position: 'absolute',
-                        left: inset + lensLeft,
-                        top: inset,
-                        width: tabWidth || 0,
-                        height: lensHeight,
-                        borderRadius: lensHeight / 2,
-                        overflow: 'hidden',
-                    }}
-                >
-                    <View
-                        style={{
+                    style={[
+                        {
                             position: 'absolute',
-                            left: -lensLeft,
-                            top: 0,
-                            width: rowWidth,
+                            left: inset,
+                            top: inset,
+                            width: tabWidth || 0,
                             height: lensHeight,
-                        }}
+                            borderRadius: lensHeight / 2,
+                            overflow: 'hidden',
+                        },
+                        activeMaskStyle,
+                    ]}
+                >
+                    <Animated.View
+                        style={[
+                            {
+                                position: 'absolute',
+                                left: 0,
+                                top: 0,
+                                width: rowWidth,
+                                height: lensHeight,
+                            },
+                            activeRowStyle,
+                        ]}
                     >
                         {renderRow(accent, accent)}
-                    </View>
-                </View>
+                    </Animated.View>
+                </Animated.View>
 
                 {/* 4. The travelling glass itself: it refracts the scene and the accent
                     row beneath it, and the driver owns its offset. No wrapper clip here:
@@ -397,6 +448,7 @@ export const GlassTabBar = memo(function GlassTabBar({
                     pointerEvents="none"
                     valueEvent={knob.valueEvent}
                     valueEventSink={knob.valueEventSink}
+                    opticalProgress={pressProgress}
                     fallbackAnimatedStyle={fallbackLensStyle}
                     materialOverrides={{
                         opticsModel: 'referenceParity',
@@ -435,7 +487,7 @@ export const GlassTabBar = memo(function GlassTabBar({
                     }}
                 />
 
-            </View>
+            </Animated.View>
         </GestureDetector>
     );
 });

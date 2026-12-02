@@ -294,4 +294,22 @@ class GlassButtonInteractionTest {
         assertEquals(recomputed.scaleX, state.deformationScaleX, 1e-5f)
         assertEquals(recomputed.scaleY, state.deformationScaleY, 1e-5f)
     }
+
+    @Test
+    fun vertical_drag_and_release_stretches_vertically_then_returns_home() {
+        val rig = Rig()
+        rig.driver.onPointerDown(WIDTH / 2f, HEIGHT / 2f, 1_000L)
+        rig.frames(10)
+        rig.driver.onPointerMove(WIDTH / 2f, HEIGHT / 2f - 120f, 1_040L)
+        val dragged = rig.applyOf(rig.driver.state)
+        assertTrue("upward drag must produce negative translationY, was ${dragged.translationY}", dragged.translationY < -3f)
+        assertTrue("vertical drag must stretch scaleY >= scaleX", dragged.scaleY >= dragged.scaleX)
+
+        rig.driver.onPointerUp(1_060L)
+        val midReturn = rig.frames(15).last()
+        assertTrue("release must move back toward zero", abs(midReturn.translationY) < abs(dragged.translationY))
+        val settled = rig.frames(165).last()
+        assertEquals(0f, settled.translationY, 1e-3f)
+        assertEquals(1f, settled.scaleY, 1e-3f)
+    }
 }

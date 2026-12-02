@@ -33,6 +33,8 @@ export interface GlassKnobMotion {
     drag: (travelPx: number, timestamp: number) => void;
     /** Call on release with the point the value should settle to, in px. */
     release: (travelPx: number, trackLengthPx: number) => void;
+    /** Spring to a target while keeping press magnification engaged (for tab click pulses). */
+    glidePressed: (travelPx: number, trackLengthPx: number) => void;
     /** Set the value without a gesture (controlled prop, or a tap). */
     setValue: (value: number, trackLengthPx: number) => void;
 }
@@ -53,8 +55,10 @@ export function useGlassKnobMotion(initial = 0, trackLengthPx = 0): GlassKnobMot
     const track = useRef(trackLengthPx);
     const current = useRef(initial);
     const spoken = useRef(initial);
+    const releaseSeq = useRef(0);
 
-    const emit = useCallback((travelPx: number, lengthPx: number, animate: boolean, velocity: number) => {
+    const emit = useCallback((travelPx: number, lengthPx: number, mode: 0 | 1 | 2, velocity: number) => {
+        const animate = mode >= 1;
         // A zero-length track means layout has not run yet, not that the value is zero.
         // Deriving the fraction from it would discard the caller's value and park the
         // lens at the start until something else happened to change it — invisible on a
@@ -78,7 +82,12 @@ export function useGlassKnobMotion(initial = 0, trackLengthPx = 0): GlassKnobMot
         // function only confirms that a main-thread callback was queued, not that
         // its view tag still resolves when that callback runs. Dropping a release
         // leaves the JS value updated while the glass lens remains at its old end.
-        const payload = `${travelPx},${lengthPx},${animate ? 1 : 0},${velocity}`;
+        // Append a monotonic sequence token on animated commits so releasing back
+        // to the original endpoint at zero velocity still produces a new prop
+        // string and is not dropped by React or native prop deduplication.
+        const payload = animate
+            ? `${travelPx},${lengthPx},${mode},${velocity},${++releaseSeq.current}`
+            : `${travelPx},${lengthPx},0,${velocity}`;
         dispatchGlassValueEvent(payload, animate, valueEventSink.current, setValueEvent);
         // The React state is what a parent and a sibling colour read. Writing it every
         // frame would re-render the control's whole subtree 120 times a second, so it
@@ -99,7 +108,7 @@ export function useGlassKnobMotion(initial = 0, trackLengthPx = 0): GlassKnobMot
         // the thumb never opens while the finger is held down. The native value
         // channel interprets animate=false as "finger owns value + press spring".
         if (track.current > 0) {
-            emit(current.current * track.current, track.current, false, 0);
+            emit(current.current * track.current, track.current, 0, 0);
         }
     }, [emit]);
 
@@ -110,7 +119,7 @@ export function useGlassKnobMotion(initial = 0, trackLengthPx = 0): GlassKnobMot
         // Keep only the window the velocity estimate reads, or the array grows for
         // the whole drag and a long one pays for the entire history on release.
         while (list.length > 0 && timeSeconds - list[0].timeSeconds > SAMPLE_WINDOW_MS / 1000) list.shift();
-        emit(travelPx, track.current, false, 0);
+        emit(travelPx, track.current, 0, 0);
     }, [emit]);
 
     const release = useCallback((travelPx: number, trackLengthPx: number) => {
@@ -120,7 +129,12 @@ export function useGlassKnobMotion(initial = 0, trackLengthPx = 0): GlassKnobMot
         const raw = estimateGlassPointerVelocity(samples.current).x;
         samples.current = [];
         const normalised = trackLengthPx > 0 ? raw / trackLengthPx : 0;
-        emit(travelPx, trackLengthPx, true, normalised);
+        emit(travelPx, trackLengthPx, 1, normalised);
+    }, [emit]);
+
+    const glidePressed = useCallback((travelPx: number, trackLengthPx: number) => {
+        samples.current = [];
+        emit(travelPx, trackLengthPx, 2, 0);
     }, [emit]);
 
     const setValue = useCallback((next: number, trackLengthPx: number) => {
@@ -130,8 +144,8 @@ export function useGlassKnobMotion(initial = 0, trackLengthPx = 0): GlassKnobMot
         // length is 0, and emitting a spring towards 0 would leave the lens parked at
         // the start until the next value change — which on a controlled slider is
         // never, because the parent's value did not change.
-        emit(clamped * trackLengthPx, trackLengthPx, trackLengthPx > 0, 0);
+        emit(clamped * trackLengthPx, trackLengthPx, trackLengthPx > 0 ? 1 : 0, 0);
     }, [emit]);
 
-    return { valueEvent, valueEventSink, value, fallbackProgress, begin, drag, release, setValue };
+    return { valueEvent, valueEventSink, value, fallbackProgress, begin, drag, release, glidePressed, setValue };
 }

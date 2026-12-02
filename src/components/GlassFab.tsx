@@ -1,10 +1,11 @@
 import { PressIndication } from '../primitives';
 import { useTheme } from '../theme';
 import { GlassSurface } from '../GlassSurface';
-import { useGlassPressMotion } from '../useGlassPressMotion';
+import { useGlassButtonGesture, useGlassPressMotion } from '../useGlassPressMotion';
 import React, { type ReactNode } from 'react';
 import type { StyleProp, ViewStyle } from 'react-native';
-import { Pressable, View } from 'react-native';
+import { View } from 'react-native';
+import { GestureDetector } from 'react-native-gesture-handler';
 import { useSharedValue } from 'react-native-reanimated';
 
 export interface GlassFabProps {
@@ -31,30 +32,32 @@ export const GlassFab = React.memo(function GlassFab({
     const foregroundColor = theme.colors[theme.presentation.controls.floatingActionForeground];
     const foreground = typeof children === 'function' ? children(foregroundColor) : children;
     const radius = size / 2;
-    const pressMotion = useGlassPressMotion(radius, radius);
+    const pressMotion = useGlassPressMotion(radius, radius, 0.5);
     const pressed = useSharedValue(0);
+    const { gesture: fabGesture } = useGlassButtonGesture({
+        defaultWidth: size,
+        defaultHeight: size,
+        hitSlop: 24,
+        pressMotion,
+        onPress,
+        pressed,
+    });
+
     const content = (
-        <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={accessibilityLabel}
-            onPress={onPress}
-            onPressIn={(event) => {
-                pressed.value = 1;
-                pressMotion.onPressIn(event);
-            }}
-            onTouchMove={pressMotion.onTouchMove}
-            onPressOut={(event) => {
-                pressed.value = 0;
-                pressMotion.onPressOut(event);
-            }}
-            style={{ width: size, height: size, borderRadius: radius, alignItems: 'center', justifyContent: 'center', overflow: 'hidden', backgroundColor: usesGlassMaterial ? 'transparent' : theme.colors.primary }}
-        >
-            {usesGlassMaterial && primary ? (
-                <View pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, borderRadius: radius, backgroundColor: theme.colors.primary, opacity: 0.16 }} />
-            ) : null}
-            <PressIndication pressed={pressed} color={usesGlassMaterial ? theme.colors.onGlass : theme.colors.onBackground} radius={radius} />
-            {foreground}
-        </Pressable>
+        <GestureDetector gesture={fabGesture}>
+            <View
+                accessible
+                accessibilityRole="button"
+                accessibilityLabel={accessibilityLabel}
+                style={{ width: size, height: size, borderRadius: radius, alignItems: 'center', justifyContent: 'center', overflow: 'hidden', backgroundColor: usesGlassMaterial ? 'transparent' : theme.colors.primary }}
+            >
+                {usesGlassMaterial && primary ? (
+                    <View pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, borderRadius: radius, backgroundColor: theme.colors.primary, opacity: 0.16 }} />
+                ) : null}
+                <PressIndication pressed={pressed} color={usesGlassMaterial ? theme.colors.onGlass : theme.colors.onBackground} radius={radius} />
+                {foreground}
+            </View>
+        </GestureDetector>
     );
 
     if (usesGlassMaterial) {
@@ -64,6 +67,7 @@ export const GlassFab = React.memo(function GlassFab({
                 positioning="floating"
                 sampling="backdrop"
                 contentPlacement="aboveGlass"
+                syncContentTransform
                 interactive={false}
                 opticalProgress={pressMotion.progress}
                 pointerEvent={pressMotion.pointerEvent}

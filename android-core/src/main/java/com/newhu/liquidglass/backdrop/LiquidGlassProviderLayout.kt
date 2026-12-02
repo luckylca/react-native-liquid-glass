@@ -41,6 +41,10 @@ public open class LiquidGlassProviderLayout @JvmOverloads constructor(
         externalScrollActive = { scrollSource?.isScrolling == true },
     )
 
+    init {
+        setWillNotDraw(false)
+    }
+
     private val directChildLayoutListener = View.OnLayoutChangeListener { child, left, top, right, bottom, _, _, _, _ ->
         val next = Rect(left, top, right, bottom)
         val previous = directChildBounds.put(child, next)

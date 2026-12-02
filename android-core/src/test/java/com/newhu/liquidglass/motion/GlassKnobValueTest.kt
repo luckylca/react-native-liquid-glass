@@ -181,4 +181,68 @@ class GlassKnobValueTest {
         val gap = abs(after - early.last())
         assertTrue("an interruption must not teleport: jumped $gap px", gap < 25f)
     }
+
+    @Test
+    fun dragging_slider_left_and_right_shears_smoothly_and_symmetrically() {
+        fun dragScaleX(forward: Boolean): List<Float> {
+            val rig = Rig(GlassInteractionKind.SLIDER_KNOB)
+            rig.driver.press()
+            rig.frames(40)
+            val startTravel = if (forward) 0f else 1000f
+            val step = if (forward) 40f else -40f
+            rig.driver.dragValueTravel(startTravel, 1000f)
+            val scales = ArrayList<Float>()
+            repeat(6) { index ->
+                rig.frames(2)
+                rig.driver.dragValueTravel(startTravel + step * (index + 1), 1000f)
+                scales += rig.driver.state.deformationScaleX
+            }
+            return scales
+        }
+
+        val rightScales = dragScaleX(forward = true)
+        val leftScales = dragScaleX(forward = false)
+        assertTrue("rightward drag must widen cleanly, got ${rightScales.last()}", rightScales.last() > 1.505f)
+        assertTrue("rightward drag must not immediately pin to max shear, got ${rightScales.last()}", rightScales.last() < 1.85f)
+        assertTrue("leftward drag must also widen rather than shrink vertically, got ${leftScales.last()}", leftScales.last() > 1.505f)
+        assertEquals("left and right shear magnitude must be symmetric", rightScales.last(), leftScales.last(), 0.02f)
+    }
+
+    @Test
+    fun tab_lens_scales_during_press_travels_during_drag_and_settles_on_release() {
+        val rig = Rig(GlassInteractionKind.TAB_LENS)
+        rig.driver.press()
+        rig.frames(40)
+        val pressedScaleX = rig.driver.state.deformationScaleX
+        assertEquals(78f / 56f, pressedScaleX, 0.02f)
+
+        rig.driver.dragValueTravel(120f, TRACK)
+        val draggedX = rig.frames(30).last()
+        assertEquals(120f, draggedX, 2f)
+
+        rig.driver.release()
+        rig.driver.animateValueTravel(TRACK, TRACK, velocity = 0.8f)
+        val settledX = rig.frames(90).last()
+        assertEquals(TRACK, settledX, 1f)
+        assertEquals(1f, rig.driver.state.deformationScaleX, 1e-2f)
+        assertEquals(1f, rig.driver.state.deformationScaleY, 1e-2f)
+    }
+
+    @Test
+    fun tab_lens_keeps_press_engaged_during_glide_pulse_and_releases_cleanly() {
+        val rig = Rig(GlassInteractionKind.TAB_LENS)
+        rig.driver.press()
+        rig.driver.animateValueTravel(TRACK, TRACK)
+        val midFlight = rig.frames(12).last()
+        assertTrue("lens must travel smoothly toward target tab during tap glide", midFlight > 20f && midFlight < TRACK)
+        assertTrue(
+            "press scale must stay inflated while gliding across tabs, got ${rig.driver.state.deformationScaleX}",
+            rig.driver.state.deformationScaleX > 1.25f,
+        )
+        rig.driver.release()
+        rig.driver.animateValueTravel(TRACK, TRACK)
+        val settledX = rig.frames(90).last()
+        assertEquals(TRACK, settledX, 1f)
+        assertEquals(1f, rig.driver.state.deformationScaleX, 1e-2f)
+    }
 }

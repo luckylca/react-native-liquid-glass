@@ -14,9 +14,12 @@ export function ShowcaseBackdrop({ image, mode = 'wallpaper' }: { image?: ImageS
         : require('./android-native/app/src/main/res/drawable-nodpi/ref_wallpaper.png'));
     return (
         <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: mode === 'light' ? '#FFFFFF' : mode === 'settings-light' ? '#F0F0F5' : mode === 'dark' ? '#000000' : '#07335F' }]}>
-            {mode === 'wallpaper' ? (
-                <Image source={source} resizeMode="cover" fadeDuration={0} style={StyleSheet.absoluteFill} />
-            ) : null}
+            <Image
+                source={source}
+                resizeMode="cover"
+                fadeDuration={0}
+                style={[StyleSheet.absoluteFill, mode !== 'wallpaper' ? { opacity: 0 } : undefined]}
+            />
         </View>
     );
 }

@@ -1,12 +1,13 @@
-import { checkboxColor, checkboxMarkHide, checkboxMarkShow, checkboxSink } from '../motion';
+import { checkboxColor, checkboxMarkHide, checkboxMarkShow } from '../motion';
 import { useReducedMotionPreference } from '../motion/MotionProvider';
 import { useTheme } from '../theme';
 import React from 'react';
-import { Pressable } from 'react-native';
+import { Pressable, View } from 'react-native';
 import Animated, { interpolateColor, useAnimatedProps, useAnimatedStyle, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
 import Svg, { Path } from 'react-native-svg';
 
 const AnimatedPath = Animated.createAnimatedComponent(Path);
+const GLASS_CHECKBOX_SPRING = { damping: 14, stiffness: 520, mass: 0.7 };
 
 export interface AppCheckboxProps {
     value?: boolean;
@@ -17,9 +18,10 @@ export interface AppCheckboxProps {
     accessibilityLabel?: string;
 }
 
-/** MIUIX 26dp circular checkbox with sink press feedback and animated checkmark. */
+/** 26dp Liquid Glass circular checkbox with frosted rim, spring pop, and animated checkmark. */
 export const Checkbox = React.memo(function Checkbox({ value, defaultValue = false, onValueChange, disabled = false, accessibilityLabel }: AppCheckboxProps) {
     const theme = useTheme();
+    const usesGlass = theme.glass.enabled;
     const reduced = useReducedMotionPreference();
     const controlled = value !== undefined;
     const [internalValue, setInternalValue] = React.useState(defaultValue);
@@ -31,14 +33,28 @@ export const Checkbox = React.memo(function Checkbox({ value, defaultValue = fal
         checked.value = reduced ? (checkedValue ? 1 : 0) : withTiming(checkedValue ? 1 : 0, checkboxColor);
     }, [checked, checkedValue, reduced]);
 
+    const offFill = usesGlass
+        ? (theme.dark ? 'rgba(255,255,255,0.14)' : 'rgba(255,255,255,0.46)')
+        : theme.colors.secondary;
+    const offBorder = usesGlass
+        ? (theme.dark ? 'rgba(255,255,255,0.36)' : 'rgba(255,255,255,0.82)')
+        : 'transparent';
+    const onFill = usesGlass ? (theme.dark ? 'rgba(10,132,255,0.92)' : 'rgba(0,136,255,0.92)') : theme.colors.primary;
+    const onBorder = usesGlass ? 'rgba(255,255,255,0.52)' : 'transparent';
+
     const containerStyle = useAnimatedStyle(() => ({
         backgroundColor: interpolateColor(
             checked.value,
             [0, 1],
-            [disabled ? theme.colors.disabledSecondary : theme.colors.secondary, disabled ? theme.colors.disabledPrimary : theme.colors.primary],
+            [disabled ? theme.colors.disabledSecondary : offFill, disabled ? theme.colors.disabledPrimary : onFill],
         ),
-        transform: [{ scale: reduced ? 1 : withSpring(pressed.value ? 0.85 : 1, checkboxSink) }],
-    }));
+        borderColor: interpolateColor(checked.value, [0, 1], [offBorder, onBorder]),
+        transform: [{
+            scale: reduced
+                ? 1
+                : withSpring(pressed.value ? 0.84 : 1, GLASS_CHECKBOX_SPRING),
+        }],
+    }), [disabled, offBorder, offFill, onBorder, onFill, pressed, reduced]);
 
     const markProps = useAnimatedProps(() => ({
         strokeDashoffset: reduced
@@ -53,7 +69,7 @@ export const Checkbox = React.memo(function Checkbox({ value, defaultValue = fal
             accessibilityLabel={accessibilityLabel}
             accessibilityState={{ checked: checkedValue, disabled }}
             disabled={disabled}
-            hitSlop={8}
+            hitSlop={10}
             onPress={() => {
                 const next = !checkedValue;
                 if (!controlled) setInternalValue(next);
@@ -62,7 +78,33 @@ export const Checkbox = React.memo(function Checkbox({ value, defaultValue = fal
             onPressIn={() => (pressed.value = 1)}
             onPressOut={() => (pressed.value = 0)}
         >
-            <Animated.View style={[{ width: 26, height: 26, borderRadius: 13, overflow: 'hidden' }, containerStyle]}>
+            <Animated.View
+                style={[
+                    {
+                        width: 26,
+                        height: 26,
+                        borderRadius: 13,
+                        borderWidth: usesGlass ? 1 : 0,
+                        overflow: 'hidden',
+                    },
+                    containerStyle,
+                ]}
+            >
+                {usesGlass ? (
+                    <View
+                        pointerEvents="none"
+                        style={{
+                            position: 'absolute',
+                            top: 1,
+                            left: 2,
+                            right: 2,
+                            height: 11,
+                            borderTopLeftRadius: 11,
+                            borderTopRightRadius: 11,
+                            backgroundColor: 'rgba(255,255,255,0.28)',
+                        }}
+                    />
+                ) : null}
                 <Svg width={26} height={26} viewBox="0 0 26 26">
                     <AnimatedPath
                         animatedProps={markProps}

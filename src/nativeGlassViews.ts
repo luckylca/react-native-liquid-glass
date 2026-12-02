@@ -8,7 +8,7 @@ import type { GlassOpticsModel } from './types';
 export interface GlassCaptureSourceProps extends ViewProps {
     providerId: string;
     underlayProviderId?: string;
-    captureMode?: 'live' | 'static' | 'oneShot' | 'oneShotPassThrough' | 'frozen';
+    captureMode?: 'live' | 'static' | 'oneShot' | 'oneShotPassThrough' | 'livePassThrough' | 'frozen';
     snapshotBlurRadiusDp?: number;
     sourceRevision?: string;
     children?: React.ReactNode;
@@ -106,6 +106,8 @@ export interface NativeGlassSurfaceProps extends ViewProps {
     shapeMaskFontWeight?: number;
     /** Fade the reference backdrop vertically like an alpha-masked blur band. */
     progressiveBlurIntensity?: number;
+    /** Mirror native interaction transforms onto non-glass foreground sibling content. */
+    syncContentTransform?: boolean;
 }
 
 type NativeGlassManagerProps = Omit<NativeGlassSurfaceProps, 'tint' | 'surfaceColor' | 'highlightColor' | 'toggleTrackColorOff' | 'toggleTrackColorOn' | 'toggleSolidBackdropColor'> & {

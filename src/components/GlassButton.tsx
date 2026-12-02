@@ -1,9 +1,10 @@
 import React, { memo } from 'react';
 import type { ReactNode } from 'react';
-import { Pressable, StyleSheet } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import type { StyleProp, ViewStyle } from 'react-native';
-import { GlassSurface } from '../GlassSurface';
-import { useGlassPressMotion } from '../useGlassPressMotion';
+import { GestureDetector } from 'react-native-gesture-handler';
+import { GlassSurface, useGlassInsideScroll } from '../GlassSurface';
+import { useGlassButtonGesture, useGlassPressMotion } from '../useGlassPressMotion';
 import { useTheme } from '../theme';
 import type { GlassMaterialTokens } from '../types';
 import { Text } from '../primitives';
@@ -113,6 +114,16 @@ export const GlassButton = memo(function GlassButton({
     };
     const labelColor = appearance === 'tinted' ? '#FFFFFF' : '#000000';
     const label = typeof children === 'string' ? children : null;
+    const insideScroll = useGlassInsideScroll();
+    const { gesture: pressGesture, onLayout: handleButtonLayout } = useGlassButtonGesture({
+        disabled,
+        insideScroll,
+        defaultWidth: width ?? height,
+        defaultHeight: height,
+        pressMotion,
+        onPress,
+    });
+
     const buttonContent = label ? (
         <Text
             type={BUTTON_FONT[size]}
@@ -137,19 +148,44 @@ export const GlassButton = memo(function GlassButton({
         opacity: disabled ? 0.5 : 1,
     };
     const portalInteractionContent = (
-        <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={accessibilityLabel ?? label ?? undefined}
-            accessibilityState={{ disabled }}
-            disabled={disabled}
-            onPress={onPress}
-            onPressIn={pressMotion.onPressIn}
-            onTouchMove={pressMotion.onTouchMove}
-            onPressOut={pressMotion.onPressOut}
-            style={StyleSheet.absoluteFillObject}
-        />
+        <GestureDetector gesture={pressGesture}>
+            <View
+                onLayout={handleButtonLayout}
+                accessible
+                accessibilityRole="button"
+                accessibilityLabel={accessibilityLabel ?? label ?? undefined}
+                accessibilityState={{ disabled }}
+                style={StyleSheet.absoluteFillObject}
+            />
+        </GestureDetector>
+    );
+    const inlineInteractionBody = (
+        <GestureDetector gesture={pressGesture}>
+            <View
+                onLayout={handleButtonLayout}
+                accessible
+                accessibilityRole="button"
+                accessibilityLabel={accessibilityLabel ?? label ?? undefined}
+                accessibilityState={{ disabled }}
+                style={buttonContentStyle}
+            >
+                {buttonContent}
+            </View>
+        </GestureDetector>
+    );
+    const portalVisualBody = (
+        <View
+            accessible={false}
+            accessibilityElementsHidden
+            importantForAccessibility="no-hide-descendants"
+            pointerEvents="none"
+            style={buttonContentStyle}
+        >
+            {buttonContent}
+        </View>
     );
 
+    const isInlineBackdrop = samplingSource === 'themeBackdrop';
     return (
         <GlassSurface
             variant="control"
@@ -163,7 +199,8 @@ export const GlassButton = memo(function GlassButton({
             contentPlacement="aboveGlass"
             portalInteractionContent={portalInteractionContent}
             displacementOnlyDebug={displacementOnlyDebug}
-            inlineBackdrop={samplingSource === 'themeBackdrop'}
+            inlineBackdrop={isInlineBackdrop}
+            syncContentTransform
             interactive={false}
             opticalProgress={pressMotion.progress}
             pointerEvent={pressMotion.pointerEvent}
@@ -176,22 +213,7 @@ export const GlassButton = memo(function GlassButton({
             materialOverrides={materialOverrides}
             style={[{ alignSelf: 'center', width, height, minHeight: height, borderRadius: radius }, style]}
         >
-            <Pressable
-                accessible={false}
-                accessibilityElementsHidden
-                importantForAccessibility="no-hide-descendants"
-                accessibilityRole="button"
-                accessibilityLabel={accessibilityLabel ?? label ?? undefined}
-                accessibilityState={{ disabled }}
-                disabled={disabled}
-                onPress={onPress}
-                onPressIn={pressMotion.onPressIn}
-                onTouchMove={pressMotion.onTouchMove}
-                onPressOut={pressMotion.onPressOut}
-                style={buttonContentStyle}
-            >
-                {buttonContent}
-            </Pressable>
+            {isInlineBackdrop ? inlineInteractionBody : portalVisualBody}
         </GlassSurface>
     );
 });

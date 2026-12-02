@@ -41,6 +41,7 @@ import {
     TopAppBar,
     FlightIcon,
     GlassOverlay,
+    useGlassInsideCaptureScope,
     useLiquidGlassTheme,
 } from '@newhu/react-native-liquid-glass';
 import type { ThemeMode } from '@newhu/react-native-liquid-glass';
@@ -50,7 +51,6 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, { Easing, runOnJS, useAnimatedReaction, useAnimatedStyle, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
 import type { SharedValue } from 'react-native-reanimated';
-import { ShowcaseBackdrop } from './ShowcaseBackdrop';
 import type { ShowcaseScene } from './ShowcaseBackdrop';
 import { SettingsDemoPage } from './SettingsDemoPage';
 import { averageRgbaRelativeLuminance, coverImageSampleRect } from './adaptiveLuminanceSampling';
@@ -190,18 +190,25 @@ export function ShowcaseApp({ mode, backgroundImage, onModeChange, onPickImage, 
     const transitionDirection = useRef<'enter' | 'exit'>('enter');
     const firstPageRender = useRef(true);
 
+    const sceneModeForPage = (target: PageId, isDark: boolean): ShowcaseScene => {
+        if (target === 'settings' || target === 'about') {
+            return isDark ? 'dark' : target === 'settings' ? 'settings-light' : 'light';
+        }
+        if (target === 'home') return isDark ? 'dark' : 'light';
+        return 'wallpaper';
+    };
+
     useEffect(() => {
         // The reference catalog landing page is a plain canvas. Glass showcase
         // routes sample the wallpaper; Settings and About use their own canvas.
-        const solidPage = page === 'settings' || page === 'about';
-        const solidScene = theme.dark ? 'dark' : page === 'settings' ? 'settings-light' : 'light';
-        onBackdropModeChange(page === 'home' || solidPage ? solidScene : 'wallpaper');
+        onBackdropModeChange(sceneModeForPage(page, theme.dark));
     }, [onBackdropModeChange, page, theme.dark]);
 
     const installPage = (next: PageId, direction: 'enter' | 'exit') => {
         transitionDirection.current = direction;
         pageOpacity.value = 0;
         pageX.value = direction === 'enter' ? 16 : -16;
+        onBackdropModeChange(sceneModeForPage(next, theme.dark));
         setPage(next);
     };
     const goTo = (next: PageId | 'reference') => {
@@ -214,6 +221,7 @@ export function ShowcaseApp({ mode, backgroundImage, onModeChange, onPickImage, 
         if (!pageTransitionsEnabled) {
             pageOpacity.value = 1;
             pageX.value = 0;
+            onBackdropModeChange(sceneModeForPage(next, theme.dark));
             setPage(next);
             return;
         }
@@ -228,6 +236,7 @@ export function ShowcaseApp({ mode, backgroundImage, onModeChange, onPickImage, 
         if (!pageTransitionsEnabled) {
             pageOpacity.value = 1;
             pageX.value = 0;
+            onBackdropModeChange(sceneModeForPage('home', theme.dark));
             setPage('home');
             return;
         }
@@ -316,11 +325,7 @@ export function ShowcaseApp({ mode, backgroundImage, onModeChange, onPickImage, 
     ) : page === 'blur' ? (
         <ProgressiveBlurPage />
     ) : page === 'magnifier' ? (
-        <RouteGlassCaptureScope>
-            <RouteGlassCaptureSource>
-                <MagnifierPage />
-            </RouteGlassCaptureSource>
-        </RouteGlassCaptureScope>
+        <MagnifierPage />
     ) : page === 'text-glass' ? (
         <TextGlassPage />
     ) : page === 'more-controls' ? (
@@ -376,14 +381,6 @@ export function ShowcaseApp({ mode, backgroundImage, onModeChange, onPickImage, 
             : page === 'about' || page === 'home'
                 ? (theme.dark ? '#000000' : '#FFFFFF')
                 : 'transparent' }]}>
-            <ShowcaseBackdrop
-                image={backgroundImage}
-                mode={page === 'home' || page === 'about'
-                    ? (theme.dark ? 'dark' : 'light')
-                    : page === 'settings'
-                        ? (theme.dark ? 'dark' : 'settings-light')
-                        : 'wallpaper'}
-            />
             <View style={[styles.safeArea, { paddingLeft: insets.left, paddingRight: insets.right }]}>
                 <GlassRouteTransitionScope translateX={pageX}>
                     <Animated.View style={[styles.screen, animatedPageStyle]}>
@@ -494,20 +491,17 @@ function PageScaffold({ children }: { children: ReactNode }) {
 }
 
 function Panel({ children, style }: { children: ReactNode; style?: StyleProp<ViewStyle> }) {
-    const [contentHeight, setContentHeight] = useState<number | null>(null);
-    const handleContentLayout = useCallback((event: LayoutChangeEvent) => {
-        const nextHeight = event.nativeEvent.layout.height;
-        if (nextHeight <= 0) return;
-        setContentHeight((current) => current != null && Math.abs(current - nextHeight) < 0.5 ? current : nextHeight);
-    }, []);
     return (
         <GlassSurface
             variant="preferencePanel"
             sampling="backdrop"
-            contentPlacement="aboveGlass"
-            style={[contentHeight == null ? undefined : { height: contentHeight }, style]}
+            samplingSource="themeBackdrop"
+            inlineBackdrop
+            intrinsicInlineBackdrop
+            contentStyle={{ flex: 0, width: '100%' }}
+            style={style}
         >
-            <View onLayout={handleContentLayout} style={styles.panelContent}>{children}</View>
+            <View style={styles.panelContent}>{children}</View>
         </GlassSurface>
     );
 }
@@ -603,6 +597,51 @@ function TabsPage({ selected, onSelect, selectedSecond, onSelectSecond }: { sele
     );
 }
 
+function DialogActionPill({
+    label,
+    backgroundColor,
+    textColor,
+    onPress,
+}: {
+    label: string;
+    backgroundColor: string;
+    textColor: string;
+    onPress: () => void;
+}) {
+    const press = useSharedValue(0);
+    const tap = useMemo(() => Gesture.Tap()
+        .maxDuration(60_000)
+        .onBegin(() => {
+            press.value = withSpring(1, { damping: 28, stiffness: 520, mass: 1 });
+        })
+        .onEnd((_event, success) => {
+            if (success) runOnJS(onPress)();
+        })
+        .onFinalize(() => {
+            press.value = withSpring(0, { damping: 26, stiffness: 460, mass: 1 });
+        }), [onPress, press]);
+    const pillStyle = useAnimatedStyle(() => ({
+        transform: [{ scale: 1 - 0.05 * press.value }],
+    }), [press]);
+    const veilStyle = useAnimatedStyle(() => ({
+        opacity: 0.16 * press.value,
+    }), [press]);
+    return (
+        <GestureDetector gesture={tap}>
+            <Animated.View
+                accessible
+                accessibilityRole="button"
+                accessibilityLabel={label}
+                collapsable={false}
+                style={[styles.dialogAction, { backgroundColor, overflow: 'hidden' }, pillStyle]}
+            >
+                <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFillObject, { backgroundColor: '#FFFFFF' }, veilStyle]} />
+                <Text size={16} weight="medium" color={textColor}>{label}</Text>
+            </Animated.View>
+        </GestureDetector>
+    );
+}
+
 function DialogPage() {
     const theme = useLiquidGlassTheme();
     return (
@@ -637,12 +676,18 @@ function DialogPage() {
                     {'Lorem ipsum dolor sit amet,\nconsectetur adipiscing elit, sed do\neiusmod tempor incididunt ut labore\net dolore magna aliqua. Ut enim ad\nminim veniam, quis nostrud'}
                 </Text>
                 <View style={styles.dialogActions}>
-                    <Pressable style={[styles.dialogAction, { backgroundColor: theme.dark ? 'rgba(18,18,18,0.2)' : 'rgba(250,250,250,0.2)' }]}>
-                        <Text size={16} color={theme.dark ? '#FFFFFF' : '#000000'}>Cancel</Text>
-                    </Pressable>
-                    <Pressable style={[styles.dialogAction, { backgroundColor: '#0088FF' }]}>
-                        <Text size={16} color="#FFFFFF">Okay</Text>
-                    </Pressable>
+                    <DialogActionPill
+                        label="Cancel"
+                        backgroundColor={theme.dark ? 'rgba(18,18,18,0.2)' : 'rgba(250,250,250,0.2)'}
+                        textColor={theme.dark ? '#FFFFFF' : '#000000'}
+                        onPress={() => {}}
+                    />
+                    <DialogActionPill
+                        label="Okay"
+                        backgroundColor="#0088FF"
+                        textColor="#FFFFFF"
+                        onPress={() => {}}
+                    />
                 </View>
             </GlassSurface>
         </View>
@@ -701,7 +746,7 @@ function MoreControlsPage({
                     value={projectName}
                     onChangeText={onProjectNameChange}
                     placeholder="例如：Glass Gallery"
-                    trailing={<Ionicons name="create-outline" size={18} color={theme.colors.onSecondaryContainer} />}
+                    trailing={<Ionicons name="create-outline" size={18} color={theme.colors.onGlassSecondary} />}
                 />
                 <Input
                     label="备注"
@@ -725,14 +770,27 @@ function MoreControlsPage({
                     <GlassButton appearance="surface" onPress={onShowSheet}>Bottom sheet</GlassButton>
                 </View>
             </Panel>
-            <Panel style={{ alignItems: 'center' }}>
-                <Text type="body1" color={theme.colors.onGlass}>Number wheel · {wheelValue}</Text>
-                <NumberWheel value={wheelValue} min={0} max={60} step={5} onChange={onWheelChange} />
+            <Panel>
+                <View style={{ alignItems: 'center', width: '100%', gap: 14 }}>
+                    <Text type="body1" color={theme.colors.onGlass}>Number wheel · {wheelValue}</Text>
+                    <NumberWheel value={wheelValue} min={0} max={60} step={5} onChange={onWheelChange} />
+                </View>
             </Panel>
             <PreferenceGroup title="偏好设置">
                 <SurfaceGroup>
-                    <ListRow title="保留上次选择" summary="PreferenceGroup + SurfaceGroup" trailing={<Checkbox value={checked} onValueChange={onCheckedChange} />} />
-                    <ListRow title="默认排序" summary={selectedMenuIndex === 0 ? '按名称排序' : '按最近使用'} />
+                    <ListRow
+                        title="保留上次选择"
+                        summary="PreferenceGroup + SurfaceGroup"
+                        onPress={() => onCheckedChange(!checked)}
+                        trailing={<Checkbox value={checked} onValueChange={onCheckedChange} />}
+                    />
+                    <Divider />
+                    <ListRow
+                        title="默认排序"
+                        summary={selectedMenuIndex === 0 ? '按名称排序' : '按最近使用'}
+                        onPress={onOpenMenu}
+                        trailing={<Ionicons name="chevron-forward" size={18} color={theme.colors.onGlassSecondary} />}
+                    />
                 </SurfaceGroup>
             </PreferenceGroup>
         </PageScaffold>
@@ -1056,6 +1114,7 @@ function MagnifierPage() {
     const theme = useLiquidGlassTheme();
     const { width } = useWindowDimensions();
     const [offset, setOffset] = useState({ x: 0, y: 0 });
+    const [dragging, setDragging] = useState(false);
     const [cardHeight, setCardHeight] = useState(0);
     const offsetRef = useRef(offset);
     offsetRef.current = offset;
@@ -1066,49 +1125,64 @@ function MagnifierPage() {
     const cursorY = cardHeight / 2 - 12 + offset.y;
     const beginCursorDrag = useCallback(() => {
         cursorOrigin.current = offsetRef.current;
+        setDragging(true);
     }, []);
     const updateCursorDrag = useCallback((dx: number, dy: number) => {
         setOffset({ x: cursorOrigin.current.x + dx, y: cursorOrigin.current.y + dy });
     }, []);
+    const endDrag = useCallback(() => {
+        setDragging(false);
+    }, []);
     const beginLensDrag = useCallback(() => {
         lensOrigin.current = offsetRef.current;
+        setDragging(true);
     }, []);
     const updateLensDrag = useCallback((delta: { x: number; y: number }) => {
         setOffset({ x: lensOrigin.current.x + delta.x, y: lensOrigin.current.y + delta.y });
     }, []);
     const cursorGesture = React.useMemo(() => Gesture.Pan()
         .minDistance(0)
+        .shouldCancelWhenOutside(false)
         .onBegin(() => runOnJS(beginCursorDrag)())
-        .onUpdate((event) => runOnJS(updateCursorDrag)(event.translationX, event.translationY)), [beginCursorDrag, updateCursorDrag]);
+        .onUpdate((event) => runOnJS(updateCursorDrag)(event.translationX, event.translationY))
+        .onFinalize(() => runOnJS(endDrag)()), [beginCursorDrag, endDrag, updateCursorDrag]);
     return (
-        <View style={styles.centerStage}>
-            <View
-                onLayout={(event) => setCardHeight(event.nativeEvent.layout.height)}
-                style={[styles.magnifierCard, { width: cardWidth, backgroundColor: theme.dark ? 'rgba(18,18,18,0.9)' : 'rgba(255,255,255,0.9)' }]}
+        <RouteGlassCaptureScope>
+            <RouteGlassCaptureSource
+                captureMode={dragging ? 'livePassThrough' : 'oneShotPassThrough'}
+                sourceRevision={`${Math.round(offset.x)}:${Math.round(offset.y)}:${cardHeight}:${theme.dark ? 'd' : 'l'}`}
             >
-                <Text size={14} color={theme.dark ? '#FFFFFF' : '#000000'} style={{ lineHeight: 21.2 }}>
-                    {'Lorem ipsum dolor sit amet,\nconsectetur adipiscing elit, sed do\neiusmod tempor incididunt ut labore et\ndolore magna aliqua. Ut enim ad minim\nveniam, quis nostrud exercitation\nullamco laboris nisi ut aliquip ex ea\ncommodo consequat. Duis aute irure\ndolor in reprehenderit in voluptate velit\nesse cillum dolore eu fugiat nulla\npariatur. Excepteur sint occaecat\ncupidatat non proident, sunt in culpa\nqui officia deserunt mollit anim id est\nlaborum.'}
-                </Text>
-                {cardHeight > 0 ? (
-                    <>
-                        <GlassMagnifier
-                            width={128}
-                            height={96}
-                            magnification={1}
-                            accessibilityLabel="Drag the liquid glass magnifier"
-                            onDragStart={beginLensDrag}
-                            onDrag={updateLensDrag}
-                            style={{ position: 'absolute', left: cursorX + 2 - 64, top: cursorY + 12 - 80 - 48 }}
-                        />
-                        <GestureDetector gesture={cursorGesture}>
-                            <View collapsable={false} style={{ position: 'absolute', left: cursorX - 22, top: cursorY - 12, width: 48, height: 48 }}>
-                                <View pointerEvents="none" style={{ position: 'absolute', left: 22, top: 12, width: 4, height: 24, borderRadius: 2, backgroundColor: theme.dark ? '#0091FF' : '#0088FF' }} />
-                            </View>
-                        </GestureDetector>
-                    </>
-                ) : null}
-            </View>
-        </View>
+                <View style={styles.centerStage}>
+                    <View
+                        onLayout={(event) => setCardHeight(event.nativeEvent.layout.height)}
+                        style={[styles.magnifierCard, { width: cardWidth, backgroundColor: theme.dark ? 'rgba(18,18,18,0.9)' : 'rgba(255,255,255,0.9)' }]}
+                    >
+                        <Text size={14} color={theme.dark ? '#FFFFFF' : '#000000'} style={{ lineHeight: 21.2 }}>
+                            {'Lorem ipsum dolor sit amet,\nconsectetur adipiscing elit, sed do\neiusmod tempor incididunt ut labore et\ndolore magna aliqua. Ut enim ad minim\nveniam, quis nostrud exercitation\nullamco laboris nisi ut aliquip ex ea\ncommodo consequat. Duis aute irure\ndolor in reprehenderit in voluptate velit\nesse cillum dolore eu fugiat nulla\npariatur. Excepteur sint occaecat\ncupidatat non proident, sunt in culpa\nqui officia deserunt mollit anim id est\nlaborum.'}
+                        </Text>
+                        {cardHeight > 0 ? (
+                            <>
+                                <GlassMagnifier
+                                    width={128}
+                                    height={96}
+                                    magnification={1}
+                                    accessibilityLabel="Drag the liquid glass magnifier"
+                                    onDragStart={beginLensDrag}
+                                    onDrag={updateLensDrag}
+                                    onDragEnd={endDrag}
+                                    style={{ position: 'absolute', left: cursorX + 2 - 64, top: cursorY + 12 - 80 - 48 }}
+                                />
+                                <GestureDetector gesture={cursorGesture}>
+                                    <View collapsable={false} style={{ position: 'absolute', left: cursorX - 22, top: cursorY - 12, width: 48, height: 48 }}>
+                                        <View pointerEvents="none" style={{ position: 'absolute', left: 22, top: 12, width: 4, height: 24, borderRadius: 2, backgroundColor: theme.dark ? '#0091FF' : '#0088FF' }} />
+                                    </View>
+                                </GestureDetector>
+                            </>
+                        ) : null}
+                    </View>
+                </View>
+            </RouteGlassCaptureSource>
+        </RouteGlassCaptureScope>
     );
 }
 
@@ -1553,11 +1627,13 @@ function GlassListRow({ title, summary }: { title: string; summary: string }) {
 }
 
 function ReferenceScrollCard() {
+    const insideCaptureScope = useGlassInsideCaptureScope();
     return (
         <GlassSurface
             variant="card"
             sampling="backdrop"
             samplingSource="routeScene"
+            inlineBackdrop={!insideCaptureScope}
             materialOverrides={{
                 opticsModel: 'referenceParity',
                 referenceHighlightStyle: 'default',

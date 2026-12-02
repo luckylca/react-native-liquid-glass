@@ -1,8 +1,9 @@
 import { Text } from '../primitives';
+import { GlassSurface } from '../GlassSurface';
 import { useTheme } from '../theme';
 import React, { memo, useCallback, useEffect, useMemo } from 'react';
 import type { AccessibilityActionEvent } from 'react-native';
-import { View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, { cancelAnimation, runOnJS, useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
 
@@ -61,7 +62,7 @@ const WheelItem = memo(function WheelItem({ index, value, currentIndex, offset, 
             style={[
                 {
                     position: 'absolute',
-                    top: ITEM_HEIGHT * HALF_VISIBLE_COUNT,
+                    top: (ITEM_HEIGHT * VISIBLE_ITEM_COUNT) / 2,
                     left: 0,
                     right: 0,
                     height: ITEM_HEIGHT,
@@ -111,6 +112,7 @@ const NumberWheel = React.memo(function NumberWheel({
     const currentIndex = useSharedValue(selectedIndex);
     const offset = useSharedValue(0);
     const startOffset = useSharedValue(0);
+    const dragging = useSharedValue(0);
 
     useEffect(() => {
         currentIndex.value = selectedIndex;
@@ -136,7 +138,7 @@ const NumberWheel = React.memo(function NumberWheel({
         if (nextValue !== value) onChange(nextValue);
     }, [onChange, selectedIndex, value, values]);
 
-    const pan = useMemo(
+    const gesture = useMemo(
         () => {
             const settle = (velocityY: number) => {
                 'worklet';
@@ -151,7 +153,7 @@ const NumberWheel = React.memo(function NumberWheel({
                 });
             };
 
-            return Gesture.Pan()
+            const pan = Gesture.Pan()
                 .activeOffsetY([-4, 4])
                 .maxPointers(1)
                 .onStart(() => {
@@ -159,6 +161,7 @@ const NumberWheel = React.memo(function NumberWheel({
                     // position; otherwise an interrupted spring can leave a gap.
                     cancelAnimation(offset);
                     startOffset.value = offset.value;
+                    dragging.value = withSpring(1, { damping: 20, stiffness: 420 });
                 })
                 .onUpdate((event) => {
                     // Positive offset means the finger moved up. The rendered
@@ -168,13 +171,33 @@ const NumberWheel = React.memo(function NumberWheel({
                     const maximum = values.length - 1 - currentIndex.value;
                     offset.value = Math.max(minimum, Math.min(maximum, rawOffset));
                 })
-                .onEnd((event) => settle(event.velocityY))
+                .onEnd((event) => {
+                    dragging.value = withSpring(0, { damping: 22, stiffness: 380 });
+                    settle(event.velocityY);
+                })
                 .onFinalize((...finalizeArgs) => {
                     const success = finalizeArgs[1];
+                    dragging.value = withSpring(0, { damping: 22, stiffness: 380 });
                     if (!success) settle(0);
                 });
+
+            const tap = Gesture.Tap()
+                .maxDuration(400)
+                .onEnd((event, success) => {
+                    if (!success) return;
+                    const rowDelta = Math.round((event.y - (ITEM_HEIGHT * VISIBLE_ITEM_COUNT) / 2) / ITEM_HEIGHT);
+                    if (rowDelta === 0) return;
+                    const minimum = -currentIndex.value;
+                    const maximum = values.length - 1 - currentIndex.value;
+                    const target = Math.max(minimum, Math.min(maximum, Math.round(offset.value) + rowDelta));
+                    offset.value = withSpring(target, SPRING_CONFIG, (finished) => {
+                        if (finished) runOnJS(commit)(target);
+                    });
+                });
+
+            return Gesture.Race(pan, tap);
         },
-        [commit, currentIndex, offset, startOffset, values.length],
+        [commit, currentIndex, dragging, offset, startOffset, values.length],
     );
 
     const items = useMemo(
@@ -185,13 +208,16 @@ const NumberWheel = React.memo(function NumberWheel({
                 value={item}
                 currentIndex={currentIndex}
                 offset={offset}
-                color={theme.colors.onSurface}
+                color={theme.glass.enabled ? theme.colors.onGlass : theme.colors.onSurface}
             />
         )),
-        [currentIndex, offset, theme.colors.onSurface, values],
+        [currentIndex, offset, theme.colors.onGlass, theme.colors.onSurface, theme.glass.enabled, values],
     );
 
-    const wheelWidth = Math.max(60, String(values[values.length - 1]).length * 24);
+    const wheelWidth = Math.max(108, String(values[values.length - 1]).length * 24 + 40);
+    const lensScaleStyle = useAnimatedStyle(() => ({
+        transform: [{ scaleX: 1 + 0.045 * dragging.value }, { scaleY: 1 + 0.06 * dragging.value }],
+    }), [dragging]);
 
     return (
         <View
@@ -203,7 +229,56 @@ const NumberWheel = React.memo(function NumberWheel({
                 overflow: 'hidden',
             }}
         >
-            <GestureDetector gesture={pan}>
+            <Animated.View
+                pointerEvents="none"
+                style={[
+                    {
+                        position: 'absolute',
+                        top: ITEM_HEIGHT * HALF_VISIBLE_COUNT,
+                        width: wheelWidth,
+                        height: ITEM_HEIGHT,
+                        borderRadius: ITEM_HEIGHT / 2,
+                        overflow: 'hidden',
+                        borderWidth: theme.glass.enabled ? 0.75 : StyleSheet.hairlineWidth,
+                        borderColor: theme.glass.enabled
+                            ? (theme.dark ? 'rgba(255,255,255,0.28)' : 'rgba(255,255,255,0.82)')
+                            : theme.colors.dividerLine,
+                    },
+                    lensScaleStyle,
+                ]}
+            >
+                {theme.glass.enabled ? (
+                    <GlassSurface
+                        variant="control"
+                        positioning="inFlow"
+                        sampling="backdrop"
+                        samplingSource="themeBackdrop"
+                        inlineBackdrop
+                        pointerEvents="none"
+                        materialOverrides={{
+                            opticsModel: 'referenceParity',
+                            referenceHighlightStyle: 'default',
+                            radius: ITEM_HEIGHT / 2,
+                            blurRadius: 8,
+                            refractionHeight: 10,
+                            refractionAmount: -18,
+                            saturation: 1.35,
+                            chromaticAberration: 0.4,
+                            highlightAlpha: 0.62,
+                            highlightWidth: 0.5,
+                            shadowOpacity: 0.08,
+                            shadowRadius: 12,
+                            shadowOffsetY: 2,
+                            surfaceColor: {
+                                light: 'rgba(255,255,255,0.34)',
+                                dark: 'rgba(255,255,255,0.12)',
+                            },
+                        }}
+                        style={StyleSheet.absoluteFillObject}
+                    />
+                ) : null}
+            </Animated.View>
+            <GestureDetector gesture={gesture}>
                 <View
                     accessible
                     accessibilityRole="adjustable"

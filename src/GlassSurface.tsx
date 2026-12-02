@@ -80,6 +80,14 @@ export function useGlassReducedMotion() {
     return useContext(GlassRuntimeContext)?.reducedMotion ?? false;
 }
 
+export function useGlassInsideScroll() {
+    return useContext(GlassPortalScrollContext).offsets.length > 0;
+}
+
+export function useGlassInsideCaptureScope() {
+    return useContext(GlassCaptureSourceContext) !== null;
+}
+
 export function useGlassAppearance() {
     return useContext(GlassRuntimeContext);
 }
@@ -152,6 +160,7 @@ interface SurfaceEntry {
     shapeMaskFontWeight?: number;
     progressiveBlurIntensity?: number;
     displacementOnlyDebug: boolean;
+    syncContentTransform?: boolean;
     animatedStyle?: AnimatedStyle<ViewStyle>;
     placement?: 'layout' | 'bottom' | 'center';
     bottomInset?: number;
@@ -216,6 +225,7 @@ function sameSurface(previous: SurfaceEntry, next: SurfaceEntry) {
         previous.opticalProgress === next.opticalProgress && previous.portalTransformStyle === next.portalTransformStyle && previous.portalTranslateX === next.portalTranslateX && previous.portalScaleX === next.portalScaleX && previous.portalScaleY === next.portalScaleY && previous.pointerEvent === next.pointerEvent && previous.pointerEventValue === next.pointerEventValue && previous.pointerEventSink === next.pointerEventSink && previous.valueEvent === next.valueEvent && previous.valueEventSink === next.valueEventSink && previous.opticalToggleFraction === next.opticalToggleFraction && previous.opticalProgressValue === next.opticalProgressValue && previous.opticalPointX === next.opticalPointX && previous.opticalPointY === next.opticalPointY && previous.opticalMotionX === next.opticalMotionX && previous.opticalMotionY === next.opticalMotionY &&
         previous.opticalVelocityX === next.opticalVelocityX && previous.opticalVelocityY === next.opticalVelocityY &&
         previous.materialOverrides === next.materialOverrides && previous.displacementOnlyDebug === next.displacementOnlyDebug &&
+        previous.syncContentTransform === next.syncContentTransform &&
         previous.shapeMaskText === next.shapeMaskText && previous.shapeMaskFontSize === next.shapeMaskFontSize && previous.shapeMaskFontWeight === next.shapeMaskFontWeight &&
         previous.progressiveBlurIntensity === next.progressiveBlurIntensity &&
         previous.animatedStyle === next.animatedStyle && previous.placement === next.placement &&
@@ -250,9 +260,11 @@ interface GlassHostContextValue {
 
 const GlassHostContext = createContext<GlassHostContextValue | null>(null);
 
-export function RouteGlassCaptureScope({ children, active = true }: { children: React.ReactNode; active?: boolean }) {
+export function RouteGlassCaptureScope({ children, active = true, scopeId = 'page-content' }: { children: React.ReactNode; active?: boolean; scopeId?: string }) {
     const host = useContext(GlassHostContext);
-    const providerId = host ? `${host.providerId}:page-content` : null;
+    const parentProviderId = useContext(GlassCaptureSourceContext);
+    const baseId = parentProviderId ?? host?.providerId ?? null;
+    const providerId = baseId ? `${baseId}:${scopeId}` : null;
     return (
         <GlassScopeActiveContext.Provider value={active}>
             <GlassCaptureSourceContext.Provider value={providerId}>{children}</GlassCaptureSourceContext.Provider>
@@ -260,18 +272,35 @@ export function RouteGlassCaptureScope({ children, active = true }: { children: 
     );
 }
 
-export function RouteGlassCaptureSource({ children }: { children: React.ReactNode }) {
+export function RouteGlassCaptureSource({
+    children,
+    captureMode,
+    sourceRevision,
+    underlayProviderId,
+    style,
+}: {
+    children: React.ReactNode;
+    captureMode?: 'live' | 'oneShotPassThrough' | 'livePassThrough' | 'oneShot' | 'static';
+    sourceRevision?: string;
+    underlayProviderId?: string | null;
+    style?: StyleProp<ViewStyle>;
+}) {
     const host = useContext(GlassHostContext);
     const runtime = useContext(GlassRuntimeContext);
     const providerId = useContext(GlassCaptureSourceContext);
     if (!host || !providerId || !runtime?.tokens.enabled) return <>{children}</>;
+    const resolvedCaptureMode = captureMode ?? (Platform.OS === 'android' && getGlassNativeEngine() === 'core' ? 'oneShotPassThrough' : 'live');
+    const resolvedUnderlay = underlayProviderId === null
+        ? undefined
+        : underlayProviderId ?? host.routeSceneProviderId ?? host.themeBackdropProviderId;
     return (
         <GlassCaptureSourceView
             providerId={providerId}
-            underlayProviderId={host.themeBackdropProviderId}
-            captureMode={Platform.OS === 'android' && getGlassNativeEngine() === 'core' ? 'oneShotPassThrough' : 'live'}
+            underlayProviderId={resolvedUnderlay}
+            captureMode={resolvedCaptureMode as GlassCaptureSourceProps['captureMode']}
+            sourceRevision={sourceRevision}
             pointerEvents="box-none"
-            style={styles.captureSource}
+            style={[styles.captureSource, style]}
         >
             {children}
         </GlassCaptureSourceView>
@@ -296,6 +325,7 @@ function NativeBackdropSurface({
     sharedPassZIndex,
     pointerEventSink,
     valueEventSink,
+    syncContentTransform,
     ...props
 }: NativeBackdropSurfaceProps) {
     const nativeEngine = useContext(GlassNativeEngineContext);
@@ -342,6 +372,7 @@ function NativeBackdropSurface({
                 shapeMaskText={shapeMaskText}
                 shapeMaskFontSize={shapeMaskFontSize}
                 shapeMaskFontWeight={shapeMaskFontWeight}
+                syncContentTransform={syncContentTransform}
             />
         );
     }
@@ -706,6 +737,7 @@ const PortalGlassSurface = React.memo(function PortalGlassSurface({ providerId, 
             motionX={undefined}
             motionY={undefined}
             displacementOnlyDebug={entry.displacementOnlyDebug}
+            syncContentTransform={entry.syncContentTransform}
             animatedProps={animatedOptics}
             style={[
                 styles.nativeSurface,
@@ -906,6 +938,10 @@ export interface GlassSurfaceProps {
     progressiveBlurIntensity?: number;
     /** Show only the re-sampled backdrop, with tint and lighting removed. */
     displacementOnlyDebug?: boolean;
+    /** Mirror native interaction transforms onto non-glass sibling foreground content. */
+    syncContentTransform?: boolean;
+    /** Explicitly sample a specific native backdrop provider (e.g. a parent underlay behind a nested capture source). */
+    providerIdOverride?: string | null;
     style?: StyleProp<ViewStyle>;
     contentStyle?: StyleProp<ViewStyle>;
     /** Observe the measured surface bounds without replacing portal measurement. */
@@ -974,6 +1010,8 @@ export const GlassSurface = React.memo(function GlassSurface({
     shapeMaskFontWeight = 700,
     progressiveBlurIntensity = 0,
     displacementOnlyDebug = false,
+    syncContentTransform = false,
+    providerIdOverride = null,
     style,
     contentStyle,
     onLayout: onLayoutProp,
@@ -1027,12 +1065,23 @@ export const GlassSurface = React.memo(function GlassSurface({
         ? 'backdrop'
         : resolvedPositioning === 'floating' ? 'backdrop' : 'local'));
     const resolvedSamplingSource = samplingSource ?? host?.defaultSamplingSource ?? 'routeScene';
+    const resolvedSamplingProviderId = providerIdOverride != null
+        ? providerIdOverride
+        : resolvedSamplingSource === 'themeBackdrop'
+            ? host?.themeBackdropProviderId
+            : captureSourceProviderId ?? host?.routeSceneProviderId ?? host?.themeBackdropProviderId;
     // A routeScene provider records route content. Keep its consumers outside
     // that source tree or the RenderNode can sample itself recursively.
     // Inline rendering remains valid when it samples the separate theme
-    // backdrop provider (including the routeScene fallback without a scope).
+    // backdrop provider (including the routeScene fallback without a scope)
+    // or an explicit parent/underlay providerIdOverride outside the inner capture scope.
+    const samplesOwnCaptureSource = captureSourceProviderId !== null && (
+        providerIdOverride != null
+            ? providerIdOverride === captureSourceProviderId
+            : resolvedSamplingSource === 'routeScene'
+    );
     const resolvedInlineBackdrop = (inlineBackdrop ?? (host?.inlineBackdropByDefault === true)) &&
-        !(resolvedSamplingSource === 'routeScene' && captureSourceProviderId !== null);
+        !samplesOwnCaptureSource;
     const contentAboveGlass = contentPlacement === 'aboveGlass' && resolvedSampling === 'backdrop';
     const resolvedRenderMode = runtime?.tokens.enabled && resolvedSampling === 'backdrop' && Platform.OS === 'android' && host && runtime.tokens.quality !== 'fallback'
         ? 'backdrop'
@@ -1096,9 +1145,7 @@ export const GlassSurface = React.memo(function GlassSurface({
             positioning: resolvedPositioning,
             samplingSource: resolvedSamplingSource,
             captureProbe,
-            samplingProviderId: resolvedSamplingSource === 'themeBackdrop'
-                ? host.themeBackdropProviderId
-                : captureSourceProviderId ?? host.routeSceneProviderId ?? host.themeBackdropProviderId,
+            samplingProviderId: resolvedSamplingProviderId ?? host.themeBackdropProviderId,
             tintColor,
             portalContent,
             contentAboveGlass: contentAboveGlass && resolvedRenderMode === 'backdrop' && !resolvedInlineBackdrop,
@@ -1132,6 +1179,7 @@ export const GlassSurface = React.memo(function GlassSurface({
             shapeMaskFontWeight,
             progressiveBlurIntensity,
             displacementOnlyDebug,
+            syncContentTransform,
             animatedStyle,
             placement,
             bottomInset,
@@ -1147,7 +1195,7 @@ export const GlassSurface = React.memo(function GlassSurface({
         } else {
             host.removeOverlay(id);
         }
-    }, [scopeActive, runtime?.tokens.enabled, resolvedRenderMode, resolvedInlineBackdrop, host, id, frame, frameOverride, resolvedPositioning, resolvedSamplingSource, tintColor, portalContent, portalInteractionContent, contentAboveGlass, children, variant, interactive, continuous, sharedSource, captureProbe, opticalProgress, routeTransitionX, portalScroll.offsets, portalTransformStyle, portalTranslateX, portalScaleX, portalScaleY, pointerEvent, pointerEventValue, pointerEventSink, valueEvent, valueEventSink, opticalToggleFraction, opticalProgressValue, opticalPointX, opticalPointY, opticalVelocityX, opticalVelocityY, opticalMotionX, opticalMotionY, materialOverrides, shapeMaskText, shapeMaskFontSize, shapeMaskFontWeight, progressiveBlurIntensity, displacementOnlyDebug, animatedStyle, placement, bottomInset, zIndex]);
+    }, [scopeActive, runtime?.tokens.enabled, resolvedRenderMode, resolvedInlineBackdrop, host, id, frame, frameOverride, resolvedPositioning, resolvedSamplingSource, resolvedSamplingProviderId, tintColor, portalContent, portalInteractionContent, contentAboveGlass, children, variant, interactive, continuous, sharedSource, captureProbe, opticalProgress, routeTransitionX, portalScroll.offsets, portalTransformStyle, portalTranslateX, portalScaleX, portalScaleY, pointerEvent, pointerEventValue, pointerEventSink, valueEvent, valueEventSink, opticalToggleFraction, opticalProgressValue, opticalPointX, opticalPointY, opticalVelocityX, opticalVelocityY, opticalMotionX, opticalMotionY, materialOverrides, shapeMaskText, shapeMaskFontSize, shapeMaskFontWeight, progressiveBlurIntensity, displacementOnlyDebug, syncContentTransform, animatedStyle, placement, bottomInset, zIndex]);
 
     if (!runtime?.tokens.enabled) {
         return <Animated.View style={[style, animatedStyle, hasPortalMotion ? portalOffsetStyle : undefined, fallbackAnimatedStyle]}><View style={contentStyle}>{children}</View></Animated.View>;
@@ -1167,7 +1215,7 @@ export const GlassSurface = React.memo(function GlassSurface({
         return (
             <Animated.View pointerEvents={pointerEvents} onLayout={onLayout} style={[style, animatedStyle, hasPortalMotion ? portalOffsetStyle : undefined]}>
                 <InlineBackdropSurface
-                    providerId={resolvedSamplingSource === 'themeBackdrop' ? host?.themeBackdropProviderId ?? '' : captureSourceProviderId ?? host?.routeSceneProviderId ?? host?.themeBackdropProviderId ?? ''}
+                    providerId={resolvedSamplingProviderId ?? ''}
                     variant={variant}
                     tintColor={tintColor}
                     interactive={interactive}
@@ -1189,6 +1237,7 @@ export const GlassSurface = React.memo(function GlassSurface({
                     opticalMotionY={opticalMotionY}
                     materialOverrides={materialOverrides}
                     displacementOnlyDebug={displacementOnlyDebug}
+                    syncContentTransform={syncContentTransform}
                     intrinsicLayout={intrinsicInlineBackdrop}
                     contentStyle={contentStyle}
                     placement={placement}
@@ -1267,6 +1316,7 @@ const InlineBackdropSurface = React.memo(function InlineBackdropSurface({
     opticalMotionY,
     materialOverrides,
     displacementOnlyDebug,
+    syncContentTransform,
     intrinsicLayout,
     contentStyle,
     placement,
@@ -1297,6 +1347,7 @@ const InlineBackdropSurface = React.memo(function InlineBackdropSurface({
     opticalMotionY?: SharedValue<number>;
     materialOverrides?: Partial<GlassMaterialTokens>;
     displacementOnlyDebug: boolean;
+    syncContentTransform?: boolean;
     intrinsicLayout: boolean;
     sharedSource?: boolean;
     captureProbe?: boolean;
@@ -1381,11 +1432,12 @@ const InlineBackdropSurface = React.memo(function InlineBackdropSurface({
                 sharedSource={sharedSource}
                 captureProbe={captureProbe}
                 displacementOnlyDebug={displacementOnlyDebug}
+                syncContentTransform={syncContentTransform}
                 animatedProps={animatedOptics}
                 pointerEvents={interactive ? undefined : 'none'}
                 style={[StyleSheet.absoluteFillObject, { borderRadius: material.radius }]}
             />
-            <View style={[placement === 'layout' ? styles.portalContentLayout : styles.portalContentWrap, contentStyle]}>
+            <View style={[intrinsicLayout ? styles.portalContentIntrinsic : placement === 'layout' ? styles.portalContentLayout : styles.portalContentWrap, contentStyle]}>
                 {children}
             </View>
         </View>

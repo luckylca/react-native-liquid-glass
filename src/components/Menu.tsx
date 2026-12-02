@@ -183,7 +183,6 @@ export const Menu = React.memo(function Menu({ visible = false, onClose, anchor,
                             sampling="backdrop"
                             inlineBackdrop
                             intrinsicInlineBackdrop
-                            animatedStyle={popupStyle}
                             zIndex={101}
                             style={{ width: '100%', maxHeight: pos.maxHeight, borderRadius: theme.glass.materials.menu.radius, overflow: 'hidden' }}
                             // The popup is content-sized. GlassSurface's default
@@ -243,6 +242,10 @@ function MenuItemRow({
             ? theme.colors.primary
             : theme.colors.onGlassSecondary;
 
+    const scaleStyle = useAnimatedStyle(() => ({
+        transform: [{ scale: withSpring(pressed.value ? 0.985 : 1, { damping: 24, stiffness: 520, mass: 0.7 }) }],
+    }), [pressed]);
+
     return (
         <Pressable
             accessibilityRole="menuitem"
@@ -250,29 +253,38 @@ function MenuItemRow({
             onPress={onSelect}
             onPressIn={interactive ? () => (pressed.value = 1) : undefined}
             onPressOut={interactive ? () => (pressed.value = 0) : undefined}
-            style={{
-                flexDirection: 'row',
-                alignItems: 'center',
-                paddingHorizontal: ITEM_PADDING_HORIZONTAL,
-                paddingTop: first ? ITEM_PADDING_VERTICAL_EDGE : ITEM_PADDING_VERTICAL_MIDDLE,
-                paddingBottom: last ? ITEM_PADDING_VERTICAL_EDGE : ITEM_PADDING_VERTICAL_MIDDLE,
-                backgroundColor: 'transparent',
-            }}
+            style={{ backgroundColor: 'transparent' }}
         >
-            {interactive && <PressIndication pressed={pressed} color={theme.colors.onGlass} />}
-            <View style={{ flex: 1, minWidth: 0, maxWidth: 216 }}>
-                <Text type="body1" weight="medium" color={titleColor} numberOfLines={1}>
-                    {item.label}
-                </Text>
-                {item.summary != null && (
-                    <Text type="body2" color={summaryColor} numberOfLines={1}>
-                        {item.summary}
+            <Animated.View
+                style={[
+                    {
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        paddingHorizontal: ITEM_PADDING_HORIZONTAL,
+                        paddingTop: first ? ITEM_PADDING_VERTICAL_EDGE : ITEM_PADDING_VERTICAL_MIDDLE,
+                        paddingBottom: last ? ITEM_PADDING_VERTICAL_EDGE : ITEM_PADDING_VERTICAL_MIDDLE,
+                        backgroundColor: selected
+                            ? (theme.dark ? 'rgba(10,132,255,0.16)' : 'rgba(0,136,255,0.10)')
+                            : 'transparent',
+                    },
+                    scaleStyle,
+                ]}
+            >
+                {interactive && <PressIndication pressed={pressed} color={theme.colors.onGlass} intensity={0.12} />}
+                <View style={{ flex: 1, minWidth: 0, maxWidth: 216 }}>
+                    <Text type="body1" weight="medium" color={titleColor} numberOfLines={1}>
+                        {item.label}
                     </Text>
-                )}
-            </View>
-            <View style={{ width: 20, marginLeft: 12, alignItems: 'center', justifyContent: 'center', opacity: selected ? 1 : 0 }}>
-                <Icon name="check" size={20} color={theme.colors.primary} />
-            </View>
+                    {item.summary != null && (
+                        <Text type="body2" color={summaryColor} numberOfLines={1}>
+                            {item.summary}
+                        </Text>
+                    )}
+                </View>
+                <View style={{ width: 20, marginLeft: 12, alignItems: 'center', justifyContent: 'center', opacity: selected ? 1 : 0 }}>
+                    <Icon name="check" size={20} color={theme.colors.primary} />
+                </View>
+            </Animated.View>
         </Pressable>
     );
 }

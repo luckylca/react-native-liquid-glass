@@ -2,8 +2,11 @@ package expo.modules.newhuliquidglass
 
 import android.content.Context
 import android.graphics.Canvas
+import android.graphics.Matrix
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewGroup
+import android.view.ViewTreeObserver
 import com.newhu.liquidglass.backdrop.CORNER_RADIUS_CAPSULE
 import com.newhu.liquidglass.backdrop.GlassViewController
 import com.newhu.liquidglass.core.GlassOpticsModel
@@ -24,17 +27,130 @@ internal class ExpoGlassSurfaceCoreView(
             if (isAttachedToWindow) CoreLiquidGlassRegistry.resolve(value, glass)
         }
 
+    var syncContentTransform: Boolean = false
+        set(value) {
+            if (field == value) return
+            field = value
+            if (value) {
+                applySiblingContentTransform(translationX, translationY, scaleX, scaleY)
+            } else {
+                applySiblingContentTransform(0f, 0f, 1f, 1f)
+            }
+        }
+
+    private val preDrawMatrix = Matrix()
+    private val sourcePreDrawMatrix = Matrix()
+    private val preDrawPoints = floatArrayOf(0f, 0f, 1f, 0f, 0f, 1f)
+    private val sourcePreDrawPoint = floatArrayOf(0f, 0f)
+    private var lastObservedRelX = Float.NaN
+    private var lastObservedRelY = Float.NaN
+    private var lastObservedAncestorScaleX = Float.NaN
+    private var lastObservedAncestorScaleY = Float.NaN
+    private var preDrawObserver: ViewTreeObserver? = null
+
+    private val preDrawListener = ViewTreeObserver.OnPreDrawListener {
+        val backdrop = glass.provider ?: return@OnPreDrawListener true
+        if (!isAttachedToWindow || !backdrop.sourceView.isAttachedToWindow ||
+            width <= 0 || height <= 0 || !isShown ||
+            sharedPassHandled || PassSurfaceSuppression.isSuppressed(this)
+        ) {
+            return@OnPreDrawListener true
+        }
+        val parentView = parent as? View
+        val relX: Float
+        val relY: Float
+        val ancestorScaleX: Float
+        val ancestorScaleY: Float
+        if (parentView != null) {
+            preDrawMatrix.reset()
+            parentView.transformMatrixToGlobal(preDrawMatrix)
+            val originX = (left - parentView.scrollX).toFloat()
+            val originY = (top - parentView.scrollY).toFloat()
+            preDrawPoints[0] = originX
+            preDrawPoints[1] = originY
+            preDrawPoints[2] = originX + 1f
+            preDrawPoints[3] = originY
+            preDrawPoints[4] = originX
+            preDrawPoints[5] = originY + 1f
+            preDrawMatrix.mapPoints(preDrawPoints)
+            sourcePreDrawMatrix.reset()
+            backdrop.sourceView.transformMatrixToGlobal(sourcePreDrawMatrix)
+            sourcePreDrawPoint[0] = 0f
+            sourcePreDrawPoint[1] = 0f
+            sourcePreDrawMatrix.mapPoints(sourcePreDrawPoint)
+            relX = preDrawPoints[0] - sourcePreDrawPoint[0]
+            relY = preDrawPoints[1] - sourcePreDrawPoint[1]
+            ancestorScaleX = kotlin.math.hypot(
+                (preDrawPoints[2] - preDrawPoints[0]).toDouble(),
+                (preDrawPoints[3] - preDrawPoints[1]).toDouble(),
+            ).toFloat()
+            ancestorScaleY = kotlin.math.hypot(
+                (preDrawPoints[4] - preDrawPoints[0]).toDouble(),
+                (preDrawPoints[5] - preDrawPoints[1]).toDouble(),
+            ).toFloat()
+        } else {
+            return@OnPreDrawListener true
+        }
+        val moved = lastObservedRelX.isNaN() ||
+            kotlin.math.abs(relX - lastObservedRelX) > 0.5f ||
+            kotlin.math.abs(relY - lastObservedRelY) > 0.5f ||
+            kotlin.math.abs(ancestorScaleX - lastObservedAncestorScaleX) > 0.002f ||
+            kotlin.math.abs(ancestorScaleY - lastObservedAncestorScaleY) > 0.002f
+        if (moved) {
+            val hadPrevious = !lastObservedRelX.isNaN()
+            lastObservedRelX = relX
+            lastObservedRelY = relY
+            lastObservedAncestorScaleX = ancestorScaleX
+            lastObservedAncestorScaleY = ancestorScaleY
+            if (hadPrevious) invalidate()
+        }
+        true
+    }
+
     init {
         setWillNotDraw(false)
+        glass.onInteractionTransformUpdated = { tx, ty, sx, sy ->
+            if (syncContentTransform) applySiblingContentTransform(tx, ty, sx, sy)
+        }
+    }
+
+    private fun applySiblingContentTransform(tx: Float, ty: Float, sx: Float, sy: Float) {
+        val group = parent as? ViewGroup ?: return
+        for (i in 0 until group.childCount) {
+            val child = group.getChildAt(i)
+            if (child !== this) {
+                child.translationX = tx
+                child.translationY = ty
+                child.scaleX = sx
+                child.scaleY = sy
+            }
+        }
     }
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         CoreLiquidGlassRegistry.resolve(providerId, glass)
         glass.onHostAttached()
+        val observer = viewTreeObserver
+        if (preDrawObserver == null && observer.isAlive) {
+            observer.addOnPreDrawListener(preDrawListener)
+            preDrawObserver = observer
+        }
     }
 
     override fun onDetachedFromWindow() {
+        val observer = preDrawObserver
+        if (observer != null && observer.isAlive) {
+            observer.removeOnPreDrawListener(preDrawListener)
+        } else if (viewTreeObserver.isAlive) {
+            viewTreeObserver.removeOnPreDrawListener(preDrawListener)
+        }
+        preDrawObserver = null
+        lastObservedRelX = Float.NaN
+        lastObservedRelY = Float.NaN
+        lastObservedAncestorScaleX = Float.NaN
+        lastObservedAncestorScaleY = Float.NaN
+        applySiblingContentTransform(0f, 0f, 1f, 1f)
         CoreLiquidGlassRegistry.cancelWaiting(glass)
         glass.onHostDetached()
         super.onDetachedFromWindow()
@@ -108,6 +224,16 @@ internal class ExpoGlassSurfaceCoreView(
     override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
         super.onLayout(changed, left, top, right, bottom)
         glass.refreshSharedPassSnapshot()
+        if (changed) invalidate()
+    }
+
+    override fun onSizeChanged(width: Int, height: Int, oldWidth: Int, oldHeight: Int) {
+        super.onSizeChanged(width, height, oldWidth, oldHeight)
+        if (width != oldWidth || height != oldHeight) {
+            glass.refreshSharedPassSnapshot()
+            glass.provider?.onConsumerGeometryChanged(this)
+            invalidate()
+        }
     }
 
     private fun branch(): String {
@@ -192,8 +318,29 @@ internal class ExpoGlassSurfaceCoreView(
      * meaningful together: the bridge delivers props independently, and a phase that
      * arrives before its coordinates would place the press at the previous point.
      */
+    private var lastPropValueEvent: String? = null
+    private var lastPropPointerEvent: String? = null
+
     /**
-     * Knob value channel, as "travel,trackLength,animate,velocity".
+     * Prop delivery channel for [forwardValue]. React re-renders replay unchanged
+     * string props whenever sibling props (like `interacting` or controlled
+     * UI state) commit, which would otherwise clobber active JSI drag packets.
+     */
+    fun forwardValueProp(payload: String?) {
+        if (payload == lastPropValueEvent) return
+        lastPropValueEvent = payload
+        forwardValue(payload)
+    }
+
+    /** Prop delivery channel for [forwardPointer]; ignores unchanged React replays. */
+    fun forwardPointerProp(payload: String?) {
+        if (payload == lastPropPointerEvent) return
+        lastPropPointerEvent = payload
+        forwardPointer(payload)
+    }
+
+    /**
+     * Knob value channel, as "travel,trackLength,animate,velocity[,seq]".
      *
      * One string for the same reason as [forwardPointer]: the values are only
      * meaningful together, and a travel arriving before the track length it is
@@ -202,7 +349,7 @@ internal class ExpoGlassSurfaceCoreView(
     fun forwardValue(payload: String?) {
         if (payload == null) return
         val parts = payload.split(',')
-        if (parts.size != 4) return
+        if (parts.size !in 4..5) return
         // React Native reports layout in dp; the motion driver works in pixels, like
         // every other geometry value it receives. Mixing the two put a slider's track at
         // 272px when the rail on screen was 1016px wide, so the knob's travel was a
@@ -210,11 +357,13 @@ internal class ExpoGlassSurfaceCoreView(
         val density = resources.displayMetrics.density
         val travel = (parts[0].toFloatOrNull() ?: return) * density
         val trackLength = (parts[1].toFloatOrNull() ?: return) * density
-        val animate = parts[2].toIntOrNull() == 1
+        val mode = parts[2].toIntOrNull() ?: 0
+        val animate = mode >= 1
+        val keepPressed = mode == 2
         // Velocity is already normalized to track fractions per second in JS;
         // unlike travel and track length (dp), it is not a screen-space distance.
         val velocity = parts[3].toFloatOrNull() ?: 0f
-        glass.forwardValue(travel, trackLength, animate, velocity)
+        glass.forwardValue(travel, trackLength, animate, velocity, keepPressed)
     }
 
     fun forwardPointer(payload: String?) {

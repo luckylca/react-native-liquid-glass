@@ -1,11 +1,13 @@
 import { inputMotion } from '../motion';
 import { resolveInputPresentation } from '../inputPresentation';
+import { GlassSurface } from '../GlassSurface';
+import { useGlassPressMotion } from '../useGlassPressMotion';
 import { useTheme } from '../theme';
 import React, { useCallback, useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
-import { TextInput, View } from 'react-native';
+import { StyleSheet, TextInput, View } from 'react-native';
 import type { StyleProp, TextInputProps, ViewStyle } from 'react-native';
-import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
+import Animated, { interpolateColor, useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
 
 const AnimatedTextInput = Animated.createAnimatedComponent(TextInput);
 
@@ -72,6 +74,8 @@ export const Input = React.memo(function Input({
     style,
 }: AppInputProps) {
     const theme = useTheme();
+    const usesGlassMaterial = theme.glass.enabled;
+    const pressMotion = useGlassPressMotion();
     const [focused, setFocused] = useState(false);
     const controlled = valueProp !== undefined;
     const [internalValue, setInternalValue] = useState(defaultValue);
@@ -115,10 +119,17 @@ export const Input = React.memo(function Input({
 
     // Border via outline (drawn outside the box, no layout shift — matches the
     // reference's inset box-shadow) is available on the new architecture.
+    const restingBorderColor = usesGlassMaterial
+        ? (theme.dark ? 'rgba(255,255,255,0.20)' : 'rgba(255,255,255,0.68)')
+        : 'transparent';
     const borderStyle = useAnimatedStyle(() => ({
-        outlineWidth: 2 * focusProgress.value,
+        borderColor: usesGlassMaterial
+            ? interpolateColor(focusProgress.value, [0, 1], [restingBorderColor, theme.colors.primary])
+            : 'transparent',
+        borderWidth: usesGlassMaterial ? 1 + 0.5 * focusProgress.value : 0,
+        outlineWidth: usesGlassMaterial ? 0 : 2 * focusProgress.value,
         outlineColor: theme.colors.primary,
-    }));
+    }), [focusProgress, restingBorderColor, theme.colors.primary, usesGlassMaterial]);
 
     const labelStyle = useAnimatedStyle(() => ({
         transform: [{ translateY: -8 * floatProgress.value }],
@@ -130,8 +141,19 @@ export const Input = React.memo(function Input({
         paddingBottom: theme.spacing.lg - 8 * floatProgress.value,
     }));
 
+    const labelTextColor = usesGlassMaterial
+        ? (readonly || disabled ? theme.colors.onGlassMuted : theme.colors.onGlassSecondary)
+        : theme.colors.onSecondaryContainer;
+    const inputTextColor = usesGlassMaterial
+        ? (disabled ? theme.colors.onGlassMuted : theme.colors.onGlass)
+        : theme.colors.onBackground;
+
     return (
         <Animated.View
+            onTouchStart={disabled ? undefined : (event) => pressMotion.onPressIn(event)}
+            onTouchMove={disabled ? undefined : pressMotion.onTouchMove}
+            onTouchEnd={disabled ? undefined : pressMotion.onPressOut}
+            onTouchCancel={disabled ? undefined : pressMotion.emitPointerCancel}
             style={[
                 {
                     width: '100%',
@@ -140,7 +162,7 @@ export const Input = React.memo(function Input({
                     // read-only row does not collapse or clip its parent card.
                     minHeight: 60,
                     borderRadius: theme.radius.component,
-                    backgroundColor: theme.colors.secondaryContainer,
+                    backgroundColor: usesGlassMaterial ? 'transparent' : theme.colors.secondaryContainer,
                     flexDirection: 'row',
                     alignItems: 'stretch',
                     overflow: 'hidden',
@@ -149,6 +171,52 @@ export const Input = React.memo(function Input({
                 style,
             ]}
         >
+            {usesGlassMaterial ? (
+                <GlassSurface
+                    variant="search"
+                    positioning="inFlow"
+                    sampling="backdrop"
+                    samplingSource="themeBackdrop"
+                    inlineBackdrop
+                    pointerEvents="none"
+                    opticalProgress={pressMotion.progress}
+                    pointerEvent={pressMotion.pointerEvent}
+                    pointerEventValue={pressMotion.pointerEventValue}
+                    pointerEventSink={pressMotion.pointerEventSink}
+                    opticalPointX={pressMotion.pointX}
+                    opticalPointY={pressMotion.pointY}
+                    opticalVelocityX={pressMotion.velocityX}
+                    opticalVelocityY={pressMotion.velocityY}
+                    materialOverrides={{
+                        opticsModel: 'referenceParity',
+                        referenceHighlightStyle: 'default',
+                        radius: theme.radius.component,
+                        blurRadius: 10,
+                        refractionHeight: 12,
+                        refractionAmount: -22,
+                        saturation: 1.25,
+                        chromaticAberration: 0,
+                        highlightAlpha: focused ? 0.72 : 0.44,
+                        highlightWidth: focused ? 0.7 : 0.5,
+                        shadowOpacity: 0.05,
+                        shadowRadius: 12,
+                        shadowOffsetY: 2,
+                        surfaceColor: {
+                            light: readonly
+                                ? 'rgba(244,247,252,0.34)'
+                                : focused
+                                    ? 'rgba(255,255,255,0.62)'
+                                    : 'rgba(250,252,255,0.46)',
+                            dark: readonly
+                                ? 'rgba(24,28,36,0.34)'
+                                : focused
+                                    ? 'rgba(36,42,56,0.62)'
+                                    : 'rgba(24,28,38,0.46)',
+                        },
+                    }}
+                    style={StyleSheet.absoluteFillObject}
+                />
+            ) : null}
             {leading != null && <View style={{ justifyContent: 'center', paddingLeft: theme.spacing.lg }}>{leading}</View>}
             <View style={{ flex: 1, minWidth: 0, position: 'relative' }}>
                 {labelVisible && (
@@ -160,7 +228,7 @@ export const Input = React.memo(function Input({
                                 position: 'absolute',
                                 left: leading != null ? 0 : theme.spacing.lg,
                                 top: theme.spacing.lg,
-                                color: theme.colors.onSecondaryContainer,
+                                color: labelTextColor,
                                 fontWeight: '500',
                                 lineHeight: 20.4,
                             },
@@ -196,7 +264,7 @@ export const Input = React.memo(function Input({
                     // readonly ~ disabled editing but still focusable for copy
                     multiline={!singleLine}
                     placeholder={resolvedPlaceholder}
-                    placeholderTextColor={theme.colors.onSecondaryContainer}
+                    placeholderTextColor={labelTextColor}
                     cursorColor={theme.colors.primary}
                     style={[
                         {
@@ -206,7 +274,7 @@ export const Input = React.memo(function Input({
                             backgroundColor: 'transparent',
                             paddingLeft: leading != null ? 0 : theme.spacing.lg,
                             paddingRight: trailing != null ? 0 : theme.spacing.lg,
-                            color: theme.colors.onBackground,
+                            color: inputTextColor,
                             fontSize: 17,
                             lineHeight: 20.4,
                         },
