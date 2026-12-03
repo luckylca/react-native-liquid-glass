@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import React, { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
 import type { ReactNode } from 'react';
 import { Platform, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import * as Haptics from 'expo-haptics';
@@ -16,7 +16,8 @@ import Animated, {
     withTiming,
 } from 'react-native-reanimated';
 import type { SharedValue } from 'react-native-reanimated';
-import { GlassOverlay, GlassSurface, useGlassAppearance, useGlassReducedMotion, useGlassSamplingProviderId } from './GlassSurface';
+import type { GlassMaterialTokens } from './types';
+import { GlassOverlay, GlassSurface, RouteGlassCaptureScope, RouteGlassCaptureSource, useGlassAppearance, useGlassReducedMotion, useGlassSamplingProviderId } from './GlassSurface';
 import { getGlassNativeEngine, subscribeGlassNativeEngine } from './glassNativeEngine';
 import {
     CoreGlassSurfaceView,
@@ -161,6 +162,7 @@ export function GlassTabBar({
     // RenderNode::prepareTreeImpl on the User page. Inline lenses sample the theme
     // backdrop instead, which is never an ancestor of the lens itself.
     const samplingProviderId = useGlassSamplingProviderId(presentation === 'inline' ? 'themeBackdrop' : 'routeScene') ?? '';
+    const tabScopeId = useId();
     const [inlineWidth, setInlineWidth] = useState(0);
     const shellBorderColor = appearance?.tokens.fallbackBorder[dark ? 'dark' : 'light'] ?? 'transparent';
     const shellShadowColor = appearance?.tokens.procedural.outerShadow[dark ? 'dark' : 'light'] ?? 'transparent';
@@ -867,7 +869,7 @@ export function GlassTabBar({
     }));
 
     const renderVisual = renderItem ?? renderIcon ?? ((item: GlassTabBarItem) => item.label);
-    const tabItems = items.map((item, index) => (
+    const renderTabItems = (sampled = false) => items.map((item, index) => (
         <GlassTabItem
             key={`${item.label}-${index}`}
             item={item}
@@ -878,10 +880,12 @@ export function GlassTabBar({
             barHeight={height}
             renderVisual={renderVisual}
             customContent={renderItem != null}
+            sampled={sampled}
             lensLeft={lensLeft}
             lensRight={lensRight}
         />
     ));
+    const tabItems = renderTabItems();
     const accessibilityTargets = items.map((item, index) => (
         <View
             key={`tab-accessibility-${item.label}-${index}`}
@@ -897,6 +901,19 @@ export function GlassTabBar({
     ));
 
     const resolvedShellRadius = shellRadius ?? height / 2;
+    const shellMaterial: Partial<GlassMaterialTokens> = {
+        opticsModel: 'referenceParity',
+        referenceDepthEffect: true,
+        radius: resolvedShellRadius,
+        surfaceColor: { light: shellSurfaceColor, dark: shellSurfaceColor },
+        blurRadius: tabBarMaterial?.blurRadius ?? 8,
+        refractionHeight: tabBarMaterial?.refractionHeight ?? 24,
+        refractionAmount: tabBarMaterial?.refractionAmount ?? -24,
+        saturation: tabBarMaterial?.saturation ?? 1.5,
+        chromaticAberration: 0,
+        highlightAlpha: 0.5,
+        highlightWidth: 0.5,
+    };
     const shellStyle = {
         width: barWidth,
         height,
@@ -924,67 +941,85 @@ export function GlassTabBar({
                 : [styles.inlineHost, { width: requestedWidth ?? '100%', height }]}
         >
             {nativeLiveAvailable ? (
-                <>
-                    <View pointerEvents="none" style={[styles.shell, shellStyle]}>
-                        <GlassSurface
-                            variant="tabBarShell"
-                            frameOverride={shellFrameOverride}
-                            positioning="inFlow"
-                            // An inline bar lives inside the page's own route capture
-                            // source, so sampling that scene makes the capture
-                            // include the surface being captured. On the User page
-                            // that cycle drove RenderNode::prepareTreeImpl into a
-                            // stack overflow. Inline bars sample locally instead.
-                            sampling={presentation === 'inline' ? 'local' : 'backdrop'}
-                            samplingSource="routeScene"
-                            inlineBackdrop
-                            pointerEvents="none"
-                            materialOverrides={{
-                                opticsModel: 'referenceParity',
-                                referenceDepthEffect: true,
-                                radius: resolvedShellRadius,
-                                surfaceColor: { light: shellSurfaceColor, dark: shellSurfaceColor },
-                                blurRadius: tabBarMaterial?.blurRadius ?? 8,
-                                refractionHeight: tabBarMaterial?.refractionHeight ?? 24,
-                                refractionAmount: tabBarMaterial?.refractionAmount ?? -24,
-                                saturation: tabBarMaterial?.saturation ?? 1.5,
-                                chromaticAberration: 0,
-                                highlightAlpha: 0.5,
-                                highlightWidth: 0.5,
-                            }}
-                            style={[StyleSheet.absoluteFillObject, { borderRadius: resolvedShellRadius }]}
-                        />
-                        <View pointerEvents="none" style={[styles.row, { paddingHorizontal: horizontalPadding }]}>{tabItems}</View>
-                    </View>
-                    <NativeGlassSurface
-                        pointerEvents="none"
-                        providerId={samplingProviderId}
-                        opticsModel={appearance?.tokens.materials.tabSelectionLens.opticsModel}
-                        highlightStyle={appearance?.tokens.materials.tabSelectionLens.referenceHighlightStyle}
-                        interactionProfile="tab"
-                        surfaceColor={appearance?.tokens.materials.tabSelectionLens.surfaceColor?.[dark ? 'dark' : 'light']}
-                        cornerRadius={appearance?.tokens.materials.tabSelectionLens.radius ?? lensBaseHeight / 2}
-                        blurRadius={(appearance?.tokens.materials.tabSelectionLens.blurRadius ?? 0.35) * (appearance?.tokens.materials.tabSelectionLens.opticsModel === 'referenceParity' ? 1 : appearance?.tokens.quality === 'high' ? 1.2 : 1)}
-                        refractionHeight={lensRefractionHeight ?? appearance?.tokens.materials.tabSelectionLens.refractionHeight ?? 12}
-                        refractionAmount={appearance?.tokens.materials.tabSelectionLens.refractionAmount ?? 5.5}
-                        bodyRefractionAmount={appearance?.tokens.materials.tabSelectionLens.refractionBodyAmount ?? 1.5}
-                        saturation={appearance?.tokens.materials.tabSelectionLens.saturation ?? 1.02}
-                        chromaticAberration={appearance?.tokens.materials.tabSelectionLens.chromaticAberration ?? 0.3}
-                        highlightAlpha={appearance?.tokens.materials.tabSelectionLens.highlightAlpha ?? 0.62}
-                        highlightWidth={appearance?.tokens.materials.tabSelectionLens.highlightWidth ?? 1.3}
-                        tintAlpha={appearance?.tokens.materials.tabSelectionLens.tintAlpha ?? 0.08}
-                        specularStrength={appearance?.tokens.materials.tabSelectionLens.specularStrength ?? 0.95}
-                        fresnelStrength={appearance?.tokens.materials.tabSelectionLens.fresnelStrength ?? 0.72}
-                        innerShadowStrength={appearance?.tokens.materials.tabSelectionLens.innerShadowStrength ?? 0.2}
-                        shadowOpacity={appearance?.tokens.materials.tabSelectionLens.shadowOpacity ?? 0.05}
-                        shadowRadius={appearance?.tokens.materials.tabSelectionLens.shadowRadius ?? 4}
-                        shadowOffsetY={appearance?.tokens.materials.tabSelectionLens.shadowOffsetY ?? 4 / 6}
-                        tint={appearance?.tokens.tint[dark ? 'dark' : 'light']}
-                        continuous={liveBackdropEnabled}
-                        animatedProps={liveLensAnimatedProps}
-                        style={[styles.nativeLens, liveLensStyle]}
-                    />
-                </>
+                <RouteGlassCaptureScope scopeId={tabScopeId}>
+                    <TabLensScene>
+                        {(tabSceneProviderId) => (
+                            <>
+                                <RouteGlassCaptureSource
+                                    captureMode={liveBackdropEnabled ? 'livePassThrough' : 'oneShotPassThrough'}
+                                    underlayProviderId={samplingProviderId}
+                                    sourceRevision={`${dark}:${barWidth}:${height}:${items.map((item) => item.label).join('|')}`}
+                                    style={StyleSheet.absoluteFillObject}
+                                >
+                                    {/* The lens samples this complete active-color row, never
+                                        the page alone or its own native surface. The ordinary
+                                        shell below covers this capture copy on screen. */}
+                                    <View pointerEvents="none" style={[styles.shell, shellStyle]}>
+                                        <GlassSurface
+                                            variant="tabBarShell"
+                                            positioning="inFlow"
+                                            sampling={presentation === 'inline' ? 'local' : 'backdrop'}
+                                            providerIdOverride={samplingProviderId}
+                                            inlineBackdrop
+                                            pointerEvents="none"
+                                            materialOverrides={shellMaterial}
+                                            style={[StyleSheet.absoluteFillObject, { borderRadius: resolvedShellRadius }]}
+                                        />
+                                        <View pointerEvents="none" style={[styles.row, { paddingHorizontal: horizontalPadding }]}>{renderTabItems(true)}</View>
+                                    </View>
+                                </RouteGlassCaptureSource>
+                                <View pointerEvents="none" style={[styles.shell, shellStyle]}>
+                                    <GlassSurface
+                                        variant="tabBarShell"
+                                        frameOverride={shellFrameOverride}
+                                        positioning="inFlow"
+                                        // An inline bar lives inside the page's own route capture
+                                        // source, so sampling that scene makes the capture
+                                        // include the surface being captured. On the User page
+                                        // that cycle drove RenderNode::prepareTreeImpl into a
+                                        // stack overflow. Inline bars sample locally instead.
+                                        sampling={presentation === 'inline' ? 'local' : 'backdrop'}
+                                        samplingSource="routeScene"
+                                        providerIdOverride={samplingProviderId}
+                                        inlineBackdrop
+                                        pointerEvents="none"
+                                        materialOverrides={shellMaterial}
+                                        style={[StyleSheet.absoluteFillObject, { borderRadius: resolvedShellRadius }]}
+                                    />
+                                    <View pointerEvents="none" style={[styles.row, { paddingHorizontal: horizontalPadding }]}>{tabItems}</View>
+                                </View>
+                                <NativeGlassSurface
+                                    pointerEvents="none"
+                                    providerId={tabSceneProviderId}
+                                    opticsModel={appearance?.tokens.materials.tabSelectionLens.opticsModel}
+                                    highlightStyle={appearance?.tokens.materials.tabSelectionLens.referenceHighlightStyle}
+                                    interactionProfile="tab"
+                                    surfaceColor={appearance?.tokens.materials.tabSelectionLens.surfaceColor?.[dark ? 'dark' : 'light']}
+                                    cornerRadius={appearance?.tokens.materials.tabSelectionLens.radius ?? lensBaseHeight / 2}
+                                    blurRadius={(appearance?.tokens.materials.tabSelectionLens.blurRadius ?? 0.35) * (appearance?.tokens.materials.tabSelectionLens.opticsModel === 'referenceParity' ? 1 : appearance?.tokens.quality === 'high' ? 1.2 : 1)}
+                                    refractionHeight={lensRefractionHeight ?? appearance?.tokens.materials.tabSelectionLens.refractionHeight ?? 12}
+                                    refractionAmount={appearance?.tokens.materials.tabSelectionLens.refractionAmount ?? 5.5}
+                                    bodyRefractionAmount={appearance?.tokens.materials.tabSelectionLens.refractionBodyAmount ?? 1.5}
+                                    saturation={appearance?.tokens.materials.tabSelectionLens.saturation ?? 1.02}
+                                    chromaticAberration={appearance?.tokens.materials.tabSelectionLens.chromaticAberration ?? 0.3}
+                                    highlightAlpha={appearance?.tokens.materials.tabSelectionLens.highlightAlpha ?? 0.62}
+                                    highlightWidth={appearance?.tokens.materials.tabSelectionLens.highlightWidth ?? 1.3}
+                                    tintAlpha={appearance?.tokens.materials.tabSelectionLens.tintAlpha ?? 0.08}
+                                    specularStrength={appearance?.tokens.materials.tabSelectionLens.specularStrength ?? 0.95}
+                                    fresnelStrength={appearance?.tokens.materials.tabSelectionLens.fresnelStrength ?? 0.72}
+                                    innerShadowStrength={appearance?.tokens.materials.tabSelectionLens.innerShadowStrength ?? 0.2}
+                                    shadowOpacity={appearance?.tokens.materials.tabSelectionLens.shadowOpacity ?? 0.05}
+                                    shadowRadius={appearance?.tokens.materials.tabSelectionLens.shadowRadius ?? 4}
+                                    shadowOffsetY={appearance?.tokens.materials.tabSelectionLens.shadowOffsetY ?? 4 / 6}
+                                    tint={appearance?.tokens.tint[dark ? 'dark' : 'light']}
+                                    continuous={liveBackdropEnabled}
+                                    animatedProps={liveLensAnimatedProps}
+                                    style={[styles.nativeLens, liveLensStyle]}
+                                />
+                            </>
+                        )}
+                    </TabLensScene>
+                </RouteGlassCaptureScope>
             ) : (
                 <View pointerEvents="none" style={[styles.shell, shellStyle]}>
                     <GlassSurface
@@ -995,19 +1030,7 @@ export function GlassTabBar({
                         samplingSource="routeScene"
                         inlineBackdrop
                         pointerEvents="none"
-                        materialOverrides={{
-                            opticsModel: 'referenceParity',
-                            referenceDepthEffect: true,
-                            radius: resolvedShellRadius,
-                            surfaceColor: { light: shellSurfaceColor, dark: shellSurfaceColor },
-                            blurRadius: tabBarMaterial?.blurRadius ?? 8,
-                            refractionHeight: tabBarMaterial?.refractionHeight ?? 24,
-                            refractionAmount: tabBarMaterial?.refractionAmount ?? -24,
-                            saturation: tabBarMaterial?.saturation ?? 1.5,
-                            chromaticAberration: 0,
-                            highlightAlpha: 0.5,
-                            highlightWidth: 0.5,
-                        }}
+                        materialOverrides={shellMaterial}
                         style={[StyleSheet.absoluteFillObject, { borderRadius: resolvedShellRadius }]}
                     />
                     <View pointerEvents="none" style={[styles.row, { paddingHorizontal: horizontalPadding }]}>{tabItems}</View>
@@ -1061,6 +1084,13 @@ export function GlassTabBar({
         : barContents;
 }
 
+// Floating overlays mount in the host's context, outside the calling page's
+// capture scope. Resolve the id here so source and lens share that actual scope.
+function TabLensScene({ children }: { children: (providerId: string) => ReactNode }) {
+    const providerId = useGlassSamplingProviderId('routeScene');
+    return <>{children(providerId ?? '')}</>;
+}
+
 function GlassTabItem({
     item,
     index,
@@ -1070,6 +1100,7 @@ function GlassTabItem({
     barHeight,
     renderVisual,
     customContent,
+    sampled = false,
     lensLeft,
     lensRight,
 }: {
@@ -1081,6 +1112,7 @@ function GlassTabItem({
     barHeight: number;
     renderVisual: NonNullable<GlassTabBarProps['renderItem']>;
     customContent: boolean;
+    sampled?: boolean;
     lensLeft: SharedValue<number>;
     lensRight: SharedValue<number>;
 }) {
@@ -1098,8 +1130,8 @@ function GlassTabItem({
         const strength = Math.max(0, Math.min(1, 1 - Math.abs(center - tabCenter) / Math.max(itemWidth * 0.92, 1)));
         return { opacity: strength };
     }, [horizontalPadding, index, itemWidth]);
-    const baseVisual = renderVisual(item, index, false);
-    const activeVisual = renderVisual(item, index, true);
+    const baseVisual = renderVisual(item, index, sampled);
+    const activeVisual = sampled ? null : renderVisual(item, index, true);
 
     return (
         <View

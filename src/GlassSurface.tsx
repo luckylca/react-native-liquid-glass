@@ -1073,6 +1073,8 @@ export interface GlassSurfaceProps {
      * The surface must then size itself; children no longer drive its height.
      */
     contentPlacement?: 'inFlow' | 'aboveGlass';
+    /** Passive layout placeholder for stateful content mounted above the glass. */
+    measurementContent?: React.ReactNode;
     /** Draw the optical backing in place beneath its ordinary route children. */
     inlineBackdrop?: boolean;
     /** Keep intrinsic content height for inline backdrops with no fixed parent height. */
@@ -1168,6 +1170,7 @@ export const GlassSurface = React.memo(function GlassSurface({
     portalContent,
     portalInteractionContent,
     contentPlacement = 'inFlow',
+    measurementContent,
     inlineBackdrop,
     intrinsicInlineBackdrop = false,
     renderMode,
@@ -1495,7 +1498,7 @@ export const GlassSurface = React.memo(function GlassSurface({
                         style={[styles.contentAboveGlassMeasure, { opacity: 0 }]}
                     >
                         <GlassMeasureOnlyContext.Provider value={true}>
-                            {children}
+                            {measurementContent ?? children}
                         </GlassMeasureOnlyContext.Provider>
                     </View>
                 ) : children}

@@ -172,6 +172,9 @@ export const SearchBar = React.memo(function SearchBar({
                     positioning={theme.presentation.search.defaultMode}
                     sampling={usesGlassMaterial ? glassRenderMode ?? 'backdrop' : 'local'}
                     contentPlacement={usesGlassMaterial && glassRenderMode !== 'local' ? 'aboveGlass' : 'inFlow'}
+                    // A second auto-focusing input in the hidden measurement
+                    // tree steals focus and emits blur from the visible field.
+                    measurementContent={<View style={{ height: c.minHeight }} />}
                     // TextInput must remain in the measured in-flow surface on
                     // Android; the portal content path drops its editable child
                     // when this component has no route-capture scope.
@@ -199,7 +202,7 @@ export const SearchBar = React.memo(function SearchBar({
                     }}
                 >
                     <View
-                        style={{ flex: 1, flexDirection: 'row', alignItems: 'center' }}
+                        style={{ flex: 1, minHeight: c.minHeight, flexDirection: 'row', alignItems: 'center' }}
                         onTouchStart={onPress ? undefined : (event) => pressMotion.onPressIn(event)}
                         onTouchMove={onPress ? undefined : pressMotion.onTouchMove}
                         onTouchEnd={onPress ? undefined : pressMotion.onPressOut}

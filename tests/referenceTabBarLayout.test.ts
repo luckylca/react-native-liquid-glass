@@ -24,3 +24,15 @@ test('reference glass selection lens has one owner for tab travel', () => {
     assert.match(lens, /portalTranslateX=\{panelOffset\}/);
     assert.doesNotMatch(lens, /portalTranslateX=\{indicatorOffsetX/);
 });
+
+test('floating tab lens records its icon row without recursively recording itself', () => {
+    const floating = readFileSync(join(import.meta.dirname, '../src/GlassTabBar.tsx'), 'utf8');
+    const captured = floating.match(/<RouteGlassCaptureSource[\s\S]*?<\/RouteGlassCaptureSource>/)?.[0];
+    assert.ok(captured);
+    assert.match(captured, /renderTabItems\(true\)/);
+    assert.match(captured, /providerIdOverride=\{samplingProviderId\}/);
+    assert.doesNotMatch(captured, /NativeGlassSurface|variant="tabSelectionLens"/);
+    const lens = floating.match(/<NativeGlassSurface[\s\S]*?\/>/)?.[0];
+    assert.ok(lens);
+    assert.match(lens, /providerId=\{tabSceneProviderId\}/);
+});
