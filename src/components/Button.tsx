@@ -2,7 +2,8 @@ import { PressIndication, Text } from '../primitives';
 import { GlassSurface, useGlassInsideScroll } from '../GlassSurface';
 import { useGlassButtonGesture, useGlassPressMotion } from '../useGlassPressMotion';
 import { useTheme } from '../theme';
-import { useSurfaceEnvironment } from './SurfaceEnvironmentContext';
+import { useIsInsideDialog, useSurfaceEnvironment } from './SurfaceEnvironmentContext';
+import { DialogAction } from './DialogAction';
 import { memo } from 'react';
 import type { ReactNode } from 'react';
 import { View } from 'react-native';
@@ -37,7 +38,12 @@ export interface AppButtonProps {
     children?: ReactNode;
 }
 
-export const Button = memo(function Button({ type = 'default', onPress, disabled, style, contentStyle, children }: AppButtonProps) {
+export const Button = memo(function Button(props: AppButtonProps) {
+    const inDialog = useIsInsideDialog();
+    return inDialog ? <DialogAction {...props} /> : <DefaultButton {...props} />;
+});
+
+const DefaultButton = memo(function DefaultButton({ type = 'default', onPress, disabled, style, contentStyle, children }: AppButtonProps) {
     const theme = useTheme();
     const embeddedInGlassOverlay = useSurfaceEnvironment() === 'glassOverlay';
     const c = theme.components.button;

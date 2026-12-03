@@ -11,6 +11,7 @@ import re
 import subprocess
 import time
 import xml.etree.ElementTree as ET
+import zipfile
 
 PACKAGE = "com.newhu.liquidglassdemo"
 ROOT = Path(__file__).resolve().parents[2]
@@ -24,6 +25,34 @@ def command(args, **kwargs):
 def digest(path):
     with path.open("rb") as stream:
         return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def verify_demo_bundle(apk, package, android):
+    """Reject Gradle's stale node_modules JS even when native compilation ran."""
+    bundle = android / "app/build/generated/assets/createBundleReleaseJsAndAssets/index.android.bundle"
+    sourcemap = android / "app/build/generated/sourcemaps/react/release/index.android.bundle.map"
+    with zipfile.ZipFile(apk) as archive:
+        apk_bundle_hash = hashlib.sha256(archive.read("assets/index.android.bundle")).hexdigest()
+    if digest(bundle) != apk_bundle_hash:
+        raise RuntimeError("APK JS does not match the current build; use its original --source-manifest")
+    data = json.loads(sourcemap.read_text(encoding="utf-8"))
+    marker = "/node_modules/@newhu/react-native-liquid-glass/"
+    checked = 0
+    for name, content in zip(data["sources"], data["sourcesContent"]):
+        if marker not in name.replace("\\", "/") or content is None:
+            continue
+        relative = name.replace("\\", "/").split(marker, 1)[1]
+        source = (package / relative).resolve()
+        if not source.is_relative_to(package.resolve()):
+            raise RuntimeError("Invalid source-map package path")
+        current = source.read_text(encoding="utf-8").replace("\r\n", "\n")
+        if current != content.replace("\r\n", "\n"):
+            raise RuntimeError(f"Stale JS bundle: {relative}; force :app:createBundleReleaseJsAndAssets --rerun-tasks before assembleRelease")
+        checked += 1
+    if not checked:
+        raise RuntimeError("No packed component sources found in the build source map")
+    return {"apk_js_sha256": apk_bundle_hash, "source_map_sha256": digest(sourcemap),
+            "verified_package_js_modules": checked}
 
 
 def main():
@@ -89,6 +118,8 @@ def main():
             shell("settings", "put", "global", "newhu_glass_detailed_trace", previous_detailed)
     atexit.register(restore_detailed)
     pkg = ROOT / "example/node_modules/@newhu/react-native-liquid-glass"
+    bundle_verification = (None if args.source_manifest else
+                           verify_demo_bundle(args.apk, pkg, ROOT / "example/android"))
     source_hashes = {}
     for directory in (pkg / "android-core/src", pkg / "android/src", pkg / "src"):
         for file in directory.rglob("*"):
@@ -99,12 +130,14 @@ def main():
         if previous["apk_sha256"] != expected:
             raise RuntimeError("source manifest belongs to a different APK")
         source_hashes = previous["package_source_sha256"]
+        bundle_verification = previous.get("bundle_verification")
     (out / "manifest.json").write_text(json.dumps({
         "device": args.device, "apk_sha256": expected, "installed_apk_sha256": actual,
         "head": command(["git", "-C", str(ROOT), "rev-parse", "HEAD"], capture_output=True).stdout.decode().strip(),
         "dirty": command(["git", "-C", str(ROOT), "status", "--short"], capture_output=True).stdout.decode("utf-8"),
         "model": shell("getprop", "ro.product.model"), "screen_size": shell("wm", "size"),
         "package_source_sha256": source_hashes,
+        "bundle_verification": bundle_verification,
         "page_sha256": digest(ROOT / "example/PerfBenchmarkPage.tsx"),
         "global_telemetry": shell("settings", "get", "global", "newhu_glass_telemetry"),
         "detailed_optics_trace": not args.minimal_optics_trace,

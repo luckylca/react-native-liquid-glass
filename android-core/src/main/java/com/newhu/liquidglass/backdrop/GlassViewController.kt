@@ -1212,10 +1212,12 @@ public class GlassViewController(private val host: View) {
                     frame.surfaceColor = Color.TRANSPARENT
                 }
                 3 -> {
-                    // Keep the reference lens active at rest. The pinned
-                    // WebGL indicator always refracts its backdrop (10/-14dp);
-                    // interaction progress animates its rim and dim overlay.
+                    // Both pinned references multiply lens depth/amount by
+                    // press progress. Full refraction at rest pulled a second
+                    // copy of the selected glyph into the capsule's top edge.
                     frame.blurRadiusPx = 0f
+                    frame.refractionHeightPx *= progress
+                    frame.refractionAmountPx *= progress
                     frame.highlightAlpha = highlightAlpha * progress
                     frame.innerShadowStrength *= progress
                     frame.outerShadowAlpha *= progress

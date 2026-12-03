@@ -22,6 +22,7 @@ import {
 } from '../GlassSurface';
 import { useGlassKnobMotion } from '../useGlassKnobMotion';
 import { pointerXInView } from '../pointerGeometry';
+import type { GlassMaterialTokens } from '../types';
 
 /**
  * Reference-parity Liquid Glass bottom tab bar.
@@ -125,13 +126,6 @@ export const ReferenceTabBar = memo(function ReferenceTabBar({
     const fraction = useSharedValue(selectedIndex);
     const pressProgress = useSharedValue(0);
     const panelOffset = useSharedValue(0);
-    const indicatorOffsetX = useDerivedValue(() =>
-        fraction.value * Math.max(w.value - indicatorInset * 2, 0) / count,
-    );
-    // The native TAB_LENS motion driver owns the lens's actual View translation.
-    // Keep the React accent mask on `fraction` and let the native TAB_LENS motion
-    // driver own selection travel. The portal only receives the separate 4dp
-    // whole-panel deformation used while the user drags the bar.
     const containerScale = useDerivedValue(() => 1 + 16 / Math.max(w.value, 1) * pressProgress.value);
     const moved = useSharedValue(0);
     const gestureFinished = useSharedValue(false);
@@ -315,9 +309,10 @@ export const ReferenceTabBar = memo(function ReferenceTabBar({
                 const index = Math.max(0, Math.min(count - 1, Math.floor((localX - indicatorInset) / step)));
                 fraction.value = withSpring(index, VALUE_SPRING);
                 panelOffset.value = withSpring(0, { damping: 34.64, stiffness: 300, mass: 1 });
-                pressProgress.value = withSpring(1, PRESS_SPRING);
+                pressProgress.value = withSpring(0, PRESS_SPRING);
                 runOnJS(commit)(index);
-                runOnJS(triggerTapPulseMotion)(index);
+                runOnJS(releaseNativeMotion)(index);
+                runOnJS(endCaptureWindow)(450);
             })
             .onFinalize((_event, success) => {
                 if (!success && !panActivated.value && !gestureFinished.value) {
@@ -344,89 +339,27 @@ export const ReferenceTabBar = memo(function ReferenceTabBar({
     }, [beginCaptureWindow, commit, fraction, pressProgress, triggerTapPulseMotion]);
 
     const sceneRevision = `${selectedIndex}:${width}:${height}:${dark ? 'd' : 'l'}:${items.map((item) => item.label).join('|')}`;
-    const activeMaskStyle = useAnimatedStyle(() => ({
-        transform: [{ translateX: indicatorOffsetX.value }],
-    }), [indicatorOffsetX]);
-    // The clipped accent row must keep the full tab-bar width while its mask
-    // follows the selected cell. Without this counter-translation the row is
-    // laid out at the mask's one-tab width: the selected cell is clipped away
-    // and the glass indicator covers the black label with no blue copy beneath.
-    const activeRowStyle = useAnimatedStyle(() => ({
-        transform: [{ translateX: -indicatorOffsetX.value }],
-    }), [indicatorOffsetX]);
     const tabPressStyle = useAnimatedStyle(() => ({
         transform: [{ scale: 1 + 0.2 * pressProgress.value }],
     }), [pressProgress]);
-
-    const activeAccentCopy = width > 0 ? (
-        <Animated.View
-            pointerEvents="none"
-            accessible={false}
-            accessibilityElementsHidden
-            importantForAccessibility="no-hide-descendants"
-            style={StyleSheet.absoluteFillObject}
-        >
-            <Animated.View
-                pointerEvents="none"
-                style={[
-                    {
-                        position: 'absolute',
-                        left: indicatorInset,
-                        top: indicatorInset,
-                        width: indicatorW,
-                        height: height - indicatorInset * 2,
-                        borderRadius: (height - indicatorInset * 2) / 2,
-                        overflow: 'hidden',
-                    },
-                    activeMaskStyle,
-                ]}
-            >
-                <Animated.View
-                    style={[
-                        {
-                            width: Math.max(width - indicatorInset * 2, 0),
-                            height: '100%',
-                            flexDirection: 'row',
-                        },
-                        activeRowStyle,
-                    ]}
-                >
-                    {items.map((item, index) => (
-                        <Animated.View key={`accent-overlay-${item.label}-${index}`} style={[styles.tab, tabPressStyle]}>
-                            <View style={styles.iconBox}>
-                                {renderIcon
-                                    ? renderIcon(index, true)
-                                    : <FlightIcon size={24} color={accent} />}
-                            </View>
-                            <Text size={12} color={accent} style={styles.label}>{item.label}</Text>
-                        </Animated.View>
-                    ))}
+    const containerMaterial = useMemo<Partial<GlassMaterialTokens>>(() => ({
+        opticsModel: 'referenceParity', referenceHighlightStyle: 'default', referenceDepthEffect: true,
+        radius: height / 2, blurRadius: 8, refractionHeight: 24, refractionAmount: -24,
+        saturation: 1.5, chromaticAberration: 0, highlightAlpha: 0.5, highlightWidth: 0.5,
+        innerShadowStrength: 0, shadowOpacity: 0.1, shadowRadius: 24, shadowOffsetY: 4,
+        surfaceColor: { light: containerColor, dark: containerColor },
+    }), [containerColor, height]);
+    const renderTabRow = (tinted: boolean) => (
+        <View pointerEvents="none" accessible={false} accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
+            style={[StyleSheet.absoluteFillObject, { padding: indicatorInset, flexDirection: 'row' }]}>
+            {items.map((item, index) => (
+                <Animated.View key={`${item.label}-${index}`} style={[styles.tab, tinted ? tabPressStyle : undefined]}>
+                    <View style={styles.iconBox}>
+                        {renderIcon ? renderIcon(index, tinted) : <FlightIcon size={24} color={tinted ? accent : contentColor} />}
+                    </View>
+                    <Text size={12} color={tinted ? accent : contentColor} style={styles.label}>{item.label}</Text>
                 </Animated.View>
-            </Animated.View>
-        </Animated.View>
-    ) : null;
-
-    const tabPortalVisualContent = (
-        <View
-            pointerEvents="none"
-            accessible={false}
-            accessibilityElementsHidden
-            importantForAccessibility="no-hide-descendants"
-            style={StyleSheet.absoluteFillObject}
-        >
-            <View style={[StyleSheet.absoluteFillObject, { padding: indicatorInset, flexDirection: 'row' }]}>
-                {items.map((item, index) => (
-                    <Animated.View key={`base-${item.label}-${index}`} style={[styles.tab, tabPressStyle]}>
-                        <View style={styles.iconBox}>
-                            {renderIcon
-                                ? renderIcon(index, false)
-                                : <FlightIcon size={24} color={contentColor} />}
-                        </View>
-                        <Text size={12} color={contentColor} style={styles.label}>{item.label}</Text>
-                    </Animated.View>
-                ))}
-            </View>
-            {activeAccentCopy}
+            ))}
         </View>
     );
     return (
@@ -445,41 +378,40 @@ export const ReferenceTabBar = memo(function ReferenceTabBar({
                     sourceRevision={sceneRevision}
                     style={{ borderRadius: height / 2 }}
                 >
+                    {/* This complete tinted row belongs only to the sampled scene.
+                        The visible opaque backdrop body below covers it on screen;
+                        the travelling lens alone reads it through this provider. */}
                     <GlassSurface
                         variant="control"
                         positioning="inFlow"
                         sampling="backdrop"
                         providerIdOverride={parentSceneId}
                         inlineBackdrop
-                        interactive={false}
                         pointerEvents="none"
-                        portalContent={tabPortalVisualContent}
                         portalTranslateX={panelOffset}
                         portalScaleX={containerScale}
                         portalScaleY={containerScale}
-                        zIndex={1}
-                        materialOverrides={{
-                            opticsModel: 'referenceParity',
-                            referenceHighlightStyle: 'default',
-                            referenceDepthEffect: true,
-                            radius: height / 2,
-                            blurRadius: 8,
-                            refractionHeight: 24,
-                            refractionAmount: -24,
-                            saturation: 1.5,
-                            chromaticAberration: 0,
-                            highlightAlpha: 0.5,
-                            highlightWidth: 0.5,
-                            innerShadowStrength: 0,
-                            shadowOpacity: 0.1,
-                            shadowRadius: 24,
-                            shadowOffsetY: 4,
-                            surfaceColor: { light: containerColor, dark: containerColor },
-                        }}
+                        materialOverrides={containerMaterial}
                         style={[StyleSheet.absoluteFill, { borderRadius: height / 2 }]}
                     >
-                        {tabPortalVisualContent}
+                        {renderTabRow(true)}
                     </GlassSurface>
+                </RouteGlassCaptureSource>
+                <GlassSurface
+                    variant="control"
+                    positioning="inFlow"
+                    sampling="backdrop"
+                    providerIdOverride={parentSceneId}
+                    inlineBackdrop
+                    pointerEvents="none"
+                    portalTranslateX={panelOffset}
+                    portalScaleX={containerScale}
+                    portalScaleY={containerScale}
+                    materialOverrides={containerMaterial}
+                    style={[StyleSheet.absoluteFill, { borderRadius: height / 2 }]}
+                >
+                    {renderTabRow(false)}
+                </GlassSurface>
                     {width > 0 ? (
                         <GlassSurface
                             variant="tabSelectionLens"
@@ -526,7 +458,6 @@ export const ReferenceTabBar = memo(function ReferenceTabBar({
                             }}
                         />
                     ) : null}
-                </RouteGlassCaptureSource>
             </RouteGlassCaptureScope>
             <GestureDetector gesture={interactionGesture}>
                 <View
@@ -566,22 +497,21 @@ const styles = StyleSheet.create({
         flex: 1,
         alignItems: 'center',
     },
-    // Faithful to the reference Column(spacedBy(2dp), CenterVertically) inside
-    // the 56dp tab area: 28dp icon layout box at y=7 (glyph 24dp at y=9) and a
-    // 12px label whose canvas baseline lands at y=43.5.
+    // 28dp icon layout box with a centred 24dp glyph, then a 2dp gap and
+    // a 14dp line box for the 12sp label; the group is centred in 56dp.
     iconBox: {
         position: 'absolute',
-        top: 7,
-        width: 24,
-        height: 24,
+        top: 6,
+        width: 28,
+        height: 28,
         alignItems: 'center',
         justifyContent: 'center',
     },
     label: {
         position: 'absolute',
-        top: 33,
+        top: 36,
         textAlign: 'center',
-        lineHeight: 12,
+        lineHeight: 14,
         includeFontPadding: false,
     },
     accessibilityTabs: {

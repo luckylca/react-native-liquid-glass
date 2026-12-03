@@ -1,30 +1,14 @@
-import { Text } from '../primitives';
-import { GlassOverlay, GlassSurface } from '../GlassSurface';
-import { GlassOverlayContentScope } from './SurfaceEnvironmentContext';
+import { GlassOverlay } from '../GlassSurface';
+import { DialogContent } from './DialogContent';
 import { dialogContentExit, dialogDimEnter, dialogDimExit, dialogLargeEnter } from '../motion';
 import { useReducedMotionPreference } from '../motion/MotionProvider';
 import { useTheme } from '../theme';
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { BackHandler, Modal, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { BackHandler, Modal, Pressable, StyleSheet, useWindowDimensions } from 'react-native';
 import Animated, { runOnJS, useAnimatedStyle, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
 
-/**
- * Design System Dialog (Miuix DialogContentLayout + OverlayDialog).
- *
- * Visual reference:
- *   miuix-vue/src/components/dialog/Dialog.vue (DialogContentLayout.kt)
- *
- * Two forms, switched by isLargeScreen() (windowH ≥ 480 && windowW ≥ 840):
- *   large  — centred, scale 0.8→1 spring (folmeSpringByResponse(0.9,0.3)).
- *   mobile — bottom-aligned, slide up the FULL viewport height
- *            (folmeSpring(0.88,450)); opacity fixed at 1.
- * Content: maxWidth 420, insideMargin 24, cornerRadius coerceAtLeast(32);
- * large maxHeight = viewportH·2/3. title title4(18) Medium centered onBackground
- * mb 12; summary body1(16) centered onSurfaceSecondary mb 12; bg background.
- * Animations: exit content tween 260ms DecelerateEasing(1.5); dim in/out tween
- * 300/250ms DecelerateEasing(1.5). outsideMargin 12.
- */
+/** Centered Liquid Glass dialog; its card and actions also power inline previews. */
 
 export interface AppDialogProps {
     visible?: boolean;
@@ -44,13 +28,17 @@ export const Dialog = React.memo(function Dialog({ visible = false, onClose, tit
     // stops native sampling and the surface falls back to its own tint.
     const usesGlassMaterial = theme.glass.enabled;
     const reducedMotion = useReducedMotionPreference();
-    const dialogBackground = usesGlassMaterial ? 'transparent' : theme.colors.surfaceContainer;
     const c = theme.components.dialog;
     const { width: windowW, height: windowH } = useWindowDimensions();
 
     // Mounted stays true while the exit animation plays, so the Modal is still
     // on screen when visible flips false.
     const [rendered, setRendered] = useState(visible);
+    const visibleRef = useRef(visible);
+    visibleRef.current = visible;
+    const finishClose = useCallback(() => {
+        if (!visibleRef.current) setRendered(false);
+    }, []);
 
     const isLarge = windowW >= LARGE_MIN_WIDTH && windowH >= LARGE_MIN_HEIGHT;
 
@@ -70,17 +58,17 @@ export const Dialog = React.memo(function Dialog({ visible = false, onClose, tit
         } else if (rendered) {
             // Exit: content tween 260ms Decelerate(1.5), dim 250ms.
             const finish = (finished: boolean | undefined) => {
-                if (finished) runOnJS(setRendered)(false);
+                if (finished) runOnJS(finishClose)();
             };
-            dimOpacity.value = withTiming(0, reducedMotion ? { duration: 100 } : dialogDimExit, finish);
-            largeOpacity.value = withTiming(0, reducedMotion ? { duration: 100 } : dialogContentExit);
+            dimOpacity.value = withTiming(0, reducedMotion ? { duration: 100 } : dialogDimExit);
+            largeOpacity.value = withTiming(0, reducedMotion ? { duration: 100 } : dialogContentExit, finish);
             largeScale.value = reducedMotion ? 1 : withTiming(0.8, dialogContentExit);
         }
-    }, [visible, rendered, reducedMotion, dimOpacity, largeOpacity, largeScale]);
+    }, [visible, rendered, reducedMotion, dimOpacity, largeOpacity, largeScale, finishClose]);
 
     const dimStyle = useAnimatedStyle(() => ({
         opacity: dimOpacity.value,
-        backgroundColor: theme.colors.windowDimming,
+        backgroundColor: theme.dark ? 'rgba(18,18,18,0.56)' : 'rgba(41,41,58,0.23)',
     }));
 
     const largeStyle = useAnimatedStyle(() => ({
@@ -107,57 +95,20 @@ export const Dialog = React.memo(function Dialog({ visible = false, onClose, tit
 
     const content = (
                 <Animated.View
-                    style={[{ flex: 1, padding: c.outsideMargin, justifyContent: 'center' }, dimStyle]}
+                    style={{ flex: 1, padding: 40, justifyContent: 'center' }}
                 >
+                    <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFillObject, dimStyle]} />
                     <Pressable style={StyleSheet.absoluteFill} onPress={handleBackdrop} />
-                    <Animated.View style={largeStyle}>
-                        <GlassSurface
-                            variant="dialog"
-                            positioning="floating"
-                            sampling="backdrop"
-                            inlineBackdrop
-                            intrinsicInlineBackdrop
-                            placement="center"
-                            bottomInset={c.outsideMargin}
-                            zIndex={101}
+                    <Animated.View style={[{ width: '100%', maxWidth: c.maxWidth, alignSelf: 'center' }, largeStyle]}>
+                        <DialogContent
+                            title={title}
+                            summary={summary}
                             style={{
-                                alignSelf: 'center',
-                                width: '100%',
-                                maxWidth: c.maxWidth,
-                                maxHeight: isLarge ? (windowH * 2) / 3 : windowH - c.outsideMargin * 2,
-                                borderRadius: c.radius,
-                                backgroundColor: dialogBackground,
-                                overflow: 'hidden',
+                                maxHeight: isLarge ? (windowH * 2) / 3 : windowH - 80,
                             }}
-                            contentStyle={{
-                                width: '100%',
-                                maxHeight: isLarge ? (windowH * 2) / 3 : windowH - c.outsideMargin * 2,
-                                padding: c.padding,
-                                overflow: 'hidden',
-                            }}
-                            placeholderChildren={null}
                         >
-                            {title != null && (
-                                <Text type="title4" weight="medium" color={usesGlassMaterial ? theme.colors.onGlass : theme.colors.onBackground} style={{ marginBottom: theme.spacing.md, textAlign: 'center' }}>
-                                    {title}
-                                </Text>
-                            )}
-                            {summary != null && (
-                                <Text type="body1" color={usesGlassMaterial ? theme.colors.onGlassSecondary : theme.colors.onSurfaceSecondary} style={{ marginBottom: theme.spacing.md, textAlign: 'center' }}>
-                                    {summary}
-                                </Text>
-                            )}
-                            {/* Same scope as BottomSheet: the card is already a
-                                glass surface, so its children must not nest a
-                                second glass control. Nested glass buttons were
-                                unreachable for touch, which is why the dialog's
-                                buttons never showed any press feedback. */}
-                            <GlassOverlayContentScope>
-                                <View>
-                                    {typeof children === 'function' ? (children as (close: () => void) => ReactNode)(handleClose) : children}
-                                </View>
-                            </GlassOverlayContentScope>
-                        </GlassSurface>
+                            {typeof children === 'function' ? (children as (close: () => void) => ReactNode)(handleClose) : children}
+                        </DialogContent>
                     </Animated.View>
                 </Animated.View>
     );
@@ -175,4 +126,4 @@ export const Dialog = React.memo(function Dialog({ visible = false, onClose, tit
         </Modal>
     );
 });
-Dialog.displayName = 'HyperDialog';
+Dialog.displayName = 'Dialog';

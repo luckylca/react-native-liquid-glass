@@ -5,13 +5,16 @@ import test from 'node:test';
 
 const source = readFileSync(join(import.meta.dirname, '../src/components/ReferenceTabBar.tsx'), 'utf8');
 
-test('reference tab accent copy keeps full row width, counter-translates, and stays inside the lens capture source', () => {
-    assert.match(source, /width:\s*Math\.max\(width\s*-\s*indicatorInset\s*\*\s*2,\s*0\)/);
-    assert.match(source, /translateX:\s*-indicatorOffsetX\.value/);
-    assert.match(source, /overflow:\s*'hidden'/);
-    assert.equal((source.match(/\{activeAccentCopy\}/g) ?? []).length, 1);
-    assert.match(source, /RouteGlassCaptureSource[\s\S]*?tabPortalVisualContent[\s\S]*?variant="tabSelectionLens"/);
-    assert.match(source, /pointerEvents="none"[\s\S]*?activeAccentCopy/);
+test('tab lens samples a complete accent scene without capturing the visible base row or itself', () => {
+    const captured = source.match(/<RouteGlassCaptureSource[\s\S]*?<\/RouteGlassCaptureSource>/)?.[0];
+    assert.ok(captured);
+    assert.match(captured, /renderTabRow\(true\)/);
+    assert.match(captured, /providerIdOverride=\{parentSceneId\}/);
+    assert.doesNotMatch(captured, /renderTabRow\(false\)|variant="tabSelectionLens"/);
+    const afterCapture = source.slice(source.indexOf('</RouteGlassCaptureSource>'));
+    assert.match(afterCapture, /renderTabRow\(false\)/);
+    assert.match(afterCapture, /variant="tabSelectionLens"/);
+    assert.doesNotMatch(source, /activeMaskStyle|activeRowStyle/);
 });
 
 test('reference glass selection lens has one owner for tab travel', () => {

@@ -57,7 +57,7 @@ const ACCENT_DARK = '#0091FF';
 /** Reference container: 0xFFFAFAFA @ 0.4 light, 0xFF121212 @ 0.4 dark. */
 const CONTAINER_LIGHT = 'rgba(250,250,250,0.4)';
 const CONTAINER_DARK = 'rgba(18,18,18,0.4)';
-const VALUE_SPRING = { damping: 2 * Math.sqrt(300), stiffness: 300, mass: 1 };
+const VALUE_SPRING = { damping: 2 * Math.sqrt(1000), stiffness: 1000, mass: 1 };
 const PRESS_SPRING = { damping: 2 * Math.sqrt(1000), stiffness: 1000, mass: 1 };
 
 export const GlassTabBar = memo(function GlassTabBar({
@@ -454,18 +454,19 @@ export const GlassTabBar = memo(function GlassTabBar({
                         opticsModel: 'referenceParity',
                         referenceHighlightStyle: 'default',
                         referenceInteractionProfile: 'tab',
+                        referenceDepthEffect: true,
                         radius: lensHeight / 2,
                         blurRadius: 0,
                         refractionHeight: 10,
                         refractionAmount: -14,
                         saturation: 1,
                         chromaticAberration: 1,
-                        highlightAlpha: 1,
-                        highlightWidth: 0.5 / 1.5,
-                        innerShadowStrength: 0.15,
-                        shadowOpacity: 0.05,
-                        shadowRadius: 8,
-                        shadowOffsetY: 4 / 6,
+                        highlightAlpha: 0.5,
+                        highlightWidth: 0.5,
+                        innerShadowStrength: 0.3,
+                        shadowOpacity: 0.1,
+                        shadowRadius: 24,
+                        shadowOffsetY: 4,
                         // Reference lens veil: black @ 0.1 in light, white @ 0.1 in dark,
                         // faded to nothing as the press builds. An opaque surface colour
                         // with a partial tint alpha painted a solid capsule instead.

@@ -9,6 +9,7 @@ import {
     Card,
     Checkbox,
     Dialog,
+    DialogContent,
     Divider,
     GlassButton,
     GlassFab,
@@ -603,99 +604,20 @@ function TabsPage({ selected, onSelect, selectedSecond, onSelectSecond }: { sele
     );
 }
 
-function DialogActionPill({
-    label,
-    backgroundColor,
-    textColor,
-    onPress,
-}: {
-    label: string;
-    backgroundColor: string;
-    textColor: string;
-    onPress: () => void;
-}) {
-    const press = useSharedValue(0);
-    const tap = useMemo(() => Gesture.Tap()
-        .maxDuration(60_000)
-        .onBegin(() => {
-            press.value = withSpring(1, { damping: 28, stiffness: 520, mass: 1 });
-        })
-        .onEnd((_event, success) => {
-            if (success) runOnJS(onPress)();
-        })
-        .onFinalize(() => {
-            press.value = withSpring(0, { damping: 26, stiffness: 460, mass: 1 });
-        }), [onPress, press]);
-    const pillStyle = useAnimatedStyle(() => ({
-        transform: [{ scale: 1 - 0.05 * press.value }],
-    }), [press]);
-    const veilStyle = useAnimatedStyle(() => ({
-        opacity: 0.16 * press.value,
-    }), [press]);
-    return (
-        <GestureDetector gesture={tap}>
-            <Animated.View
-                accessible
-                accessibilityRole="button"
-                accessibilityLabel={label}
-                collapsable={false}
-                style={[styles.dialogAction, { backgroundColor, overflow: 'hidden' }, pillStyle]}
-            >
-                <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFillObject, { backgroundColor: '#FFFFFF' }, veilStyle]} />
-                <Text size={16} weight="medium" color={textColor}>{label}</Text>
-            </Animated.View>
-        </GestureDetector>
-    );
-}
-
 function DialogPage() {
     const theme = useLiquidGlassTheme();
     return (
         <View style={[styles.dialogScrim, { backgroundColor: theme.dark ? 'rgba(18,18,18,0.56)' : 'rgba(41,41,58,0.23)' }]}>
-            <GlassSurface
-                variant="dialog"
-                sampling="backdrop"
-                samplingSource="routeScene"
-                contentPlacement="aboveGlass"
-                materialOverrides={{
-                    opticsModel: 'referenceParity',
-                    referenceHighlightStyle: 'plain',
-                    radius: 48,
-                    surfaceColor: { light: 'rgba(250,250,250,0.6)', dark: 'rgba(18,18,18,0.4)' },
-                    opacity: 1,
-                    blurRadius: theme.dark ? 8 : 16,
-                    refractionHeight: 24,
-                    refractionAmount: -48,
-                    saturation: 1.5,
-                    chromaticAberration: 0,
-                    highlightAlpha: 0.38,
-                    highlightWidth: 0.5,
-                    innerShadowStrength: 0,
-                    shadowOpacity: 0.1,
-                    shadowRadius: 24,
-                    shadowOffsetY: 4,
-                }}
-                style={[styles.dialogCard, { height: 276 }]}
+            <DialogContent
+                title="Dialog Title"
+                summary="Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris nisi ut aliquip ex ea commodo consequat."
+                summaryNumberOfLines={5}
             >
-                <Text size={24} weight="medium" color={theme.dark ? '#FFFFFF' : '#000000'} style={{ paddingHorizontal: 28, paddingTop: 24 }}>Dialog Title</Text>
-                <Text numberOfLines={5} ellipsizeMode="clip" size={14} color={theme.dark ? 'rgba(255,255,255,0.78)' : 'rgba(0,0,0,0.68)'} style={[styles.dialogBody, { paddingTop: 22, letterSpacing: -0.3 }]}>
-                    {'Lorem ipsum dolor sit amet,\nconsectetur adipiscing elit, sed do\neiusmod tempor incididunt ut labore\net dolore magna aliqua. Ut enim ad\nminim veniam, quis nostrud'}
-                </Text>
                 <View style={styles.dialogActions}>
-                    <DialogActionPill
-                        label="Cancel"
-                        backgroundColor={theme.dark ? 'rgba(18,18,18,0.2)' : 'rgba(250,250,250,0.2)'}
-                        textColor={theme.dark ? '#FFFFFF' : '#000000'}
-                        onPress={() => {}}
-                    />
-                    <DialogActionPill
-                        label="Okay"
-                        backgroundColor="#0088FF"
-                        textColor="#FFFFFF"
-                        onPress={() => {}}
-                    />
+                    <Button style={{ flex: 1 }} onPress={() => {}}>Cancel</Button>
+                    <Button type="primary" style={{ flex: 1 }} onPress={() => {}}>Okay</Button>
                 </View>
-            </GlassSurface>
+            </DialogContent>
         </View>
     );
 }
@@ -1723,10 +1645,7 @@ const styles = StyleSheet.create({
     toggleCard: { padding: 24, borderRadius: 32 },
     sliderCard: { padding: 24, borderRadius: 32 },
     dialogScrim: { flex: 1, justifyContent: 'center', paddingHorizontal: 40, paddingBottom: 8 },
-    dialogCard: { width: '100%', borderRadius: 48, overflow: 'hidden' },
-    dialogBody: { paddingHorizontal: 24, paddingTop: 12, paddingBottom: 12, lineHeight: 20 },
-    dialogActions: { flexDirection: 'row', gap: 16, paddingHorizontal: 24, paddingTop: 12, paddingBottom: 24 },
-    dialogAction: { flex: 1, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center' },
+    dialogActions: { flexDirection: 'row', gap: 16 },
     adaptiveLens: { width: 160, height: 160, borderRadius: 24, alignItems: 'center', justifyContent: 'center', backgroundColor: 'transparent' },
     adaptiveLensContent: { width: 160, height: 160, borderRadius: 24, alignItems: 'center', justifyContent: 'center' },
     magnifierCard: { position: 'relative', padding: 24, borderRadius: 32, overflow: 'visible', transform: [{ translateY: -2 }] },

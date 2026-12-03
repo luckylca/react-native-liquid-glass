@@ -80,6 +80,24 @@ cd example && npm install && npx expo run:android
 
 See `example/README.md` for the config-plugin reference and tarball workflow.
 
+### Dialogs
+
+`Dialog` owns its glass card, dimming, enter/exit motion and dismissal. `Button`
+inside it automatically uses the solid dialog capsule and its press/drag spring;
+the consumer supplies ordinary state and callbacks:
+
+```tsx
+import { Button, Dialog } from '@newhu/react-native-liquid-glass';
+
+<Dialog visible={open} onClose={() => setOpen(false)} title="Confirm" summary="Continue with this action?">
+  <Button type="primary" onPress={() => setOpen(false)}>Okay</Button>
+</Dialog>
+```
+
+`DialogContent` exposes the same card without mounting an overlay, useful for
+an inline preview. `DialogAction` exposes the solid capsule on its own. Neither
+requires consumer animation worklets or native renderer configuration.
+
 Add the config plugin to `app.json`:
 
 ```json

@@ -34,8 +34,24 @@ the package root. Regenerate it after changing the package:
 cd ..
 mkdir -p example/vendor
 npm pack --pack-destination example/vendor
-cd example && npm install --force
+cd example && npm install ./vendor/newhu-react-native-liquid-glass-0.2.0.tgz
 ```
+
+For an Android Release after replacing the tarball, explicitly rebuild the JS
+bundle. Gradle excludes node_modules from its normal JS input tracking and can
+otherwise ship old component JS while rebuilding native code:
+
+```powershell
+cd android
+.\gradlew.bat :app:createBundleReleaseJsAndAssets --rerun-tasks '-PreactNativeArchitectures=arm64-v8a'
+.\gradlew.bat assembleRelease '-PreactNativeArchitectures=arm64-v8a'
+```
+
+The component-owned `scripts/performance/run-expo-perf.py` verifies the APK bundle
+against the build output and compares its source map with the installed package
+before measuring. The catalog uses the public `ReferenceTabBar`, `DialogContent`
+and `Button` implementations; it does not implement its own optical renderer or
+dialog action motion.
 
 ## Why a tarball instead of `file:..`
 

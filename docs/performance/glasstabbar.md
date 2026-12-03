@@ -3,9 +3,10 @@
 Pinned reference: `AndroidLiquidGlass/app/src/commonMain/kotlin/com/kyant/backdrop/catalog/components/LiquidBottomTabs.kt`
 at the commit recorded in `THIRD_PARTY_NOTICES.md`.
 
-Exported as `GlassReferenceTabBar` because `GlassTabBar` already names the
-Reanimated-driven bar; this one runs on the shared motion driver, which is the single
-writer of the selection fraction.
+The catalog uses the public `ReferenceTabBar`; the index-based API is exported
+as `GlassReferenceTabBar`. `GlassTabBar` is the application's floating bar API.
+The native motion driver owns the travelling lens. The complete accent scene
+stays registered with the bar; only the native lens travels across it.
 
 ## The three layers
 
@@ -15,25 +16,27 @@ getting their roles right:
 1. **Capsule** (64dp, 4dp padding) — glass, samples the scene. `blur 8dp`,
    `lens 24/24`, `vibrancy`, scale `lerp(1, 1+16dp/width, press)`.
 2. **Plain row** — the tab icons and labels in the content colour, no glass.
-3. **Accent copy + lens** — the same row tinted with the accent colour, clipped to a
-   one-tab-wide capsule that translates with the selection, and the travelling glass
-   above it (`lens 10/14`, chromatic aberration, no blur at rest).
+3. **Accent scene + lens** — a complete accent-coloured row is captured over
+   the glass backdrop. A separate visible body paints the plain row. The
+   travelling lens reads the accent scene, so even a refracted sample outside
+   the selected cell sees the correct coloured glyph.
 
-The accent copy is what makes the selected icon look like it is *inside* the glass.
-Painting a second icon on top of the glass is the tempting shortcut and produces a ghost:
-the plain icon keeps showing at the lens edges. Here the copy is clipped to a capsule
-that translates with `current * tabWidth` and the row inside counter-translates, so the
-selected glyph stays registered with the plain row while only it shows through the glass.
+The capture and visible layers are siblings. Their backdrop bodies sample the
+parent scene; the lens samples the dedicated accent provider. This avoids a
+RenderNode sampling cycle and prevents black glyphs being mixed into the
+magnified selection at the edge of a moving clip. Only the native lens owns
+selection travel; a second moving accent mask is not needed.
 
 ## State ownership
 
-- **Selection index**: React state (`internal` / controlled `index`). Selection is
-  discrete; the lens's resting position is layout (`left: inset + index * tabWidth`).
+- **Selection index**: controlled `selected` (or `index` in the index-based API).
+  The lens starts at the first cell's inset; native translation supplies all
+  travel, including the resting selection, without a second layout offset.
 - **Selection fraction**: `GlassMotionDriver`'s value spring, fed by `useGlassKnobMotion`.
   It drives press magnification, velocity shear and any continuous readout. A drag
   retargets the spring; a release keeps the finger's velocity; the spring is re-aimed
   whenever the index or the geometry changes.
-- Gesture: Pan + Tap exclusive pair, the same shape the switch and slider use. A Pan
+- Gesture: Pan + Tap race, the same shape the switch and slider use. A Pan
   that never activates fires no `onEnd`, so a plain tap would select nothing — measured
   on device. Tap resolves by nearest tab *centre* (`round(x/tab - 0.5)`), a drag by
   where the finger is.
@@ -58,32 +61,38 @@ Redmi K70 Pro (`9ea3b4d2`), Release APK, 1224×2912 @ 520dpi.
 - Drag across tabs: follows the finger, commits the nearest tab on release.
 - `tabs-recording.mp4`: tap → tap → drag → tap-back in one sequence.
 
-## Known gaps
+## 2026-12-03 corrections
 
-- The travelling glass's view-level translation is unreliable across Fabric commits: the
-  resting position is carried by layout instead, so a *drag* shows the accent copy and
-  the refraction following the finger but the glass silhouette itself only lands when
-  the selection commits. Making the silhouette itself follow the drag continuously needs
-  the LAYER_TRANSLATION uniform path (the one the switch uses) fed with the tab fraction,
-  which is the next step.
-- The glass at rest is deliberately near-invisible (reference veil `black@0.1` fading
-  with press); the visible selection cue is the accent copy through the glass, matching
-  the fixture.
+- Tab refraction height and amount both multiply press progress, as in both
+  pinned references. At rest they are zero. Previously the full lens pulled a
+  duplicate fragment of the selected glyph into the capsule's top edge.
+- The lens reads a full accent scene, rather than a one-cell clipped copy.
+  The source and visible rows are separated; there is no independently animated
+  clip to lag behind the lens or to capture initially at zero width.
+- A 28dp icon layout box centres the 24dp glyph; a 2dp gap precedes the 12sp
+  label's 14dp line box. Pointer release no longer starts an extra 160ms press
+  pulse. Accessibility activation retains its explicit pulse.
+- The index-based bar uses the same 1000-stiffness value spring and reference
+  optical highlight/shadow values.
+
+Light/dark, first entry, tab 3/4 selection, drag and settled states were inspected
+on `9ea3b4d2`. Raw evidence is ignored under the consumer workspace's
+`.perf-runs/glass-component-style-audit/`; this does not claim full pixel equality
+with every reference interaction frame.
 
 ## Reproduce
 
-```bash
-cd example/android
-# after any node_modules change, both caches must be invalidated or the APK ships the
-# previous code — this bit twice during this stage
-rm -rf app/build/generated/assets app/build/intermediates/assets \
-       app/build/intermediates/merged_assets
-rm -rf "$TMPDIR"/metro-file-map-*
-ANDROID_HOME=$ANDROID_HOME JAVA_HOME=$(/usr/libexec/java_home -v 21) \
-  ./gradlew :app:createBundleReleaseJsAndAssets --rerun-tasks :app:assembleRelease
-adb -s $ADB_SERIAL install -r app/build/outputs/apk/release/app-release.apk
+```powershell
+npm pack --pack-destination example/vendor
+cd example
+npm install --offline --ignore-scripts --no-audit --no-fund ./vendor/newhu-react-native-liquid-glass-0.2.0.tgz
+cd android
+# Replacing a tarball does not invalidate Gradle's JS task automatically.
+.\gradlew.bat :app:createBundleReleaseJsAndAssets --rerun-tasks '-PreactNativeArchitectures=arm64-v8a'
+.\gradlew.bat assembleRelease '-PreactNativeArchitectures=arm64-v8a' '-Pexpo.useLegacyPackaging=true' '-Pandroid.enableMinifyInReleaseBuilds=true' '-Pandroid.enableShrinkResourcesInReleaseBuilds=true'
 ```
 
-`npm pack` packages `lib/` only; `android-core/` and `android/` sources must be copied
-into `node_modules/@newhu/react-native-liquid-glass/` for the demo build to see native
-changes.
+`npm pack` contains the JS entries, `src`, `android-core` and `android` native
+sources. Install the tarball normally; do not copy native sources into
+node_modules separately. `run-expo-perf.py` checks that APK Hermes bytes match the
+build's bundle and that its source map matches the installed component sources.
