@@ -54,6 +54,23 @@ class GlassKnobValueTest {
     }
 
     @Test
+    fun reduced_motion_snaps_value_and_clears_an_in_flight_press() {
+        val rig = Rig(GlassInteractionKind.TOGGLE_KNOB)
+        rig.driver.press()
+        rig.driver.animateValueTravel(10f, 20f)
+        rig.frames(4)
+        rig.driver.snapValueTravel(20f, 20f)
+        assertEquals(1f, rig.selection(), 0f)
+        assertEquals(20f, rig.driver.transform.translationX, 0.001f)
+        assertEquals(0f, rig.driver.state.pressProgress, 0f)
+        assertEquals(1f, rig.driver.state.scaleX, 0f)
+        assertEquals(0f, rig.driver.state.velocityX, 0f)
+        assertTrue(rig.driver.state.isSettled)
+        assertTrue(!rig.driver.isAnimating)
+        assertTrue(!rig.driver.advance(999_000_000L))
+    }
+
+    @Test
     fun a_switch_thumb_lags_the_finger_instead_of_teleporting() {
         // The reference's onDrag updates a fraction and immediately calls animateTo, so
         // the lens trails. Writing the offset straight through would put the thumb

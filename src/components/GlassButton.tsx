@@ -1,7 +1,7 @@
 import React, { memo } from 'react';
 import type { ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
-import type { StyleProp, ViewStyle } from 'react-native';
+import type { AccessibilityState, StyleProp, ViewStyle } from 'react-native';
 import { GestureDetector } from 'react-native-gesture-handler';
 import { GlassSurface, useGlassInsideScroll } from '../GlassSurface';
 import { useGlassButtonGesture, useGlassPressMotion } from '../useGlassPressMotion';
@@ -38,8 +38,10 @@ export interface GlassButtonProps {
     highlight?: boolean;
     disabled?: boolean;
     accessibilityLabel?: string;
+    accessibilityState?: AccessibilityState;
     onPress?: () => void;
     style?: StyleProp<ViewStyle>;
+    contentStyle?: StyleProp<ViewStyle>;
     children?: ReactNode;
 }
 
@@ -72,8 +74,10 @@ export const GlassButton = memo(function GlassButton({
     highlight = true,
     disabled = false,
     accessibilityLabel,
+    accessibilityState,
     onPress,
     style,
+    contentStyle,
     children,
 }: GlassButtonProps) {
     const theme = useTheme();
@@ -154,7 +158,7 @@ export const GlassButton = memo(function GlassButton({
                 accessible
                 accessibilityRole="button"
                 accessibilityLabel={accessibilityLabel ?? label ?? undefined}
-                accessibilityState={{ disabled }}
+                accessibilityState={{ ...accessibilityState, disabled }}
                 style={StyleSheet.absoluteFillObject}
             />
         </GestureDetector>
@@ -166,8 +170,8 @@ export const GlassButton = memo(function GlassButton({
                 accessible
                 accessibilityRole="button"
                 accessibilityLabel={accessibilityLabel ?? label ?? undefined}
-                accessibilityState={{ disabled }}
-                style={buttonContentStyle}
+                accessibilityState={{ ...accessibilityState, disabled }}
+                style={[buttonContentStyle, contentStyle]}
             >
                 {buttonContent}
             </View>
@@ -179,7 +183,7 @@ export const GlassButton = memo(function GlassButton({
             accessibilityElementsHidden
             importantForAccessibility="no-hide-descendants"
             pointerEvents="none"
-            style={buttonContentStyle}
+            style={[buttonContentStyle, contentStyle]}
         >
             {buttonContent}
         </View>

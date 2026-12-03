@@ -15,7 +15,7 @@ const POSITION = { damping: Math.sqrt(300), stiffness: 300, mass: 1 };
 export type DialogActionProps = AppButtonProps;
 
 export const DialogAction = memo(function DialogAction({
-    type = 'default', onPress, disabled = false, style, contentStyle, children,
+    type = 'default', onPress, disabled = false, style, contentStyle, children, accessibilityLabel, accessibilityState,
 }: AppButtonProps) {
     const theme = useTheme();
     const reduced = useReducedMotionPreference();
@@ -111,8 +111,8 @@ export const DialogAction = memo(function DialogAction({
                 }}
                 accessible
                 accessibilityRole="button"
-                accessibilityLabel={typeof children === 'string' ? children : undefined}
-                accessibilityState={{ disabled }}
+                accessibilityLabel={accessibilityLabel ?? (typeof children === 'string' ? children : undefined)}
+                accessibilityState={{ ...accessibilityState, disabled }}
                 accessibilityActions={[{ name: 'activate' }]}
                 onAccessibilityAction={(event) => { if (event.nativeEvent.actionName === 'activate') activate(); }}
                 style={[styles.action, { backgroundColor, opacity: disabled ? 0.5 : 1 }, style, motionStyle]}

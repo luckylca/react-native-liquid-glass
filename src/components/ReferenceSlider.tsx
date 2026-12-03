@@ -30,8 +30,8 @@ import { pointerXInView } from '../pointerGeometry';
  * `referenceInteractionProfile: 'slider'`, so this component only supplies
  * geometry, colors and the animated progress value.
  *
- * The business `Slider` intentionally keeps the Miuix 28dp pill look. This
- * component exists for surfaces that must match the pinned reference catalog.
+ * The public Slider shares these optics through GlassSlider while preserving
+ * its range, step and magnetic key-point API. This entry uses normalized values.
  */
 export interface ReferenceSliderProps {
     /** Normalized position in [0, 1]. */

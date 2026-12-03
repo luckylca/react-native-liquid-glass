@@ -16,6 +16,8 @@ export interface GlassFabProps {
     style?: StyleProp<ViewStyle>;
     /** Adds the theme primary tint while keeping the same floating glass material. */
     primary?: boolean;
+    /** Let an enclosing drag/tap recognizer own interaction with this lens. */
+    interactive?: boolean;
 }
 
 /** Floating functional control; content remains foreground over the glass lens. */
@@ -26,6 +28,7 @@ export const GlassFab = React.memo(function GlassFab({
     size = 48,
     style,
     primary = false,
+    interactive = true,
 }: GlassFabProps) {
     const theme = useTheme();
     const usesGlassMaterial = theme.glass.enabled;
@@ -35,6 +38,7 @@ export const GlassFab = React.memo(function GlassFab({
     const pressMotion = useGlassPressMotion(radius, radius, 0.5);
     const pressed = useSharedValue(0);
     const { gesture: fabGesture } = useGlassButtonGesture({
+        disabled: !interactive,
         defaultWidth: size,
         defaultHeight: size,
         hitSlop: 24,
@@ -46,7 +50,7 @@ export const GlassFab = React.memo(function GlassFab({
     const content = (
         <GestureDetector gesture={fabGesture}>
             <View
-                accessible
+                accessible={interactive}
                 accessibilityRole="button"
                 accessibilityLabel={accessibilityLabel}
                 style={{ width: size, height: size, borderRadius: radius, alignItems: 'center', justifyContent: 'center', overflow: 'hidden', backgroundColor: usesGlassMaterial ? 'transparent' : theme.colors.primary }}

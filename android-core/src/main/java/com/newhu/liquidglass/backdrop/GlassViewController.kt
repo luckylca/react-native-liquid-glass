@@ -467,6 +467,7 @@ public class GlassViewController(private val host: View) {
     private var pendingValueKeepPressed = false
     private var pendingValueVelocity = 0f
     private var pendingValueDirty = false
+    private var pendingValueSnap = false
 
     /**
      * Applies the last value the control reported, if a driver can take it yet.
@@ -481,6 +482,7 @@ public class GlassViewController(private val host: View) {
         if (motion.kindOf() == com.newhu.liquidglass.motion.GlassInteractionKind.STATIC) return
         pendingValueDirty = false
         when {
+            pendingValueSnap -> motion.snapValueTravel(pendingValueTravel, pendingValueTrackLength)
             pendingValueAnimate && pendingValueKeepPressed -> {
                 motion.press()
                 motion.animateValueTravel(pendingValueTravel, pendingValueTrackLength, pendingValueVelocity)
@@ -502,6 +504,7 @@ public class GlassViewController(private val host: View) {
         animate: Boolean,
         velocity: Float = 0f,
         keepPressed: Boolean = false,
+        snap: Boolean = false,
     ) {
         if (!useV3Engine) return
         if (!com.newhu.liquidglass.rendering.GlassEngineSelection.supportsEngine(Build.VERSION.SDK_INT)) return
@@ -516,6 +519,7 @@ public class GlassViewController(private val host: View) {
         pendingValueKeepPressed = keepPressed
         pendingValueVelocity = velocity
         pendingValueDirty = true
+        pendingValueSnap = snap
         applyPendingValue()
         host.invalidate()
     }

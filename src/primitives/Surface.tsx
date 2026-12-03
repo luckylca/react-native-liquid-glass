@@ -86,6 +86,13 @@ export const Surface = React.memo(function Surface({
     style,
 }: AppSurfaceProps) {
     const theme = useTheme();
+    const glassStyle = useMemo(() => {
+        const flattened = StyleSheet.flatten(style);
+        if (!flattened || !('backgroundColor' in flattened)) return style;
+        const layoutStyle = { ...flattened };
+        delete layoutStyle.backgroundColor;
+        return layoutStyle;
+    }, [style]);
     const flattenedContentStyle = useMemo(() => StyleSheet.flatten(contentStyle), [contentStyle]);
     const glassContentStyle = useMemo(() => {
         if (!flattenedContentStyle || !('backgroundColor' in flattenedContentStyle)) return contentStyle;
@@ -134,7 +141,7 @@ export const Surface = React.memo(function Surface({
                     },
                     glassSizingStyle,
                     centeredOriginStyle,
-                    style,
+                    glassStyle,
                 ]}
                 contentStyle={glassContentStyle}
                 animatedStyle={animatedStyle}

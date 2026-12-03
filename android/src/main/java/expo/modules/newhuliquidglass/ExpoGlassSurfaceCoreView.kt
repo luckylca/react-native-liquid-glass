@@ -464,7 +464,7 @@ internal class ExpoGlassSurfaceCoreView(
         // Velocity is already normalized to track fractions per second in JS;
         // unlike travel and track length (dp), it is not a screen-space distance.
         val velocity = parts[3].toFloatOrNull() ?: 0f
-        glass.forwardValue(travel, trackLength, animate, velocity, keepPressed)
+        glass.forwardValue(travel, trackLength, animate, velocity, keepPressed, snap = mode == 3)
     }
 
     fun forwardPointer(payload: String?) {

@@ -36,6 +36,8 @@ import {
     ReferenceTabBar,
     SearchBar,
     Slider,
+    Switch,
+    SegmentedControl,
     Snackbar,
     SurfaceGroup,
     Text,
@@ -653,9 +655,25 @@ function MoreControlsPage({
 }) {
     const theme = useLiquidGlassTheme();
     const [searchQuery, setSearchQuery] = useState('');
+    const [consumerSwitch, setConsumerSwitch] = useState(false);
+    const [consumerValue, setConsumerValue] = useState(35);
+    const [consumerTab, setConsumerTab] = useState(0);
     return (
         <PageScaffold>
             <PageTitle title="More Controls" detail="输入、弹出菜单、数字滚轮与偏好分组也来自同一个独立组件库。" />
+            <Panel>
+                <Text type="body1" color={theme.colors.onGlass}>普通组件入口</Text>
+                <View style={styles.buttonRow}>
+                    <Button onPress={() => setConsumerSwitch(value => !value)}>普通按钮</Button>
+                    <Button type="primary" onPress={() => setConsumerValue(35)}>重置数值</Button>
+                    <Switch value={consumerSwitch} onValueChange={setConsumerSwitch} accessibilityLabel="普通开关" />
+                </View>
+                <Text type="body2" color={theme.colors.onGlass}>普通滑条 · {consumerValue.toFixed(0)}</Text>
+                <Slider value={consumerValue} minimumValue={0} maximumValue={100} step={5}
+                    keyPoints={[25, 50, 75]} showKeyPoints onValueChange={setConsumerValue}
+                    accessibilityLabel="普通滑条" />
+                <SegmentedControl tabs={['选项一', '选项二', '选项三']} selected={consumerTab} onSelect={setConsumerTab} />
+            </Panel>
             <Panel>
                 <Text type="body1" color={theme.colors.onGlass}>Search</Text>
                 <SearchBar

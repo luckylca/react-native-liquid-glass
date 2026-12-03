@@ -48,6 +48,8 @@ export interface GlassSwitchProps {
     trackColorOff?: string;
     trackColorOn?: string;
     accessibilityLabel?: string;
+    interactive?: boolean;
+    referenceBackdropColor?: string;
 }
 
 const RAIL_WIDTH = 64;
@@ -75,6 +77,8 @@ export const GlassSwitch = memo(function GlassSwitch({
     trackColorOff,
     trackColorOn,
     accessibilityLabel,
+    interactive = true,
+    referenceBackdropColor,
 }: GlassSwitchProps) {
     const theme = useTheme();
     const isDark = theme.dark;
@@ -139,13 +143,13 @@ export const GlassSwitch = memo(function GlassSwitch({
     }, [begin]);
     const dragAt = useCallback((travelPx: number) => drag(travelPx, Date.now()), [drag]);
     const toggleFromAccessibility = useCallback(() => {
-        if (disabled) return;
+        if (disabled || !interactive) return;
         const next = !checked;
         pendingGestureValue.current = next;
         railProgress.value = withSpring(next ? 1 : 0, VALUE_SPRING);
         setKnobValue(next ? 1 : 0, TRAVEL);
         commit(next);
-    }, [checked, commit, disabled, railProgress, setKnobValue]);
+    }, [checked, commit, disabled, interactive, railProgress, setKnobValue]);
 
     const onLayout = useCallback((_event: LayoutChangeEvent) => {
         railRef.current?.measureInWindow((left) => {
@@ -154,22 +158,14 @@ export const GlassSwitch = memo(function GlassSwitch({
         });
     }, [railLeft]);
 
-    const cancelGesture = useCallback((travelPx: number, dragged: boolean) => {
-        if (dragged) {
-            const next = travelPx / TRAVEL >= 0.5;
-            pendingGestureValue.current = next;
-            railProgress.value = withSpring(next ? 1 : 0, VALUE_SPRING);
-            releaseKnob(next ? TRAVEL : 0, TRAVEL);
-            commit(next);
-            return;
-        }
+    const cancelGesture = useCallback(() => {
         railProgress.value = withSpring(checked ? 1 : 0, VALUE_SPRING);
         releaseKnob(checked ? TRAVEL : 0, TRAVEL);
-    }, [checked, commit, railProgress, releaseKnob]);
+    }, [checked, railProgress, releaseKnob]);
 
     const gesture = useMemo(() => {
         const pan = Gesture.Pan()
-            .enabled(!disabled)
+            .enabled(!disabled && interactive)
             // Claim clear horizontal drags while letting the surrounding vertical
             // PageScrollView keep ownership of vertical movement. Tap's onBegin
             // still starts the press spring immediately on touch-down.
@@ -196,7 +192,8 @@ export const GlassSwitch = memo(function GlassSwitch({
                 railProgress.value = nextFraction;
                 runOnJS(dragAt)(nextFraction * TRAVEL);
             })
-            .onEnd((event) => {
+            .onEnd((event, success) => {
+                if (!success) return;
                 gestureFinished.value = true;
                 const nextFraction = Math.min(1, Math.max(0, startFraction.value + (event.absoluteX - startTouchX.value) / TRAVEL));
                 const travel = nextFraction * TRAVEL;
@@ -215,19 +212,20 @@ export const GlassSwitch = memo(function GlassSwitch({
             .onFinalize(() => {
                 if (!gestureFinished.value) {
                     gestureFinished.value = true;
-                    runOnJS(cancelGesture)(railProgress.value * TRAVEL, didDrag.value);
+                    runOnJS(cancelGesture)();
                 }
                 pressProgress.value = withDelay(PRESS_RELEASE_DELAY_MS, withSpring(0, VALUE_SPRING));
             });
 
         const tap = Gesture.Tap()
-            .enabled(!disabled)
+            .enabled(!disabled && interactive)
             .maxDistance(8)
             // The web reference ends its press on pointer-up regardless of hold
             // time. Keep a stationary touch from timing out and leaving the
             // native knob's press spring without a matching release.
             .maxDuration(60_000)
-            .onEnd(() => {
+            .onEnd((_event, success) => {
+                if (!success) return;
                 gestureFinished.value = true;
                 const at = checked ? TRAVEL : 0;
                 railProgress.value = withSpring(checked ? 0 : 1, VALUE_SPRING);
@@ -240,7 +238,7 @@ export const GlassSwitch = memo(function GlassSwitch({
             });
 
         return Gesture.Race(pan, tap);
-    }, [beginAt, cancelGesture, checked, didDrag, disabled, dragAt, gestureFinished, panActivated, pressProgress, railProgress, settle, startFraction, startTouchX]);
+    }, [beginAt, cancelGesture, checked, didDrag, disabled, interactive, dragAt, gestureFinished, panActivated, pressProgress, railProgress, settle, startFraction, startTouchX]);
 
     const railStyle = useAnimatedStyle(() => ({
         backgroundColor: interpolateColor(railProgress.value, [0, 1], [railOff, accent]),
@@ -276,6 +274,7 @@ export const GlassSwitch = memo(function GlassSwitch({
                 // this the View is collapsed away on Android and the gesture has
                 // nothing to bind to, so taps never reach it.
                 collapsable={false}
+                pointerEvents={interactive ? 'auto' : 'none'}
                 accessibilityRole="switch"
                 accessibilityState={{ checked, disabled }}
                 accessibilityLabel={accessibilityLabel}
@@ -283,7 +282,7 @@ export const GlassSwitch = memo(function GlassSwitch({
                 onAccessibilityAction={(event) => {
                     if (event.nativeEvent.actionName === 'activate') toggleFromAccessibility();
                 }}
-                style={[{ width: RAIL_WIDTH, height: RAIL_HEIGHT }, style]}
+                style={[{ width: RAIL_WIDTH, height: RAIL_HEIGHT, opacity: disabled ? .5 : 1 }, style]}
             >
                 {/* The rail is flat, not glass. Its colour is the only thing that
                     changes with the value here; the thumb refracts a magnified copy of
@@ -326,6 +325,7 @@ export const GlassSwitch = memo(function GlassSwitch({
                         referenceToggleTrackColorOn: accent,
                         referenceToggleTrackWidth: RAIL_WIDTH,
                         referenceToggleTrackHeight: RAIL_HEIGHT,
+                        referenceToggleSolidBackdropColor: referenceBackdropColor,
                         radius: THUMB_HEIGHT / 2,
                         blurRadius: 8,
                         refractionHeight: 5,

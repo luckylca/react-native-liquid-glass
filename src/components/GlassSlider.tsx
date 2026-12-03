@@ -8,6 +8,7 @@ import { useGlassKnobMotion } from '../useGlassKnobMotion';
 import { useTheme } from '../theme';
 import { pointerXInView } from '../pointerGeometry';
 import { referenceSliderKnobOffset } from '../fallbackKnobGeometry';
+import { resolveSliderValue } from '../sliderValue';
 
 /**
  * Liquid Glass slider — pinned reference `LiquidSlider`.
@@ -45,6 +46,9 @@ export interface GlassSliderProps {
     max?: number;
     /** Quantise to multiples of this. 0 keeps the value continuous. */
     step?: number;
+    showKeyPoints?: boolean;
+    keyPoints?: number[];
+    magnetThreshold?: number;
     disabled?: boolean;
     style?: StyleProp<ViewStyle>;
     trackColorOff?: string;
@@ -64,6 +68,7 @@ const RAIL_OFF_LIGHT = 'rgba(120,120,120,0.20)';
 const RAIL_OFF_DARK = 'rgba(120,120,128,0.36)';
 const PRESS_SPRING = { damping: 2 * Math.sqrt(1000), stiffness: 1000, mass: 1 };
 const PRESS_RELEASE_DELAY_MS = 180;
+const EMPTY_KEY_POINTS: number[] = [];
 
 export const GlassSlider = memo(function GlassSlider({
     value,
@@ -73,6 +78,9 @@ export const GlassSlider = memo(function GlassSlider({
     min = 0,
     max = 1,
     step = 0,
+    showKeyPoints = false,
+    keyPoints = EMPTY_KEY_POINTS,
+    magnetThreshold = .02,
     disabled = false,
     style,
     trackColorOff,
@@ -86,10 +94,7 @@ export const GlassSlider = memo(function GlassSlider({
 
     const span = max - min;
     const clamp = useCallback((next: number) => {
-        if (span <= 0) return min;
-        let resolved = Math.min(max, Math.max(min, next));
-        if (step > 0) resolved = min + Math.round((resolved - min) / step) * step;
-        return Math.min(max, Math.max(min, resolved));
+        return resolveSliderValue(next, min, max, step);
     }, [min, max, span, step]);
 
     const controlled = value !== undefined;
@@ -147,7 +152,8 @@ export const GlassSlider = memo(function GlassSlider({
         onValueChange?.(next);
     }, [controlled, onValueChange]);
 
-    const resolve = useCallback((progress: number) => clamp(min + span * progress), [clamp, min, span]);
+    const resolve = useCallback((progress: number) => resolveSliderValue(min + span * progress,
+        min, max, step, keyPoints, magnetThreshold), [min, max, step, span, keyPoints, magnetThreshold]);
 
     const pageX = useRef(0);
     const railViewRef = useRef<View>(null);
@@ -363,7 +369,7 @@ export const GlassSlider = memo(function GlassSlider({
                     if (event.nativeEvent.actionName === 'increment') adjustByAccessibility(1);
                     if (event.nativeEvent.actionName === 'decrement') adjustByAccessibility(-1);
                 }}
-                style={[{ height: KNOB_HEIGHT, alignSelf: 'stretch', justifyContent: 'center' }, style]}
+                style={[{ height: KNOB_HEIGHT, alignSelf: 'stretch', justifyContent: 'center', opacity: disabled ? .5 : 1 }, style]}
             >
                 <View
                     pointerEvents="none"
@@ -387,6 +393,11 @@ export const GlassSlider = memo(function GlassSlider({
 
                 {/* The knob sits at the rail's start; the driver's spring carries it, and
                     the native clamp keeps it a quarter-knob past each end. */}
+                {showKeyPoints && span > 0 ? keyPoints.filter(point => Number.isFinite(point) && point >= min && point <= max).map((point, index) => (
+                    <View key={`${point}:${index}`} pointerEvents="none" style={{ position: 'absolute',
+                        left: (point - min) / span * railWidth - 1.5, top: (KNOB_HEIGHT - 3) / 2,
+                        width: 3, height: 3, borderRadius: 1.5, backgroundColor: theme.colors.onGlassMuted }} />
+                )) : null}
                 <GlassSurface
                     variant="control"
                     positioning="inFlow"

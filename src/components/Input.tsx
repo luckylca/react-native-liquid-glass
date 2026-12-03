@@ -5,7 +5,7 @@ import { useGlassPressMotion } from '../useGlassPressMotion';
 import { glassControlMaterial } from './glassControlMaterial';
 import { useReducedMotionPreference } from '../motion/MotionProvider';
 import { useTheme } from '../theme';
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import { StyleSheet, TextInput, View } from 'react-native';
 import type { StyleProp, TextInputProps, ViewStyle } from 'react-native';
@@ -77,6 +77,12 @@ export const Input = React.memo(function Input({
 }: AppInputProps) {
     const theme = useTheme();
     const usesGlassMaterial = theme.glass.enabled;
+    const layoutStyle = useMemo(() => {
+        if (!usesGlassMaterial) return style;
+        const flattened = { ...StyleSheet.flatten(style) };
+        delete flattened.backgroundColor;
+        return flattened;
+    }, [style, usesGlassMaterial]);
     const pressMotion = useGlassPressMotion(0, 0, 0.5);
     const reducedMotion = useReducedMotionPreference();
     const [focused, setFocused] = useState(false);
@@ -171,7 +177,7 @@ export const Input = React.memo(function Input({
                     overflow: usesGlassMaterial ? 'visible' : 'hidden',
                 },
                 borderStyle,
-                style,
+                layoutStyle,
             ]}
         >
             {usesGlassMaterial ? (

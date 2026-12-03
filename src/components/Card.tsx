@@ -83,6 +83,9 @@ function CardSurface({
             material={material}
             glassVariant={glassVariant}
             surfaceRole={surfaceRole}
+            sampling={embeddedInGlassOverlay ? 'local' : 'backdrop'}
+            samplingSource="themeBackdrop"
+            inlineBackdrop={!embeddedInGlassOverlay}
             radius={radius}
             backgroundColor={embeddedInGlassOverlay
                 ? theme.glass.tint[theme.dark ? 'dark' : 'light']

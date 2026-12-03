@@ -524,6 +524,7 @@ const styles = StyleSheet.create({
     tab: {
         flex: 1,
         alignItems: 'center',
+        justifyContent: 'center',
     },
     // 28dp icon layout box with a centred 24dp glyph, then a 2dp gap and
     // a 14dp line box for the 12sp label; the group is centred in 56dp.

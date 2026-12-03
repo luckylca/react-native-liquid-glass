@@ -16,7 +16,11 @@ public class StableSceneTexturePolicy(
             reset()
             return false
         }
-        if (mode != "live" && mode != "livePassThrough") return true
+        // A pass-through route can re-record its scroll window every frame.
+        // Its explicit capture mode is preserved, but its changing revisions
+        // must not start full-scene HardwareRenderer texture copies that will
+        // already be obsolete when their images become available.
+        if (mode != "live" && mode != "livePassThrough" && mode != "oneShotPassThrough") return true
         if (observedRevision != revision || nowNs < observedAtNs) {
             observedRevision = revision
             observedAtNs = nowNs

@@ -4,6 +4,7 @@ import { estimateGlassPointerVelocity } from './pressVelocity';
 import type { GlassPointerSample } from './pressVelocity';
 import { dispatchGlassValueEvent } from './pointerEventBridge';
 import type { GlassValueEventSink } from './pointerEventBridge';
+import { useReducedMotionPreference } from './motion/MotionProvider';
 
 /**
  * Value-driven motion for a control whose lens travels along a track.
@@ -47,6 +48,7 @@ const VALUE_SPRING = { damping: 2 * Math.sqrt(1000), stiffness: 1000, mass: 1 };
  * @param trackLengthPx travel range in px (track length minus the lens size)
  */
 export function useGlassKnobMotion(initial = 0, trackLengthPx = 0): GlassKnobMotion {
+    const reducedMotion = useReducedMotionPreference();
     const [value, setValueState] = useState(initial);
     const [valueEvent, setValueEvent] = useState('');
     const fallbackProgress = useSharedValue(Math.min(1, Math.max(0, initial)));
@@ -58,7 +60,7 @@ export function useGlassKnobMotion(initial = 0, trackLengthPx = 0): GlassKnobMot
     const releaseSeq = useRef(0);
 
     const emit = useCallback((travelPx: number, lengthPx: number, mode: 0 | 1 | 2, velocity: number) => {
-        const animate = mode >= 1;
+        const animate = mode >= 1 && !reducedMotion;
         // A zero-length track means layout has not run yet, not that the value is zero.
         // Deriving the fraction from it would discard the caller's value and park the
         // lens at the start until something else happened to change it — invisible on a
@@ -85,10 +87,12 @@ export function useGlassKnobMotion(initial = 0, trackLengthPx = 0): GlassKnobMot
         // Append a monotonic sequence token on animated commits so releasing back
         // to the original endpoint at zero velocity still produces a new prop
         // string and is not dropped by React or native prop deduplication.
-        const payload = animate
+        const payload = reducedMotion
+            ? `${travelPx},${lengthPx},3,0,${++releaseSeq.current}`
+            : animate
             ? `${travelPx},${lengthPx},${mode},${velocity},${++releaseSeq.current}`
             : `${travelPx},${lengthPx},0,${velocity}`;
-        dispatchGlassValueEvent(payload, animate, valueEventSink.current, setValueEvent);
+        dispatchGlassValueEvent(payload, mode >= 1, valueEventSink.current, setValueEvent);
         // The React state is what a parent and a sibling colour read. Writing it every
         // frame would re-render the control's whole subtree 120 times a second, so it
         // is quantised to 1/24 of the track: still smooth on a 20dp rail, and bounded
@@ -98,7 +102,7 @@ export function useGlassKnobMotion(initial = 0, trackLengthPx = 0): GlassKnobMot
             spoken.current = quantised;
             setValueState(current.current);
         }
-    }, [fallbackProgress, valueEventSink]);
+    }, [fallbackProgress, valueEventSink, reducedMotion]);
 
     const begin = useCallback((localX: number, timestampMs: number) => {
         samples.current = [{ x: localX, y: 0, timeSeconds: timestampMs / 1000 }];

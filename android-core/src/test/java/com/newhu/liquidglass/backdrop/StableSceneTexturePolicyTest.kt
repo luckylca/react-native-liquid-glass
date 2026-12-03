@@ -40,11 +40,21 @@ class StableSceneTexturePolicyTest {
     fun reset_and_clock_restart_cannot_promote_an_unobserved_recording() {
         val policy = StableSceneTexturePolicy(stableForNs = 32)
         assertTrue(policy.allows("static", 1, 100, false))
-        assertTrue(policy.allows("oneShotPassThrough", 1, 100, false))
+        assertFalse(policy.allows("oneShotPassThrough", 1, 100, false))
         assertFalse(policy.allows("live", 1, 100, false))
         assertTrue(policy.allows("live", 1, 132, false))
         assertFalse(policy.allows("live", 1, 1, false))
         policy.reset()
         assertFalse(policy.allows("live", 1, 200, false))
+    }
+
+    @Test
+    fun scrolling_pass_through_windows_wait_for_the_same_revision_to_settle() {
+        val policy = StableSceneTexturePolicy(stableForNs = 32)
+        for (frame in 1L..120L) {
+            assertFalse(policy.allows("oneShotPassThrough", frame, frame * 8, false))
+        }
+        assertTrue(policy.allows("oneShotPassThrough", 120, 120 * 8 + 32, false))
+        assertFalse(policy.allows("oneShotPassThrough", 120, 120 * 8 + 33, true))
     }
 }

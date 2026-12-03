@@ -502,6 +502,40 @@ public class GlassMotionDriver(
         animateValueTravel(travel, trackLength)
     }
 
+    /** Reduced-motion values retain the same material and geometry without springs. */
+    public fun snapValueTravel(travel: Float, trackLength: Float) {
+        stop()
+        this.trackLength = trackLength
+        val fraction = if (trackLength > 0f) (travel / trackLength).coerceIn(0f, 1f) else 0f
+        value.value = fraction
+        value.velocity = 0f
+        valueTarget = fraction
+        valueStart = fraction
+        valueTravel = fraction * this.trackLength
+        press.value = 0f
+        press.velocity = 0f
+        pressTarget = 0f
+        optical.value = 0f
+        optical.velocity = 0f
+        opticalTarget = 0f
+        scaleX.value = 1f
+        scaleY.value = 1f
+        scaleX.velocity = 0f
+        scaleY.velocity = 0f
+        scaleTarget = 1f
+        dragVelocity.value = 0f
+        dragVelocity.velocity = 0f
+        dragVelocityTarget = 0f
+        dragVelocityStartedAtNanos = -1L
+        lastValueEventNanos = -1L
+        velocityTracker.reset()
+        state.velocityX = 0f
+        state.velocityY = 0f
+        state.isSettled = true
+        publish()
+        onFrame?.invoke()
+    }
+
     private fun retargetAll() {
         // A static surface has nothing to animate. Requesting frames for it would
         // make every ornament on a page invalidate itself on every touch, which is
