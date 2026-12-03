@@ -66,8 +66,6 @@ internal class ExpoGlassProviderCoreView(
     private var cachedScrollView: java.lang.ref.WeakReference<ScrollView>? = null
     private var scrollViewScanned = false
 
-    /** True while the current full-size recording carries a usable scroll stamp. */
-    private var fullRecordingScrollStampValid = false
     private var windowWasVisible = false
     private val consumerLayoutListener = View.OnLayoutChangeListener { consumer, _, _, _, _, _, _, _, _ ->
         updateConsumerBounds(consumer)
@@ -278,30 +276,18 @@ internal class ExpoGlassProviderCoreView(
 
     override fun recordedOriginXFor(consumer: View): Int = recorder.recordedOriginXFor(consumer)
 
-    override fun recordedOriginYFor(consumer: View): Int {
-        val fullStampUsable = fullRecordingScrollStampValid && coordinator.isScrollActive
-        if (!scrollWindowCaptureActive && !fullStampUsable) {
-            return recorder.recordedOriginYFor(consumer)
-        }
-        return recorder.originY - (currentVerticalScrollOffsetY() - recordedScrollOffsetY)
-    }
+    override fun recordedOriginYFor(consumer: View): Int = recorder.recordedOriginYFor(consumer)
 
     override fun contentOriginXFor(consumer: View): Int = recorder.originX
 
-    override fun contentOriginYFor(consumer: View): Int {
-        val fullStampUsable = fullRecordingScrollStampValid && coordinator.isScrollActive
-        return if (scrollWindowCaptureActive || fullStampUsable) {
-            recorder.originY - (currentVerticalScrollOffsetY() - recordedScrollOffsetY)
-        } else {
-            recorder.originY
-        }
-    }
+    override fun contentOriginYFor(consumer: View): Int = recorder.originY
 
     private fun allowsSharedSceneTextures(): Boolean = sceneTexturePolicy.allows(
         mode = captureMode,
         revision = recorder.recordingRevision,
         nowNs = System.nanoTime(),
         sourceDirty = backdropDirty || coordinator.hasPendingSourceRerecord,
+        sourceMoving = coordinator.isScrollActive,
     )
 
     override fun contentShaderFor(consumer: View): BitmapShader? {
@@ -346,16 +332,15 @@ internal class ExpoGlassProviderCoreView(
         } else {
             null
         }
-        val fullStampUsable = fullRecordingScrollStampValid && coordinator.isScrollActive
-        val sourceOriginY = if (scrollWindowCaptureActive || fullStampUsable) {
-            recorder.originY - (currentVerticalScrollOffsetY() - recordedScrollOffsetY)
-        } else {
-            recorder.originY
-        }
+        // This is a retained scene graph, not a bitmap captured at the old
+        // scroll offset. Its child RenderNodes already track native scrolling;
+        // shifting the whole source again also moves the stationary underlay.
+        // A re-record then resets that extra shift, causing a visible jump.
+        // Only the actual recording crop belongs in source coordinates.
         return LiquidGlassBackdropRenderSource(
             node = node,
             originX = recorder.originX,
-            originY = sourceOriginY,
+            originY = recorder.originY,
             revision = recorder.lastReferenceBlurRevision,
             shader = shader,
         )
@@ -468,7 +453,6 @@ internal class ExpoGlassProviderCoreView(
         frozenBackdrop?.release()
         frozenBackdrop = next
         // A frozen snapshot is shown as-is; scroll compensation must not shift it.
-        fullRecordingScrollStampValid = false
         backdropDirty = false
         oneShotCaptured = true
         captureMode = "frozen"
@@ -657,8 +641,8 @@ internal class ExpoGlassProviderCoreView(
             // scene, and a pass on top of it paints transparent glass over the bar.
             (captureMode == "oneShotPassThrough" || captureMode == "livePassThrough") &&
             consumerBounds.isNotEmpty() &&
-            // During scroll the scene is a *windowed* recording whose origin and live
-            // scroll delta the per-surface sampling chain compensates for; the pass's
+            // During scroll the scene is a windowed recording whose crop origin
+            // the per-surface sampling chain carries; the pass's
             // per-shape snapshot chain does not, and the glass showed page content from
             // ~1180px away. Until that chain carries the window origin, the pass yields
             // to per-surface rendering while a scroll window is active.
@@ -791,12 +775,7 @@ internal class ExpoGlassProviderCoreView(
                     scrollWindowCaptureActive = recordScrollWindow
                     if (!recordScrollWindow) {
                         resetScrollWindow()
-                        // A full recording is also taken at a scroll offset, and
-                        // resetScrollWindow() just zeroed the stamp. Stamp it here,
-                        // after the reset: without it the first scrolling frames sample
-                        // the load-time page with zero compensation.
                         recordedScrollOffsetY = currentVerticalScrollOffsetY()
-                        fullRecordingScrollStampValid = true
                     }
                 } else {
                     backdropDirty = true
@@ -1106,9 +1085,8 @@ internal class ExpoGlassProviderCoreView(
         scrollWindowCapturePending = false
         scrollWindowCaptureActive = false
         scrollWindowBounds = null
-        // recordedScrollOffsetY is deliberately not zeroed here: callers that keep a
-        // recording alive still need the stamp for compensation; callers that replace
-        // the recording re-stamp immediately afterwards.
+        // Keep the offset only for deciding when the capture window needs to be
+        // refreshed. It must never translate a retained scene's sampling origin.
     }
 
     private fun reportProviderGeometry() {

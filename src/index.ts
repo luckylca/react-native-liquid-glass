@@ -153,6 +153,8 @@ export type { ToastProps } from './components/Toast';
 export type { GlassFabProps } from './components/GlassFab';
 export { GlassMagnifier } from './components/GlassMagnifier';
 export type { GlassMagnifierProps } from './components/GlassMagnifier';
+export { GlassPlayground } from './components/GlassPlayground';
+export type { GlassPlaygroundProps, GlassPlaygroundValues, GlassPlaygroundKey } from './components/GlassPlayground';
 export { ProgressiveBlur } from './components/ProgressiveBlur';
 export type { ProgressiveBlurProps } from './components/ProgressiveBlur';
 export { ReferenceSlider } from './components/ReferenceSlider';

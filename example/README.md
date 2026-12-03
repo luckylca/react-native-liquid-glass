@@ -14,7 +14,10 @@ catalog navigation and demonstrates the library through its public package API.
   and Lazy Scroll Container.
 - **Other:** Settings, About and a fixed-scene reference-lens page.
 
-`GlassMagnifier` and `AdaptiveLuminance` are reusable library components.
+`GlassMagnifier`, `GlassPlayground` and `AdaptiveLuminance` are reusable library components.
+The playground page imports `GlassPlayground` from the installed package, including
+its transform gestures, optical parameter panel and reset action. Other hosts can
+render the same component inside a `LiquidGlassProvider` with their own backdrop.
 Adaptive luminance accepts a normalized sample from the host; it does not add a
 second scene-sampling engine. Progressive Blur compares separate material
 regions with increasing blur values.

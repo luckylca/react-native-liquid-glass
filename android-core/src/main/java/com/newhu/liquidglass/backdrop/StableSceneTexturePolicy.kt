@@ -11,16 +11,23 @@ public class StableSceneTexturePolicy(
     private var observedRevision = Long.MIN_VALUE
     private var observedAtNs = 0L
 
-    public fun allows(mode: String, revision: Long, nowNs: Long, sourceDirty: Boolean): Boolean {
-        if (mode == "frozen" || sourceDirty || revision < 0L) {
+    public fun allows(mode: String, revision: Long, nowNs: Long, sourceDirty: Boolean,
+                      sourceMoving: Boolean = false): Boolean {
+        // Retained child RenderNodes can scroll without changing the parent's
+        // recording revision. A bitmap of that graph would freeze those live
+        // properties until the next capture window is recorded.
+        if (mode == "frozen" || mode == "oneShotPassThrough" || mode == "livePassThrough" ||
+            sourceDirty || sourceMoving || revision < 0L) {
             reset()
             return false
         }
-        // A pass-through route can re-record its scroll window every frame.
-        // Its explicit capture mode is preserved, but its changing revisions
-        // must not start full-scene HardwareRenderer texture copies that will
-        // already be obsolete when their images become available.
-        if (mode != "live" && mode != "livePassThrough" && mode != "oneShotPassThrough") return true
+        // Pass-through routes retain native child nodes. Their paint/scroll
+        // properties can update independently of this recording's revision,
+        // even across a quiescent capture-window boundary. Keep the original
+        // RenderNode path for their lifetime, rather than switching to a
+        // separately rendered bitmap when a scroll appears to have settled.
+        // Independent scene/backdrop providers can still share textures.
+        if (mode != "live") return true
         if (observedRevision != revision || nowNs < observedAtNs) {
             observedRevision = revision
             observedAtNs = nowNs

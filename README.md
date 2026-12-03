@@ -13,7 +13,7 @@ its component set and its native engine are all self-contained.
 `SearchBar`, `TopAppBar`, `NavigationBar`, `Dialog`, `BottomSheet`, `Menu`,
 `Snackbar`, `Toast`, `Input`, `ListRow`, `NumberWheel`, `ProgressIndicator`,
 `SurfaceGroup`, `PreferenceGroup`, plus the optical-only `GlassButton`,
-`GlassFab`, `GlassMagnifier`, `ReferenceSlider`, `ReferenceTabBar` and `FlightIcon`.
+`GlassFab`, `GlassMagnifier`, `GlassPlayground`, `ReferenceSlider`, `ReferenceTabBar` and `FlightIcon`.
 
 `AdaptiveLuminance` chooses between caller-provided light and dark foreground
 colors using WCAG relative-luminance contrast. The host supplies a normalized

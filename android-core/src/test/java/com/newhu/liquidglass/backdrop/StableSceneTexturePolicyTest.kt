@@ -27,13 +27,13 @@ class StableSceneTexturePolicyTest {
     @Test
     fun dirty_and_frozen_sources_revoke_promotion_even_before_recording_changes() {
         val policy = StableSceneTexturePolicy(stableForNs = 32)
-        assertFalse(policy.allows("livePassThrough", 1, 0, false))
-        assertTrue(policy.allows("livePassThrough", 1, 32, false))
-        assertFalse(policy.allows("livePassThrough", 1, 40, true))
-        assertFalse(policy.allows("livePassThrough", 1, 41, false))
-        assertTrue(policy.allows("livePassThrough", 1, 73, false))
+        assertFalse(policy.allows("live", 1, 0, false))
+        assertTrue(policy.allows("live", 1, 32, false))
+        assertFalse(policy.allows("live", 1, 40, true))
+        assertFalse(policy.allows("live", 1, 41, false))
+        assertTrue(policy.allows("live", 1, 73, false))
         assertFalse(policy.allows("frozen", 1, 100, false))
-        assertFalse(policy.allows("livePassThrough", 1, 101, false))
+        assertFalse(policy.allows("live", 1, 101, false))
     }
 
     @Test
@@ -49,12 +49,27 @@ class StableSceneTexturePolicyTest {
     }
 
     @Test
-    fun scrolling_pass_through_windows_wait_for_the_same_revision_to_settle() {
+    fun retained_scene_motion_revokes_a_texture_even_without_a_new_recording_revision() {
         val policy = StableSceneTexturePolicy(stableForNs = 32)
-        for (frame in 1L..120L) {
-            assertFalse(policy.allows("oneShotPassThrough", frame, frame * 8, false))
+        assertFalse(policy.allows("live", 7, 0, false))
+        assertTrue(policy.allows("live", 7, 32, false))
+        for (time in 40L..160L step 8) {
+            assertFalse(policy.allows("live", 7, time, false, sourceMoving = true))
         }
-        assertTrue(policy.allows("oneShotPassThrough", 120, 120 * 8 + 32, false))
-        assertFalse(policy.allows("oneShotPassThrough", 120, 120 * 8 + 33, true))
+        assertFalse(policy.allows("live", 7, 168, false))
+        assertFalse(policy.allows("live", 7, 199, false))
+        assertTrue(policy.allows("live", 7, 200, false))
+    }
+
+    @Test
+    fun pass_through_scenes_cannot_freeze_retained_child_properties_into_a_texture() {
+        val policy = StableSceneTexturePolicy(stableForNs = 32)
+        for (mode in listOf("oneShotPassThrough", "livePassThrough")) {
+            for (frame in 1L..120L) {
+                assertFalse(policy.allows(mode, frame, frame * 8, false))
+            }
+            assertFalse(policy.allows(mode, 120, 120 * 8 + 32, false))
+            assertFalse(policy.allows(mode, 120, 120 * 8 + 3200, false))
+        }
     }
 }

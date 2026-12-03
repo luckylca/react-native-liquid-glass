@@ -188,6 +188,41 @@ class RetainedBackdropLayerTest {
     }
 
     @Test
+    fun retained_view_recording_keeps_native_scroll_and_stationary_underlay_in_one_coordinate_space() {
+        val controller = Robolectric.buildActivity(Activity::class.java).setup()
+        val activity = controller.get()
+        val provider = FrameLayout(activity).apply { setBackgroundColor(Color.GREEN) }
+        val scroll = ScrollView(activity)
+        val content = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            for (color in listOf(Color.RED, Color.BLUE)) {
+                addView(View(activity).apply { setBackgroundColor(color) }, LinearLayout.LayoutParams(32, 64))
+            }
+        }
+        scroll.addView(content)
+        provider.addView(scroll, FrameLayout.LayoutParams(32, 64).apply { leftMargin = 32 })
+        activity.setContentView(provider)
+        val exact = View.MeasureSpec.makeMeasureSpec(64, View.MeasureSpec.EXACTLY)
+        provider.measure(exact, exact)
+        provider.layout(0, 0, 64, 64)
+        val source = RenderNode("retained-view-scene").apply { setPosition(0, 0, 64, 64) }
+        provider.draw(source.beginRecording(64, 64))
+        source.endRecording()
+        assertEquals(Color.RED, pixels(source, 64, 64)[32 * 64 + 48])
+        scroll.scrollTo(0, 64)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(32))
+        val screen = RenderNode("normal-screen").apply { setPosition(0, 0, 64, 64) }
+        provider.draw(screen.beginRecording(64, 64))
+        screen.endRecording()
+        val sampled = pixels(source, 64, 64)
+        assertEquals("the retained child RenderNodes already carry native scrolling", Color.BLUE, sampled[32 * 64 + 48])
+        assertEquals("the stationary underlay must not receive a scroll translation", Color.GREEN, sampled[32 * 64 + 16])
+        screen.discardDisplayList()
+        source.discardDisplayList()
+        controller.pause().stop().destroy()
+    }
+
+    @Test
     fun direct_shader_receives_geometry_after_the_effect_shader_used_the_same_size() {
         // Robolectric's CPU SkSL backend does not support child shader .eval.
         // A constant scene isolates this regression: geometry upload must be
