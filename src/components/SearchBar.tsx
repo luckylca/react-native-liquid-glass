@@ -193,12 +193,12 @@ export const SearchBar = React.memo(function SearchBar({
                         minWidth: 0,
                         minHeight: c.minHeight,
                         borderRadius: c.radius,
-                        overflow: 'hidden',
+                        overflow: usesGlassMaterial ? 'visible' : 'hidden',
                         backgroundColor: usesGlassMaterial ? 'transparent' : theme.colors.surfaceContainerHigh,
                         borderColor: usesGlassMaterial
                             ? (theme.dark ? 'rgba(255,255,255,0.22)' : 'rgba(255,255,255,0.72)')
                             : theme.colors.outline,
-                        borderWidth: usesGlassMaterial ? 0.75 : 0,
+                        borderWidth: 0,
                     }}
                 >
                     <View

@@ -50,6 +50,8 @@ export interface AppSurfaceProps {
      * self-sampling defect.
      */
     samplingSource?: 'routeScene' | 'themeBackdrop';
+    /** Keep a content-sized background and its children in the native scroll tree. */
+    inlineBackdrop?: boolean;
     borderColor?: ColorValue;
     borderWidth?: number;
     contentStyle?: StyleProp<ViewStyle>;
@@ -74,6 +76,7 @@ export const Surface = React.memo(function Surface({
     surfaceRole = 'staticGroup',
     sampling = 'local',
     samplingSource = 'routeScene',
+    inlineBackdrop = false,
     borderColor = 'transparent',
     borderWidth = 0,
     contentStyle,
@@ -117,6 +120,8 @@ export const Surface = React.memo(function Surface({
                 positioning="inFlow"
                 sampling={sampling}
                 samplingSource={samplingSource}
+                inlineBackdrop={inlineBackdrop}
+                intrinsicInlineBackdrop={inlineBackdrop}
                 contentPlacement="aboveGlass"
                 style={[
                     {

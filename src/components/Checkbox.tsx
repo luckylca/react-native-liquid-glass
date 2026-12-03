@@ -1,6 +1,9 @@
 import { checkboxColor, checkboxMarkHide, checkboxMarkShow } from '../motion';
 import { useReducedMotionPreference } from '../motion/MotionProvider';
 import { useTheme } from '../theme';
+import { GlassSurface } from '../GlassSurface';
+import { useGlassPressMotion } from '../useGlassPressMotion';
+import { glassControlMaterial } from './glassControlMaterial';
 import React from 'react';
 import { Pressable, View } from 'react-native';
 import Animated, { interpolateColor, useAnimatedProps, useAnimatedStyle, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
@@ -28,13 +31,14 @@ export const Checkbox = React.memo(function Checkbox({ value, defaultValue = fal
     const checkedValue = value ?? internalValue;
     const checked = useSharedValue(checkedValue ? 1 : 0);
     const pressed = useSharedValue(0);
+    const motion = useGlassPressMotion(13, 13, 0.5);
 
     React.useEffect(() => {
         checked.value = reduced ? (checkedValue ? 1 : 0) : withTiming(checkedValue ? 1 : 0, checkboxColor);
     }, [checked, checkedValue, reduced]);
 
     const offFill = usesGlass
-        ? (theme.dark ? 'rgba(255,255,255,0.14)' : 'rgba(255,255,255,0.46)')
+        ? 'rgba(255,255,255,0.02)'
         : theme.colors.secondary;
     const offBorder = usesGlass
         ? (theme.dark ? 'rgba(255,255,255,0.36)' : 'rgba(255,255,255,0.82)')
@@ -42,17 +46,19 @@ export const Checkbox = React.memo(function Checkbox({ value, defaultValue = fal
     const onFill = usesGlass ? (theme.dark ? 'rgba(10,132,255,0.92)' : 'rgba(0,136,255,0.92)') : theme.colors.primary;
     const onBorder = usesGlass ? 'rgba(255,255,255,0.52)' : 'transparent';
 
-    const containerStyle = useAnimatedStyle(() => ({
+    const fillStyle = useAnimatedStyle(() => ({
         backgroundColor: interpolateColor(
             checked.value,
             [0, 1],
             [disabled ? theme.colors.disabledSecondary : offFill, disabled ? theme.colors.disabledPrimary : onFill],
         ),
+    }), [checked, disabled, offFill, onFill, theme.colors.disabledPrimary, theme.colors.disabledSecondary]);
+    const containerStyle = useAnimatedStyle(() => ({
         borderColor: interpolateColor(checked.value, [0, 1], [offBorder, onBorder]),
         transform: [{
             scale: reduced
                 ? 1
-                : withSpring(pressed.value ? 0.84 : 1, GLASS_CHECKBOX_SPRING),
+                : withSpring(pressed.value ? 0.94 : 1, GLASS_CHECKBOX_SPRING),
         }],
     }), [disabled, offBorder, offFill, onBorder, onFill, pressed, reduced]);
 
@@ -75,8 +81,9 @@ export const Checkbox = React.memo(function Checkbox({ value, defaultValue = fal
                 if (!controlled) setInternalValue(next);
                 onValueChange?.(next);
             }}
-            onPressIn={() => (pressed.value = 1)}
-            onPressOut={() => (pressed.value = 0)}
+            onPressIn={(event) => { pressed.value = 1; if (!reduced) motion.onPressIn(event); }}
+            onTouchMove={reduced ? undefined : motion.onTouchMove}
+            onPressOut={(event) => { pressed.value = 0; if (!reduced) motion.onPressOut(event); }}
         >
             <Animated.View
                 style={[
@@ -85,11 +92,21 @@ export const Checkbox = React.memo(function Checkbox({ value, defaultValue = fal
                         height: 26,
                         borderRadius: 13,
                         borderWidth: usesGlass ? 1 : 0,
-                        overflow: 'hidden',
+                        overflow: 'visible',
                     },
                     containerStyle,
                 ]}
             >
+                {usesGlass ? <GlassSurface variant="control" positioning="inFlow" sampling="backdrop"
+                    samplingSource="themeBackdrop" inlineBackdrop pointerEvents="none"
+                    pointerEvent={motion.pointerEvent} pointerEventValue={motion.pointerEventValue}
+                    pointerEventSink={motion.pointerEventSink} opticalProgress={motion.progress}
+                    materialOverrides={{ ...glassControlMaterial, radius: 13, shadowOpacity: 0.05,
+                        shadowRadius: 8, shadowOffsetY: 2 }}
+                    style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 }} /> : null}
+                <Animated.View pointerEvents="none" style={[{
+                    position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, borderRadius: 13,
+                }, fillStyle]} />
                 {usesGlass ? (
                     <View
                         pointerEvents="none"

@@ -35,8 +35,8 @@ import type { GlassMaterialTokens } from '../types';
  *   - tab content: 24dp icon + 12sp label in the content color; the indicator
  *     sits on top so it refracts the tab beneath it
  *
- * The business `GlassTabBar` keeps the Miuix floating selector look; this
- * component exists for surfaces that must match the pinned reference catalog.
+ * The public floating GlassTabBar delegates to this same renderer, so the
+ * catalog and consuming applications share the material and motion model.
  */
 export interface ReferenceTabBarItem {
     label: string;
@@ -46,13 +46,20 @@ export interface ReferenceTabBarProps {
     items: ReferenceTabBarItem[];
     selected: number;
     onSelect: (index: number) => void;
+    /** Kept separate from taps so a drag cannot enter an app's double-tap path. */
+    onSelectFromDrag?: (index: number) => void;
+    onReselect?: (index: number) => void;
     /** Container height; the reference uses 64dp. */
     height?: number;
     /** Indicator inset from the container edge; the reference uses 4dp. */
     indicatorInset?: number;
     renderIcon?: (index: number, active: boolean) => ReactNode;
+    renderItem?: (index: number, active: boolean) => ReactNode;
     style?: StyleProp<ViewStyle>;
     accessibilityLabel?: string;
+    accessibilityHint?: string;
+    /** Preserve a caller's route scene when this control is mounted in an overlay. */
+    samplingProviderIdOverride?: string | null;
     /**
      * Indicator material override, used to sweep the selected-tab glass against
      * the pinned fixture. Omitted in production, where the pinned look applies.
@@ -88,17 +95,23 @@ export const ReferenceTabBar = memo(function ReferenceTabBar({
     items,
     selected,
     onSelect,
+    onSelectFromDrag,
+    onReselect,
     height = DEFAULT_HEIGHT,
     indicatorInset = DEFAULT_INSET,
     renderIcon,
+    renderItem,
     style,
     accessibilityLabel,
+    accessibilityHint,
+    samplingProviderIdOverride,
     indicatorOptics,
 }: ReferenceTabBarProps) {
     const theme = useTheme();
     const dark = theme.dark;
     const tabScopeId = useId();
-    const parentSceneId = useGlassSamplingProviderId('routeScene');
+    const inheritedSceneId = useGlassSamplingProviderId('routeScene');
+    const parentSceneId = samplingProviderIdOverride ?? inheritedSceneId;
     const [width, setWidth] = useState(0);
     const [interacting, setInteracting] = useState(false);
     const settleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -176,20 +189,21 @@ export const ReferenceTabBar = memo(function ReferenceTabBar({
         pendingGestureSelection.current = null;
         fraction.value = withSpring(selectedIndex, VALUE_SPRING);
         if (indicatorTravel > 0) {
-            setNativeSelection(selectedIndex / (count - 1), indicatorTravel);
+            setNativeSelection(count > 1 ? selectedIndex / (count - 1) : 0, indicatorTravel);
         }
     }, [count, fraction, indicatorTravel, selectedIndex, setNativeSelection]);
 
-    const commit = useCallback((index: number) => {
+    const commit = useCallback((index: number, fromDrag = false) => {
         const clamped = Math.max(0, Math.min(count - 1, index));
         if (clamped !== lastIndex.current) {
             pendingGestureSelection.current = clamped;
             lastIndex.current = clamped;
-            onSelect(clamped);
+            (fromDrag && onSelectFromDrag ? onSelectFromDrag : onSelect)(clamped);
         } else {
             pendingGestureSelection.current = null;
+            if (!fromDrag) onReselect?.(clamped);
         }
-    }, [count, onSelect]);
+    }, [count, onSelect, onSelectFromDrag, onReselect]);
 
     const onLayout = (event: LayoutChangeEvent) => {
         const next = event.nativeEvent.layout.width;
@@ -272,27 +286,25 @@ export const ReferenceTabBar = memo(function ReferenceTabBar({
             .onEnd((event, success) => {
                 gestureFinished.value = true;
                 const step = Math.max((w.value - indicatorInset * 2) / count, 1);
-                const projected = success
-                    ? Math.max(0, Math.min(count - 1, fraction.value + (event.velocityX / step) * 0.08))
-                    : fraction.value;
-                const next = Math.round(projected);
+                const next = success
+                    ? Math.round(Math.max(0, Math.min(count - 1, fraction.value + (event.velocityX / step) * 0.08)))
+                    : selectedIndex;
                 fraction.value = withSpring(next, VALUE_SPRING);
                 panelOffset.value = withSpring(0, { damping: 34.64, stiffness: 300, mass: 1 });
                 pressProgress.value = withSpring(0, PRESS_SPRING);
                 moved.value = 0;
-                runOnJS(commit)(next);
+                if (success) runOnJS(commit)(next, true);
                 runOnJS(releaseNativeMotion)(next);
                 runOnJS(endCaptureWindow)(450);
             })
             .onFinalize(() => {
                 if (panActivated.value && !gestureFinished.value) {
                     gestureFinished.value = true;
-                    const next = Math.round(fraction.value);
+                    const next = selectedIndex;
                     fraction.value = withSpring(next, VALUE_SPRING);
                     panelOffset.value = withSpring(0, { damping: 34.64, stiffness: 300, mass: 1 });
                     pressProgress.value = withSpring(0, PRESS_SPRING);
                     moved.value = 0;
-                    runOnJS(commit)(next);
                     runOnJS(releaseNativeMotion)(next);
                     runOnJS(endCaptureWindow)(450);
                 }
@@ -328,7 +340,7 @@ export const ReferenceTabBar = memo(function ReferenceTabBar({
             });
 
         return Gesture.Race(pan, tap);
-    }, [barLeft, beginCaptureWindow, beginNativeMotionAt, commit, count, dragNativeMotion, endCaptureWindow, fraction, gestureFinished, indicatorInset, moved, panActivated, panelOffset, pressProgress, releaseNativeMotion, startFraction, triggerTapPulseMotion, w]);
+    }, [barLeft, beginCaptureWindow, beginNativeMotionAt, commit, count, dragNativeMotion, endCaptureWindow, fraction, gestureFinished, indicatorInset, moved, panActivated, panelOffset, pressProgress, releaseNativeMotion, selectedIndex, startFraction, triggerTapPulseMotion, w]);
 
     const selectTab = useCallback((index: number) => {
         beginCaptureWindow();
@@ -354,10 +366,12 @@ export const ReferenceTabBar = memo(function ReferenceTabBar({
             style={[StyleSheet.absoluteFillObject, { padding: indicatorInset, flexDirection: 'row' }]}>
             {items.map((item, index) => (
                 <Animated.View key={`${item.label}-${index}`} style={[styles.tab, tinted ? tabPressStyle : undefined]}>
+                    {renderItem ? renderItem(index, tinted) : <>
                     <View style={styles.iconBox}>
                         {renderIcon ? renderIcon(index, tinted) : <FlightIcon size={24} color={tinted ? accent : contentColor} />}
                     </View>
                     <Text size={12} color={tinted ? accent : contentColor} style={styles.label}>{item.label}</Text>
+                    </>}
                 </Animated.View>
             ))}
         </View>
@@ -413,10 +427,13 @@ export const ReferenceTabBar = memo(function ReferenceTabBar({
                     {renderTabRow(false)}
                 </GlassSurface>
                     {width > 0 ? (
+                        <CapturedTabConsumer>{(providerId) => (
                         <GlassSurface
                             variant="tabSelectionLens"
                             positioning="inFlow"
                             sampling="backdrop"
+                            providerIdOverride={providerId}
+                            inlineBackdrop
                             interactive={false}
                             pointerEvents="none"
                             portalTranslateX={panelOffset}
@@ -457,6 +474,7 @@ export const ReferenceTabBar = memo(function ReferenceTabBar({
                                 borderRadius: (height - indicatorInset * 2) / 2,
                             }}
                         />
+                        )}</CapturedTabConsumer>
                     ) : null}
             </RouteGlassCaptureScope>
             <GestureDetector gesture={interactionGesture}>
@@ -477,6 +495,7 @@ export const ReferenceTabBar = memo(function ReferenceTabBar({
                         accessible
                         accessibilityRole="tab"
                         accessibilityLabel={item.label}
+                        accessibilityHint={accessibilityHint}
                         accessibilityState={{ selected: index === selectedIndex }}
                         accessibilityActions={[{ name: 'activate', label: 'Select tab' }]}
                         onAccessibilityAction={(event) => {
@@ -491,6 +510,15 @@ export const ReferenceTabBar = memo(function ReferenceTabBar({
     );
 });
 ReferenceTabBar.displayName = 'ReferenceTabBar';
+
+// The indicator is a sibling of the capture source, so it can safely sample
+// that source inline. Give the consumer its own context identity to keep the
+// generic self-sampling guard active without portaling the lens behind a
+// floating bar's opaque body.
+function CapturedTabConsumer({ children }: { children: (providerId: string) => ReactNode }) {
+    const providerId = useGlassSamplingProviderId('routeScene');
+    return <RouteGlassCaptureScope scopeId="selection-consumer">{children(providerId ?? '')}</RouteGlassCaptureScope>;
+}
 
 const styles = StyleSheet.create({
     tab: {

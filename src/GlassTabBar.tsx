@@ -17,6 +17,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import type { SharedValue } from 'react-native-reanimated';
 import type { GlassMaterialTokens } from './types';
+import { ReferenceTabBar } from './components/ReferenceTabBar';
 import { GlassOverlay, GlassSurface, RouteGlassCaptureScope, RouteGlassCaptureSource, useGlassAppearance, useGlassReducedMotion, useGlassSamplingProviderId } from './GlassSurface';
 import { getGlassNativeEngine, subscribeGlassNativeEngine } from './glassNativeEngine';
 import {
@@ -24,7 +25,7 @@ import {
     LegacyGlassSurfaceView,
 } from './nativeGlassViews';
 
-const TAB_BAR_HEIGHT = 66;
+const TAB_BAR_HEIGHT = 64;
 const TAB_BAR_BOTTOM_GAP = 8;
 const TAB_BAR_SCROLL_CLEARANCE = 12;
 const TAB_BAR_SIDE_MARGIN = 16;
@@ -121,11 +122,47 @@ function withAlpha(color: string, alpha: number, fallback: string): string {
 }
 
 /**
- * One persistent cropped backdrop lens handles idle selection, long-press
- * inflation, drag deformation and snap. It is cached while still and requests
- * continuous cropped captures only during the active drag/settle phase.
+ * Floating navigation shares the catalog's reference renderer. Inline custom
+ * selectors retain their content API and independent interaction geometry.
  */
-export function GlassTabBar({
+export function GlassTabBar(props: GlassTabBarProps) {
+    return props.presentation === 'inline'
+        ? <InlineGlassTabBar {...props} />
+        : <FloatingGlassTabBar {...props} />;
+}
+
+function FloatingGlassTabBar({
+    items, selected, onSelect, onSelectFromDrag, renderIcon, renderItem,
+    bottomInset = 0, height = TAB_BAR_HEIGHT, width: requestedWidth,
+    accessibilityHint,
+}: GlassTabBarProps) {
+    const { width: windowWidth } = useWindowDimensions();
+    const samplingProviderId = useGlassSamplingProviderId('routeScene');
+    const width = Math.min(typeof requestedWidth === 'number' ? requestedWidth : 560,
+        Math.max(0, windowWidth - TAB_BAR_SIDE_MARGIN * 2));
+    return (
+        <GlassOverlay zIndex={TAB_BAR_PORTAL_Z_INDEX + 1}>
+            <View pointerEvents="box-none" style={{ position: 'absolute', left: (windowWidth - width) / 2,
+                bottom: bottomInset + TAB_BAR_BOTTOM_GAP, width, height }}>
+                <ReferenceTabBar
+                    items={items}
+                    selected={selected}
+                    onSelect={onSelect}
+                    onReselect={onSelect}
+                    onSelectFromDrag={onSelectFromDrag}
+                    height={height}
+                    renderIcon={renderIcon ? (index, active) => renderIcon(items[index], index, active) : undefined}
+                    renderItem={renderItem ? (index, active) => renderItem(items[index], index, active) : undefined}
+                    accessibilityLabel="底部导航"
+                    accessibilityHint={accessibilityHint}
+                    samplingProviderIdOverride={samplingProviderId}
+                />
+            </View>
+        </GlassOverlay>
+    );
+}
+
+function InlineGlassTabBar({
     items,
     selected,
     bottomInset = 0,

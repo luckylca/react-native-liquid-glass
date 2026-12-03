@@ -36,6 +36,9 @@ export const SurfaceGroup = React.memo(function SurfaceGroup({ children, style }
         <Surface
             material={material}
             glassVariant={embeddedInGlassOverlay ? 'card' : 'preferencePanel'}
+            sampling={embeddedInGlassOverlay ? 'local' : 'backdrop'}
+            samplingSource="themeBackdrop"
+            inlineBackdrop={!embeddedInGlassOverlay}
             radius={embeddedInGlassOverlay
                 ? theme.components.card.radius
                 : theme.glass.materials.preferencePanel.radius}
@@ -46,7 +49,7 @@ export const SurfaceGroup = React.memo(function SurfaceGroup({ children, style }
             borderColor={embeddedInGlassOverlay
                 ? theme.colors.dividerLine
                 : theme.dark ? 'rgba(255,255,255,0.18)' : 'rgba(255,255,255,0.62)'}
-            style={style}
+            style={[{ width: undefined, alignSelf: 'stretch' }, style]}
             contentStyle={embeddedInGlassOverlay ? { overflow: 'hidden' } : undefined}
         >
             {children}

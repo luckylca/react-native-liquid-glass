@@ -137,9 +137,8 @@ export type { GlassButtonAppearance, GlassButtonProps, GlassButtonShape, GlassBu
 export { GlassSwitch } from './components/GlassSwitch';
 export type { GlassSwitchProps } from './components/GlassSwitch';
 export { GlassSlider } from './components/GlassSlider';
-// The reference-parity tab bar. Kept under a distinct name because `GlassTabBar`
-// already names the Reanimated-driven bar; this one runs on the shared motion driver,
-// which is the single writer of the selection fraction.
+// Item-icon API for callers that supply a self-contained tab item. The app's
+// floating GlassTabBar and catalog ReferenceTabBar share the reference renderer.
 export { GlassTabBar as GlassReferenceTabBar } from './components/GlassTabBar';
 export type {
     GlassTabBarProps as GlassReferenceTabBarProps,

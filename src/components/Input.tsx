@@ -2,6 +2,8 @@ import { inputMotion } from '../motion';
 import { resolveInputPresentation } from '../inputPresentation';
 import { GlassSurface } from '../GlassSurface';
 import { useGlassPressMotion } from '../useGlassPressMotion';
+import { glassControlMaterial } from './glassControlMaterial';
+import { useReducedMotionPreference } from '../motion/MotionProvider';
 import { useTheme } from '../theme';
 import React, { useCallback, useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
@@ -75,7 +77,8 @@ export const Input = React.memo(function Input({
 }: AppInputProps) {
     const theme = useTheme();
     const usesGlassMaterial = theme.glass.enabled;
-    const pressMotion = useGlassPressMotion();
+    const pressMotion = useGlassPressMotion(0, 0, 0.5);
+    const reducedMotion = useReducedMotionPreference();
     const [focused, setFocused] = useState(false);
     const controlled = valueProp !== undefined;
     const [internalValue, setInternalValue] = useState(defaultValue);
@@ -110,17 +113,17 @@ export const Input = React.memo(function Input({
     const floatProgress = useSharedValue(floating ? 1 : 0);
 
     useEffect(() => {
-        focusProgress.value = withSpring(focused ? 1 : 0, inputMotion);
-    }, [focused, focusProgress]);
+        focusProgress.value = reducedMotion ? (focused ? 1 : 0) : withSpring(focused ? 1 : 0, inputMotion);
+    }, [focused, focusProgress, reducedMotion]);
 
     useEffect(() => {
-        floatProgress.value = withSpring(floating ? 1 : 0, inputMotion);
-    }, [floating, floatProgress]);
+        floatProgress.value = reducedMotion ? (floating ? 1 : 0) : withSpring(floating ? 1 : 0, inputMotion);
+    }, [floating, floatProgress, reducedMotion]);
 
     // Border via outline (drawn outside the box, no layout shift — matches the
     // reference's inset box-shadow) is available on the new architecture.
     const restingBorderColor = usesGlassMaterial
-        ? (theme.dark ? 'rgba(255,255,255,0.20)' : 'rgba(255,255,255,0.68)')
+        ? (theme.dark ? 'rgba(255,255,255,0.12)' : 'rgba(255,255,255,0.28)')
         : 'transparent';
     const borderStyle = useAnimatedStyle(() => ({
         borderColor: usesGlassMaterial
@@ -150,10 +153,10 @@ export const Input = React.memo(function Input({
 
     return (
         <Animated.View
-            onTouchStart={disabled ? undefined : (event) => pressMotion.onPressIn(event)}
-            onTouchMove={disabled ? undefined : pressMotion.onTouchMove}
-            onTouchEnd={disabled ? undefined : pressMotion.onPressOut}
-            onTouchCancel={disabled ? undefined : pressMotion.emitPointerCancel}
+            onTouchStart={disabled || reducedMotion ? undefined : (event) => pressMotion.onPressIn(event)}
+            onTouchMove={disabled || reducedMotion ? undefined : pressMotion.onTouchMove}
+            onTouchEnd={disabled || reducedMotion ? undefined : pressMotion.onPressOut}
+            onTouchCancel={disabled || reducedMotion ? undefined : pressMotion.emitPointerCancel}
             style={[
                 {
                     width: '100%',
@@ -165,7 +168,7 @@ export const Input = React.memo(function Input({
                     backgroundColor: usesGlassMaterial ? 'transparent' : theme.colors.secondaryContainer,
                     flexDirection: 'row',
                     alignItems: 'stretch',
-                    overflow: 'hidden',
+                    overflow: usesGlassMaterial ? 'visible' : 'hidden',
                 },
                 borderStyle,
                 style,
@@ -188,31 +191,9 @@ export const Input = React.memo(function Input({
                     opticalVelocityX={pressMotion.velocityX}
                     opticalVelocityY={pressMotion.velocityY}
                     materialOverrides={{
-                        opticsModel: 'referenceParity',
-                        referenceHighlightStyle: 'default',
+                        ...glassControlMaterial,
                         radius: theme.radius.component,
-                        blurRadius: 10,
-                        refractionHeight: 12,
-                        refractionAmount: -22,
-                        saturation: 1.25,
-                        chromaticAberration: 0,
-                        highlightAlpha: focused ? 0.72 : 0.44,
-                        highlightWidth: focused ? 0.7 : 0.5,
-                        shadowOpacity: 0.05,
-                        shadowRadius: 12,
-                        shadowOffsetY: 2,
-                        surfaceColor: {
-                            light: readonly
-                                ? 'rgba(244,247,252,0.34)'
-                                : focused
-                                    ? 'rgba(255,255,255,0.62)'
-                                    : 'rgba(250,252,255,0.46)',
-                            dark: readonly
-                                ? 'rgba(24,28,36,0.34)'
-                                : focused
-                                    ? 'rgba(36,42,56,0.62)'
-                                    : 'rgba(24,28,38,0.46)',
-                        },
+                        highlightAlpha: focused ? 0.7 : 0.5,
                     }}
                     style={StyleSheet.absoluteFillObject}
                 />

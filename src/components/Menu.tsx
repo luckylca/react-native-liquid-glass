@@ -3,7 +3,10 @@ import { GlassOverlay, GlassSurface } from '../GlassSurface';
 import { menuAlphaIn, menuAlphaOut, menuDimIn, menuDimOut, menuFraction } from '../motion';
 import { computeMenuPosition, menuAnchorWithTopInset } from './menuPosition';
 import { useTheme } from '../theme';
-import React, { useCallback, useEffect, useState } from 'react';
+import { useGlassPressMotion } from '../useGlassPressMotion';
+import { useReducedMotionPreference } from '../motion/MotionProvider';
+import { glassControlMaterial } from './glassControlMaterial';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BackHandler, Modal, Platform, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 import type { LayoutChangeEvent } from 'react-native';
@@ -57,10 +60,14 @@ type Placement = 'below' | 'above' | 'middle';
 export const Menu = React.memo(function Menu({ visible = false, onClose, anchor, items = [], selectedIndex }: AppMenuProps) {
     const theme = useTheme();
     const usesGlassMaterial = theme.glass.enabled;
+    const reducedMotion = useReducedMotionPreference();
     const { width: windowW, height: windowH } = useWindowDimensions();
     const insets = useSafeAreaInsets();
 
     const [rendered, setRendered] = useState(visible);
+    const visibleRef = useRef(visible);
+    visibleRef.current = visible;
+    const finishClose = useCallback(() => { if (!visibleRef.current) setRendered(false); }, []);
     const [popupHeight, setPopupHeight] = useState(0);
     const [placement, setPlacement] = useState<Placement>('below');
     const popupWidth = Math.min(240, windowW - MARGIN * 2);
@@ -85,17 +92,17 @@ export const Menu = React.memo(function Menu({ visible = false, onClose, anchor,
     useEffect(() => {
         if (visible) {
             setRendered(true);
-            fraction.value = withSpring(1, menuFraction);
-            alpha.value = withTiming(1, menuAlphaIn);
+            fraction.value = reducedMotion ? 1 : withSpring(1, menuFraction);
+            alpha.value = withTiming(1, reducedMotion ? { duration: 100 } : menuAlphaIn);
             dim.value = withTiming(1, menuDimIn);
         } else if (rendered) {
-            fraction.value = withSpring(0, menuFraction);
+            fraction.value = reducedMotion ? 1 : withSpring(0, menuFraction);
             dim.value = withTiming(0, menuDimOut);
-            alpha.value = withTiming(0, menuAlphaOut, (finished) => {
-                if (finished) runOnJS(setRendered)(false);
+            alpha.value = withTiming(0, reducedMotion ? { duration: 100 } : menuAlphaOut, (finished) => {
+                if (finished) runOnJS(finishClose)();
             });
         }
-    }, [visible, rendered, fraction, alpha, dim]);
+    }, [visible, rendered, fraction, alpha, dim, reducedMotion, finishClose]);
 
     // Decide below / above / middle once the popup has been measured.
     useEffect(() => {
@@ -152,7 +159,8 @@ export const Menu = React.memo(function Menu({ visible = false, onClose, anchor,
         );
     });
     const menuLayer = (
-        <Animated.View style={[{ flex: 1 }, dimStyle]}>
+        <View style={{ flex: 1 }}>
+            <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, dimStyle]} />
             <Pressable style={StyleSheet.absoluteFill} onPress={handleClose} />
             {anchor != null && (
                 <Animated.View
@@ -198,7 +206,7 @@ export const Menu = React.memo(function Menu({ visible = false, onClose, anchor,
                     ) : popupItems}
                 </Animated.View>
             )}
-        </Animated.View>
+        </View>
     );
 
     // Menus are transient overlays and must sit above page chrome (back/theme
@@ -229,6 +237,8 @@ function MenuItemRow({
 }) {
     const theme = useTheme();
     const pressed = useSharedValue(0);
+    const motion = useGlassPressMotion(0, 0, 0.5);
+    const reducedMotion = useReducedMotionPreference();
     const interactive = !item.disabled;
 
     const titleColor = item.disabled
@@ -243,16 +253,21 @@ function MenuItemRow({
             : theme.colors.onGlassSecondary;
 
     const scaleStyle = useAnimatedStyle(() => ({
-        transform: [{ scale: withSpring(pressed.value ? 0.985 : 1, { damping: 24, stiffness: 520, mass: 0.7 }) }],
-    }), [pressed]);
+        transform: [{ scale: reducedMotion ? 1 : withSpring(pressed.value ? 0.99 : 1, { damping: 24, stiffness: 520, mass: 0.7 }) }],
+    }), [pressed, reducedMotion]);
+    const glassStyle = useAnimatedStyle(() => ({
+        opacity: reducedMotion ? pressed.value : withTiming(pressed.value, { duration: 120 }),
+    }), [pressed, reducedMotion]);
 
     return (
         <Pressable
             accessibilityRole="menuitem"
             accessibilityState={{ disabled: !interactive, selected }}
+            disabled={!interactive}
             onPress={onSelect}
-            onPressIn={interactive ? () => (pressed.value = 1) : undefined}
-            onPressOut={interactive ? () => (pressed.value = 0) : undefined}
+            onPressIn={interactive ? (event) => { pressed.value = 1; motion.onPressIn(event); } : undefined}
+            onTouchMove={interactive ? motion.onTouchMove : undefined}
+            onPressOut={interactive ? (event) => { pressed.value = 0; motion.onPressOut(event); } : undefined}
             style={{ backgroundColor: 'transparent' }}
         >
             <Animated.View
@@ -270,6 +285,17 @@ function MenuItemRow({
                     scaleStyle,
                 ]}
             >
+                {theme.glass.enabled && interactive ? (
+                    <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, glassStyle]}>
+                        <GlassSurface variant="control" positioning="inFlow" sampling="backdrop"
+                            samplingSource="themeBackdrop" inlineBackdrop pointerEvents="none"
+                            pointerEvent={motion.pointerEvent} pointerEventValue={motion.pointerEventValue}
+                            pointerEventSink={motion.pointerEventSink} opticalProgress={motion.progress}
+                            materialOverrides={{ ...glassControlMaterial, radius: 12, shadowOpacity: 0,
+                                surfaceColor: { light: 'rgba(255,255,255,0.18)', dark: 'rgba(255,255,255,0.12)' } }}
+                            style={StyleSheet.absoluteFill} />
+                    </Animated.View>
+                ) : null}
                 {interactive && <PressIndication pressed={pressed} color={theme.colors.onGlass} intensity={0.12} />}
                 <View style={{ flex: 1, minWidth: 0, maxWidth: 216 }}>
                     <Text type="body1" weight="medium" color={titleColor} numberOfLines={1}>

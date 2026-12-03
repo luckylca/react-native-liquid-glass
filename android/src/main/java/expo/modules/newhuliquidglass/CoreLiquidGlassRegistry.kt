@@ -8,22 +8,32 @@ import java.util.concurrent.CopyOnWriteArrayList
 
 internal object CoreLiquidGlassRegistry {
     private val providers = ConcurrentHashMap<String, WeakReference<ExpoGlassProviderCoreView>>()
-    private val waiting = CopyOnWriteArrayList<Pair<String, WeakReference<GlassViewController>>>()
+    // Keep weak subscriptions after initial resolution: a pager can hand the
+    // same route alias from one native source to another without remounting
+    // its bottom bar or changing the consumer's providerId prop.
+    private val bindings = CopyOnWriteArrayList<Pair<String, WeakReference<GlassViewController>>>()
     @Volatile private var scrollTelemetryEnabled = false
 
     fun registerProvider(id: String, provider: ExpoGlassProviderCoreView) {
         providers[id] = WeakReference(provider)
         provider.setDetailedScrollTelemetryEnabled(scrollTelemetryEnabled)
-        waiting.removeAll { (wantedId, reference) ->
+        bindings.removeAll { (wantedId, reference) ->
             val controller = reference.get() ?: return@removeAll true
             if (wantedId != id) return@removeAll false
             controller.provider = provider
-            true
+            false
         }
     }
 
     fun unregisterProvider(id: String, provider: ExpoGlassProviderCoreView) {
-        if (providers[id]?.get() === provider) providers.remove(id)
+        if (providers[id]?.get() === provider) {
+            providers.remove(id)
+            bindings.removeAll { (wantedId, reference) ->
+                val controller = reference.get() ?: return@removeAll true
+                if (wantedId == id) controller.provider = null
+                false
+            }
+        }
     }
 
     fun provider(id: String): LiquidGlassBackdropSource? = providers[id]?.get()
@@ -34,17 +44,14 @@ internal object CoreLiquidGlassRegistry {
     }
 
     fun resolve(id: String, controller: GlassViewController) {
+        cancelWaiting(controller)
+        bindings.add(id to WeakReference(controller))
         val provider = providers[id]?.get()
-        if (provider != null) {
-            controller.provider = provider
-        } else {
-            controller.provider = null
-            waiting.add(id to WeakReference(controller))
-        }
+        controller.provider = provider
     }
 
     fun cancelWaiting(controller: GlassViewController) {
-        waiting.removeAll { (_, reference) ->
+        bindings.removeAll { (_, reference) ->
             val waitingController = reference.get()
             waitingController == null || waitingController === controller
         }

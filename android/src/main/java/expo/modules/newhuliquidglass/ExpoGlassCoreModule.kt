@@ -17,6 +17,53 @@ import expo.modules.kotlin.views.ExpoView
 internal class ExpoGlassCoreModule : Module() {
     private val pointerEventHandler = Handler(Looper.getMainLooper())
 
+    private fun setPerformanceTelemetry(enabled: Boolean) {
+        val isDebuggable = appContext.currentActivity?.applicationInfo?.let {
+            it.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
+        } ?: false
+        // Release builds used to be unable to record any engine counter, which
+        // made every in-app Release measurement silently read as zero. The
+        // explicit global opt-in keeps shipping builds inert while letting a
+        // Release measurement build report the same counters as Debug:
+        //   adb shell settings put global newhu_glass_telemetry 1
+        val measurementOptIn = run {
+            val resolver = appContext.reactContext?.contentResolver
+                ?: appContext.currentActivity?.contentResolver
+                ?: return@run false
+            Settings.Global.getInt(resolver, "newhu_glass_telemetry", 0) == 1
+        }
+        val shouldEnable = enabled && (isDebuggable || measurementOptIn)
+        val resolver = appContext.reactContext?.contentResolver ?: appContext.currentActivity?.contentResolver
+        LiquidGlassTrace.setDetailedEnabled(resolver == null ||
+            Settings.Global.getInt(resolver, "newhu_glass_detailed_trace", 1) != 0)
+        val activity = appContext.currentActivity
+        EffectiveScrollInputBridge.setActivityInputObservation(activity, shouldEnable)
+        LiquidGlassPerfTelemetry.setEnabled(shouldEnable)
+        CoreLiquidGlassRegistry.setScrollTelemetryEnabled(shouldEnable)
+        if (shouldEnable) {
+            val window = activity?.window
+            val refreshRate = window?.decorView?.display?.refreshRate ?: 0f
+            LiquidGlassPerfTelemetry.displayRefreshRate(refreshRate)
+            window?.decorView?.let { EffectiveScrollFpsProbe.start(it, refreshRate, window) }
+        } else {
+            EffectiveScrollFpsProbe.stop()
+        }
+    }
+
+    private fun enableMeasurementOptIn(attempt: Int = 0) {
+        val resolver = appContext.reactContext?.contentResolver ?: return
+        if (Settings.Global.getInt(resolver, "newhu_glass_telemetry", 0) == 1) {
+            val decor = appContext.currentActivity?.window?.decorView
+            // Module creation can precede Activity/window attachment on a cold
+            // install. Retry the diagnostic opt-in without app-side hooks.
+            if (decor?.isAttachedToWindow != true || decor.display == null) {
+                if (attempt < 30) pointerEventHandler.postDelayed({ enableMeasurementOptIn(attempt + 1) }, 100)
+                return
+            }
+            setPerformanceTelemetry(true)
+        }
+    }
+
     override fun definition() = ModuleDefinition {
         Name("NewHuLiquidGlassCore")
 
@@ -61,6 +108,11 @@ internal class ExpoGlassCoreModule : Module() {
             val resolver = appContext.reactContext?.contentResolver ?: return@OnCreate
             val selection = Settings.Global.getInt(resolver, "newhu_glass_engine", 1)
             com.newhu.liquidglass.rendering.GlassEngineSelection.useV3 = selection != 0
+            // ADB opt-in observes ordinary consumers without app-side benchmark hooks.
+            pointerEventHandler.post { enableMeasurementOptIn() }
+        }
+        OnActivityEntersForeground {
+            pointerEventHandler.post { enableMeasurementOptIn() }
         }
 
         View(ExpoGlassProviderCoreView::class) {
@@ -146,36 +198,7 @@ internal class ExpoGlassCoreModule : Module() {
         }
 
         Function("setPerformanceTelemetryEnabled") { enabled: Boolean ->
-            val isDebuggable = appContext.currentActivity?.applicationInfo?.let {
-                it.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
-            } ?: false
-            // Release builds used to be unable to record any engine counter, which
-            // made every in-app Release measurement silently read as zero. The
-            // explicit global opt-in keeps shipping builds inert while letting a
-            // Release measurement build report the same counters as Debug:
-            //   adb shell settings put global newhu_glass_telemetry 1
-            val measurementOptIn = run {
-                val resolver = appContext.reactContext?.contentResolver
-                    ?: appContext.currentActivity?.contentResolver
-                    ?: return@run false
-                Settings.Global.getInt(resolver, "newhu_glass_telemetry", 0) == 1
-            }
-            val shouldEnable = enabled && (isDebuggable || measurementOptIn)
-            val resolver = appContext.reactContext?.contentResolver ?: appContext.currentActivity?.contentResolver
-            LiquidGlassTrace.setDetailedEnabled(resolver == null ||
-                Settings.Global.getInt(resolver, "newhu_glass_detailed_trace", 1) != 0)
-            val activity = appContext.currentActivity
-            EffectiveScrollInputBridge.setActivityInputObservation(activity, shouldEnable)
-            LiquidGlassPerfTelemetry.setEnabled(shouldEnable)
-            CoreLiquidGlassRegistry.setScrollTelemetryEnabled(shouldEnable)
-            if (shouldEnable) {
-                val window = activity?.window
-                val refreshRate = window?.decorView?.display?.refreshRate ?: 0f
-                LiquidGlassPerfTelemetry.displayRefreshRate(refreshRate)
-                window?.decorView?.let { EffectiveScrollFpsProbe.start(it, refreshRate, window) }
-            } else {
-                EffectiveScrollFpsProbe.stop()
-            }
+            pointerEventHandler.post { setPerformanceTelemetry(enabled) }
         }
         Function("beginEffectiveScrollFpsSession") { page: String ->
             EffectiveScrollFpsProbe.beginSession(page)

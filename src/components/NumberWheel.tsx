@@ -1,7 +1,11 @@
 import { Text } from '../primitives';
-import { GlassSurface } from '../GlassSurface';
+import { GlassSurface, RouteGlassCaptureScope, RouteGlassCaptureSource, useGlassSamplingProviderId } from '../GlassSurface';
+import { useGlassPressMotion } from '../useGlassPressMotion';
+import { useReducedMotionPreference } from '../motion/MotionProvider';
+import { glassControlMaterial } from './glassControlMaterial';
 import { useTheme } from '../theme';
-import React, { memo, useCallback, useEffect, useMemo } from 'react';
+import React, { memo, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
 import type { AccessibilityActionEvent } from 'react-native';
 import { StyleSheet, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
@@ -89,6 +93,21 @@ const NumberWheel = React.memo(function NumberWheel({
     onChange,
 }: NumberWheelProps) {
     const theme = useTheme();
+    const reducedMotion = useReducedMotionPreference();
+    const motion = useGlassPressMotion(0, 0, 0.5);
+    const [recording, setRecording] = useState(false);
+    const settleTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+    useEffect(() => () => { if (settleTimer.current) clearTimeout(settleTimer.current); }, []);
+    const beginInteraction = useCallback((x: number, y: number) => {
+        if (settleTimer.current) clearTimeout(settleTimer.current);
+        setRecording(true);
+        if (!reducedMotion) motion.emitPointerDown(x, Math.max(0, Math.min(ITEM_HEIGHT, y - ITEM_HEIGHT * HALF_VISIBLE_COUNT)), Date.now());
+    }, [motion.emitPointerDown, reducedMotion]);
+    const endInteraction = useCallback(() => {
+        if (!reducedMotion) motion.emitPointerUp(motion.pointX.value, motion.pointY.value, Date.now());
+        if (settleTimer.current) clearTimeout(settleTimer.current);
+        settleTimer.current = setTimeout(() => { settleTimer.current = null; setRecording(false); }, 750);
+    }, [motion.emitPointerUp, motion.pointX, motion.pointY, reducedMotion]);
     const values = useMemo(() => {
         // A non-positive or non-finite step never advances a `current += step`
         // loop. Fall back to unit steps so malformed input cannot hang rendering.
@@ -148,6 +167,7 @@ const NumberWheel = React.memo(function NumberWheel({
                 const minimum = -currentIndex.value;
                 const maximum = values.length - 1 - currentIndex.value;
                 const target = Math.max(minimum, Math.min(maximum, Math.round(projectedOffset)));
+                if (reducedMotion) { offset.value = target; runOnJS(commit)(target); return; }
                 offset.value = withSpring(target, SPRING_CONFIG, (finished) => {
                     if (finished) runOnJS(commit)(target);
                 });
@@ -156,6 +176,7 @@ const NumberWheel = React.memo(function NumberWheel({
             const pan = Gesture.Pan()
                 .activeOffsetY([-4, 4])
                 .maxPointers(1)
+                .onBegin((event) => { runOnJS(beginInteraction)(event.x, event.y); })
                 .onStart(() => {
                     // A new drag must always start from the currently visible
                     // position; otherwise an interrupted spring can leave a gap.
@@ -177,6 +198,7 @@ const NumberWheel = React.memo(function NumberWheel({
                 })
                 .onFinalize((...finalizeArgs) => {
                     const success = finalizeArgs[1];
+                    runOnJS(endInteraction)();
                     dragging.value = withSpring(0, { damping: 22, stiffness: 380 });
                     if (!success) settle(0);
                 });
@@ -190,6 +212,7 @@ const NumberWheel = React.memo(function NumberWheel({
                     const minimum = -currentIndex.value;
                     const maximum = values.length - 1 - currentIndex.value;
                     const target = Math.max(minimum, Math.min(maximum, Math.round(offset.value) + rowDelta));
+                    if (reducedMotion) { offset.value = target; runOnJS(commit)(target); return; }
                     offset.value = withSpring(target, SPRING_CONFIG, (finished) => {
                         if (finished) runOnJS(commit)(target);
                     });
@@ -197,8 +220,12 @@ const NumberWheel = React.memo(function NumberWheel({
 
             return Gesture.Race(pan, tap);
         },
-        [commit, currentIndex, dragging, offset, startOffset, values.length],
+        [beginInteraction, commit, currentIndex, dragging, endInteraction, offset, reducedMotion, startOffset, values.length],
     );
+    const accentItems = useMemo(() => values.map((item, index) => (
+        <WheelItem key={item} index={index} value={item} currentIndex={currentIndex}
+            offset={offset} color={theme.colors.primary} />
+    )), [currentIndex, offset, theme.colors.primary, values]);
 
     const items = useMemo(
         () => values.map((item, index) => (
@@ -216,8 +243,8 @@ const NumberWheel = React.memo(function NumberWheel({
 
     const wheelWidth = Math.max(108, String(values[values.length - 1]).length * 24 + 40);
     const lensScaleStyle = useAnimatedStyle(() => ({
-        transform: [{ scaleX: 1 + 0.045 * dragging.value }, { scaleY: 1 + 0.06 * dragging.value }],
-    }), [dragging]);
+        transform: [{ scaleX: reducedMotion ? 1 : 1 + 0.045 * dragging.value }, { scaleY: reducedMotion ? 1 : 1 + 0.06 * dragging.value }],
+    }), [dragging, reducedMotion]);
 
     return (
         <View
@@ -226,10 +253,16 @@ const NumberWheel = React.memo(function NumberWheel({
                 width: '100%',
                 alignItems: 'center',
                 justifyContent: 'center',
-                overflow: 'hidden',
+                overflow: 'visible',
             }}
         >
-            <Animated.View
+            {theme.glass.enabled ? (
+                <View pointerEvents="none" accessible={false} accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
+                    style={{ position: 'absolute', width: wheelWidth, height: '100%' }}>
+                    <GlassWheelVisual recording={recording} revision={`${value}:${min}:${max}:${step}:${theme.dark}`}
+                        normalItems={items} accentItems={accentItems} motion={motion} lensStyle={lensScaleStyle} />
+                </View>
+            ) : <Animated.View
                 pointerEvents="none"
                 style={[
                     {
@@ -247,37 +280,7 @@ const NumberWheel = React.memo(function NumberWheel({
                     lensScaleStyle,
                 ]}
             >
-                {theme.glass.enabled ? (
-                    <GlassSurface
-                        variant="control"
-                        positioning="inFlow"
-                        sampling="backdrop"
-                        samplingSource="themeBackdrop"
-                        inlineBackdrop
-                        pointerEvents="none"
-                        materialOverrides={{
-                            opticsModel: 'referenceParity',
-                            referenceHighlightStyle: 'default',
-                            radius: ITEM_HEIGHT / 2,
-                            blurRadius: 8,
-                            refractionHeight: 10,
-                            refractionAmount: -18,
-                            saturation: 1.35,
-                            chromaticAberration: 0.4,
-                            highlightAlpha: 0.62,
-                            highlightWidth: 0.5,
-                            shadowOpacity: 0.08,
-                            shadowRadius: 12,
-                            shadowOffsetY: 2,
-                            surfaceColor: {
-                                light: 'rgba(255,255,255,0.34)',
-                                dark: 'rgba(255,255,255,0.12)',
-                            },
-                        }}
-                        style={StyleSheet.absoluteFillObject}
-                    />
-                ) : null}
-            </Animated.View>
+            </Animated.View>}
             <GestureDetector gesture={gesture}>
                 <View
                     accessible
@@ -288,9 +291,9 @@ const NumberWheel = React.memo(function NumberWheel({
                     onAccessibilityAction={onAccessibilityAction}
                     style={{ width: wheelWidth, height: '100%' }}
                 >
-                    <View pointerEvents="none" style={{ width: '100%', height: '100%' }}>
+                    {!theme.glass.enabled ? <View pointerEvents="none" style={{ width: '100%', height: '100%' }}>
                         {items}
-                    </View>
+                    </View> : null}
                 </View>
             </GestureDetector>
         </View>
@@ -298,3 +301,44 @@ const NumberWheel = React.memo(function NumberWheel({
 });
 NumberWheel.displayName = 'LiquidGlassNumberWheel';
 export default NumberWheel;
+
+function GlassWheelVisual({ recording, revision, normalItems, accentItems, motion, lensStyle }: {
+    recording: boolean;
+    revision: string;
+    normalItems: ReactNode;
+    accentItems: ReactNode;
+    motion: ReturnType<typeof useGlassPressMotion>;
+    lensStyle: ReturnType<typeof useAnimatedStyle>;
+}) {
+    const scopeId = useId();
+    const parentSceneId = useGlassSamplingProviderId('themeBackdrop');
+    const bodyMaterial = { ...glassControlMaterial, referenceInteractionProfile: undefined,
+        radius: 20, shadowOpacity: 0, surfaceColor: { light: 'rgba(255,255,255,0.12)', dark: 'rgba(255,255,255,0.06)' } };
+    const body = (children: ReactNode) => <GlassSurface variant="control" positioning="inFlow"
+        sampling="backdrop" inlineBackdrop providerIdOverride={parentSceneId ?? ''}
+        materialOverrides={bodyMaterial} pointerEvents="none" style={StyleSheet.absoluteFill}>{children}</GlassSurface>;
+    return <RouteGlassCaptureScope scopeId={scopeId}>
+        <RouteGlassCaptureSource underlayProviderId={parentSceneId} sourceRevision={revision}
+            captureMode={recording ? 'livePassThrough' : 'oneShotPassThrough'} style={StyleSheet.absoluteFill}>
+            {body(accentItems)}
+        </RouteGlassCaptureSource>
+        {body(normalItems)}
+        <WheelLensConsumer>{(providerId) => <Animated.View style={[{
+            position: 'absolute', left: 0, right: 0, top: ITEM_HEIGHT * HALF_VISIBLE_COUNT, height: ITEM_HEIGHT,
+        }, lensStyle]}>
+            <GlassSurface variant="control" positioning="inFlow" sampling="backdrop" inlineBackdrop
+                providerIdOverride={providerId} pointerEvents="none" pointerEvent={motion.pointerEvent}
+                pointerEventValue={motion.pointerEventValue} pointerEventSink={motion.pointerEventSink}
+                opticalProgress={motion.progress} materialOverrides={{ ...glassControlMaterial, radius: ITEM_HEIGHT / 2,
+                    referenceInteractionProfile: 'tab', refractionHeight: 10, refractionAmount: -14,
+                    blurRadius: 0, chromaticAberration: 1,
+                    surfaceColor: { light: 'rgba(255,255,255,0.08)', dark: 'rgba(255,255,255,0.08)' } }}
+                style={StyleSheet.absoluteFill} />
+        </Animated.View>}</WheelLensConsumer>
+    </RouteGlassCaptureScope>;
+}
+
+function WheelLensConsumer({ children }: { children: (providerId: string) => ReactNode }) {
+    const providerId = useGlassSamplingProviderId('routeScene');
+    return <RouteGlassCaptureScope scopeId="wheel-consumer">{children(providerId ?? '')}</RouteGlassCaptureScope>;
+}

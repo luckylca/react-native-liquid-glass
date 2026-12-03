@@ -40,6 +40,9 @@ export const PreferenceGroup = React.memo(function PreferenceGroup({ title, chil
                 material={material}
                 surfaceRole="staticGroup"
                 glassVariant={groupGlass ? 'preferencePanel' : 'card'}
+                sampling={groupGlass ? 'backdrop' : 'local'}
+                samplingSource="themeBackdrop"
+                inlineBackdrop={groupGlass}
                 radius={groupGlass
                     ? theme.glass.materials.preferencePanel.radius
                     : theme.components.card.radius}

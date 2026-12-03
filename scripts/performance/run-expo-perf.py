@@ -107,6 +107,8 @@ def main():
     if expected != actual:
         raise RuntimeError("APK hash mismatch")
     previous_detailed = shell("settings", "get", "global", "newhu_glass_detailed_trace")
+    previous_telemetry = shell("settings", "get", "global", "newhu_glass_telemetry")
+    shell("settings", "put", "global", "newhu_glass_telemetry", "1")
     shell("settings", "put", "global", "newhu_glass_detailed_trace", "0" if args.minimal_optics_trace else "1")
     # Register cleanup before navigation; failed/cancelled runs must restore the
     # diagnostic preference too. The rendering/animation settings never change.
@@ -116,6 +118,10 @@ def main():
             shell("settings", "delete", "global", "newhu_glass_detailed_trace")
         else:
             shell("settings", "put", "global", "newhu_glass_detailed_trace", previous_detailed)
+        if previous_telemetry == "null":
+            shell("settings", "delete", "global", "newhu_glass_telemetry")
+        else:
+            shell("settings", "put", "global", "newhu_glass_telemetry", previous_telemetry)
     atexit.register(restore_detailed)
     pkg = ROOT / "example/node_modules/@newhu/react-native-liquid-glass"
     bundle_verification = (None if args.source_manifest else

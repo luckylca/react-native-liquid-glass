@@ -25,7 +25,7 @@ test('reference glass selection lens has one owner for tab travel', () => {
     assert.doesNotMatch(lens, /portalTranslateX=\{indicatorOffsetX/);
 });
 
-test('floating tab lens records its icon row without recursively recording itself', () => {
+test('inline selector records its icon row without recursively recording itself', () => {
     const floating = readFileSync(join(import.meta.dirname, '../src/GlassTabBar.tsx'), 'utf8');
     const captured = floating.match(/<RouteGlassCaptureSource[\s\S]*?<\/RouteGlassCaptureSource>/)?.[0];
     assert.ok(captured);
@@ -35,4 +35,24 @@ test('floating tab lens records its icon row without recursively recording itsel
     const lens = floating.match(/<NativeGlassSurface[\s\S]*?\/>/)?.[0];
     assert.ok(lens);
     assert.match(lens, /providerId=\{tabSceneProviderId\}/);
+});
+
+test('public floating navigation uses the same reference renderer as the catalog', () => {
+    const floating = readFileSync(join(import.meta.dirname, '../src/GlassTabBar.tsx'), 'utf8');
+    const wrapper = floating.slice(floating.indexOf('function FloatingGlassTabBar'), floating.indexOf('function InlineGlassTabBar'));
+    assert.match(wrapper, /<ReferenceTabBar/);
+    assert.match(wrapper, /onReselect=\{onSelect\}/);
+    assert.match(wrapper, /onSelectFromDrag=\{onSelectFromDrag\}/);
+    assert.match(wrapper, /samplingProviderIdOverride=\{samplingProviderId\}/);
+    assert.match(source, /fromDrag && onSelectFromDrag \? onSelectFromDrag : onSelect/);
+    assert.match(source, /if \(success\) runOnJS\(commit\)\(next, true\)/);
+    assert.match(source, /providerIdOverride=\{providerId\}\s+inlineBackdrop/);
+});
+
+test('inactive pager scopes cannot replace the active route scene', () => {
+    const surface = readFileSync(join(import.meta.dirname, '../src/GlassSurface.tsx'), 'utf8');
+    assert.match(surface, /value=\{active && parentActive\}/);
+    assert.match(surface, /\$\{scopedProviderId\}:inactive:\$\{inactiveId\}/);
+    assert.match(surface, /const resolvedCaptureMode = !scopeActive \? 'frozen'/);
+    assert.match(surface, /if \(measureOnly \|\| !scopeActive \|\| !runtime\?\.tokens\.enabled/);
 });

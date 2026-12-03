@@ -273,11 +273,12 @@ const GlassHostContext = createContext<GlassHostContextValue | null>(null);
 
 export function RouteGlassCaptureScope({ children, active = true, scopeId = 'page-content' }: { children: React.ReactNode; active?: boolean; scopeId?: string }) {
     const host = useContext(GlassHostContext);
+    const parentActive = useContext(GlassScopeActiveContext);
     const parentProviderId = useContext(GlassCaptureSourceContext);
     const baseId = parentProviderId ?? host?.providerId ?? null;
     const providerId = baseId ? `${baseId}:${scopeId}` : null;
     return (
-        <GlassScopeActiveContext.Provider value={active}>
+        <GlassScopeActiveContext.Provider value={active && parentActive}>
             <GlassCaptureSourceContext.Provider value={providerId}>{children}</GlassCaptureSourceContext.Provider>
         </GlassScopeActiveContext.Provider>
     );
@@ -298,9 +299,17 @@ export function RouteGlassCaptureSource({
 }) {
     const host = useContext(GlassHostContext);
     const runtime = useContext(GlassRuntimeContext);
-    const providerId = useContext(GlassCaptureSourceContext);
+    const scopedProviderId = useContext(GlassCaptureSourceContext);
+    const scopeActive = useContext(GlassScopeActiveContext);
+    const inactiveId = useId();
+    // Pager siblings share a route-scene alias. A hidden page must retain its
+    // native tree without replacing the visible page in the provider registry.
+    const providerId = !scopeActive && scopedProviderId
+        ? `${scopedProviderId}:inactive:${inactiveId}`
+        : scopedProviderId;
     if (!host || !providerId || !runtime?.tokens.enabled) return <>{children}</>;
-    const resolvedCaptureMode = captureMode ?? (Platform.OS === 'android' && getGlassNativeEngine() === 'core' ? 'oneShotPassThrough' : 'live');
+    const resolvedCaptureMode = !scopeActive ? 'frozen'
+        : captureMode ?? (Platform.OS === 'android' && getGlassNativeEngine() === 'core' ? 'oneShotPassThrough' : 'live');
     const resolvedUnderlay = underlayProviderId === null
         ? undefined
         : underlayProviderId ?? host.routeSceneProviderId ?? host.themeBackdropProviderId;
@@ -1328,7 +1337,7 @@ export const GlassSurface = React.memo(function GlassSurface({
 
     useEffect(() => {
         if (!host) return;
-        if (measureOnly || !runtime?.tokens.enabled || resolvedRenderMode !== 'backdrop' || resolvedInlineBackdrop || !frame || frame.width <= 0 || frame.height <= 0) {
+        if (measureOnly || !scopeActive || !runtime?.tokens.enabled || resolvedRenderMode !== 'backdrop' || resolvedInlineBackdrop || !frame || frame.width <= 0 || frame.height <= 0) {
             host.remove(id);
             return;
         }
