@@ -865,7 +865,7 @@ public class GlassViewController(private val host: View) {
             frame.relativeX = relativePosition[0] - (backdrop?.recordedOriginX ?: 0)
             frame.relativeY = relativePosition[1] - (backdrop?.recordedOriginY ?: 0)
         }
-        val providerNode = when {
+        var providerNode = when {
             sharedBlurredSource != null -> sharedBlurredSource.node
             Build.VERSION.SDK_INT < 29 -> null
             useFullReferenceSource -> backdrop?.contentRenderNode
@@ -874,6 +874,23 @@ public class GlassViewController(private val host: View) {
         val sceneRevision = when {
             sharedBlurredSource != null -> sharedBlurredSource.revision
             else -> backdrop?.renderRevisionFor(host) ?: -1L
+        }
+        // GPU texture of the already-recorded scene: when it is ready the glass is
+        // drawn by one direct shader pass (no RenderNode re-record, no offscreen
+        // RenderEffect layers). Fall back silently to the node path otherwise.
+        var sceneShader: android.graphics.BitmapShader? = sharedBlurredSource?.shader
+        if (sceneShader == null && sharedBlurredSource == null && Build.VERSION.SDK_INT >= 33 &&
+            backdrop != null && frame.blurRadiusPx <= 0.05f && frame.shapeMaskText == null &&
+            frame.progressiveBlurIntensity <= 0.001f
+        ) {
+            val contentShader = backdrop.contentShaderFor(host)
+            val fullNode = backdrop.contentRenderNode
+            if (contentShader != null && fullNode != null) {
+                sceneShader = contentShader
+                providerNode = fullNode
+                frame.relativeX = relativePosition[0] - backdrop.contentOriginXFor(host)
+                frame.relativeY = relativePosition[1] - backdrop.contentOriginYFor(host)
+            }
         }
 
         if (sharedSceneCaptureProbe && Build.VERSION.SDK_INT >= 29 && providerNode != null) {
@@ -903,13 +920,13 @@ public class GlassViewController(private val host: View) {
         // API level below 33, a shader that failed to link, or no scene to sample
         // — and the older tiers below it stay as the compatibility path so a
         // device that cannot run AGSL still shows a plausible surface.
-        if (canSample && useV3Engine && drawWithV3Engine(canvas, providerNode!!, frame, sceneRevision)) {
+        if (canSample && useV3Engine && drawWithV3Engine(canvas, providerNode!!, frame, sceneRevision, sceneShader)) {
             return
         }
 
         when {
             canSample && tier == GlassRenderTier.SHADER && Build.VERSION.SDK_INT >= 33 ->
-                renderer.drawEffectGlass(canvas, providerNode!!, frame, useShader = true)
+                renderer.drawEffectGlass(canvas, providerNode!!, frame, useShader = true, sceneShader = sceneShader)
             canSample && tier != GlassRenderTier.SCRIM && Build.VERSION.SDK_INT >= 31 ->
                 renderer.drawEffectGlass(canvas, providerNode!!, frame, useShader = false)
             canSample && Build.VERSION.SDK_INT >= 29 ->
@@ -933,6 +950,7 @@ public class GlassViewController(private val host: View) {
         providerNode: RenderNode,
         frame: GlassFrame,
         sceneRevision: Long,
+        sceneShader: android.graphics.BitmapShader? = null,
     ): Boolean {
         // The optical core currently renders only its analytic capsule/rounded
         // rectangle geometry. Custom text masks are rasterized by the reference
@@ -985,18 +1003,30 @@ public class GlassViewController(private val host: View) {
         // creates this host's motion driver with the travelling kind, so the springs
         // that animate the value and the press are already running by the time the
         // parity shader reads them. Only the drawing is delegated.
-        if (frame.opticsModel == GlassOpticsModel.REFERENCE_PARITY && frame.referenceInteractionProfile != 0) {
+        if (frame.opticsModel == GlassOpticsModel.REFERENCE_PARITY && frame.referenceInteractionProfile in 1..3) {
             applyPendingValue()
             return false
         }
         engine.setContentScale(frame.contentScaleX, frame.contentScaleY)
         engine.setContentOffset(frame.contentOffsetXPx, frame.contentOffsetYPx)
+        val isButton = frame.referenceInteractionProfile == REFERENCE_PROFILE_BUTTON
+        // A reference button's View is scaled/translated by Android; the sampled scene
+        // must stay fixed on screen, so compensate inside the shader (same law as the
+        // legacy parity shader's layerScale / layerTranslation).
+        if (isButton) {
+            engine.setSceneScale(frame.layerScaleX, frame.layerScaleY)
+            engine.setPressGlow(frame.pressAmount, frame.pressX, frame.pressY)
+        } else {
+            engine.setSceneScale(1f, 1f)
+            engine.setPressGlow(0f, 0f, 0f)
+        }
         engine.setScene(
             providerNode,
-            frame.relativeX,
-            frame.relativeY,
+            frame.relativeX + if (isButton) frame.layerTranslationXPx else 0f,
+            frame.relativeY + if (isButton) frame.layerTranslationYPx else 0f,
             backdropAlreadyBlurred = frame.backdropAlreadyBlurred,
             sceneRevision = sceneRevision,
+            sceneShader = sceneShader,
         )
 
         // The engine's motion driver is the single owner of interaction state when
@@ -1257,7 +1287,7 @@ public class GlassViewController(private val host: View) {
         // the sampled scene stays fixed while the glass layer grows.
         locationInWindowWithoutHostTransform(host, locationSelf)
         LiquidGlassPerfTelemetry.geometryLookup()
-        backdrop.sourceView.getLocationInWindow(locationProvider)
+        backdrop.getCachedSourceWindowOrigin(locationProvider)
         relativePosition[0] = (locationSelf[0] - locationProvider[0]).toFloat()
         relativePosition[1] = (locationSelf[1] - locationProvider[1]).toFloat()
         if (previousX != relativePosition[0] || previousY != relativePosition[1]) {

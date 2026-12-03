@@ -1,5 +1,6 @@
 package com.newhu.liquidglass.rendering
 
+import android.graphics.BitmapShader
 import android.graphics.Canvas
 import android.graphics.RenderNode
 import android.os.Build
@@ -52,6 +53,7 @@ public class GlassSurfaceHost(
 
     /** The recorded scene the surface samples. Owned by the backdrop provider. */
     private var sceneNode: RenderNode? = null
+    private var sceneShader: BitmapShader? = null
     private var sceneOriginX = 0f
     private var sceneOriginY = 0f
     private var sceneRevision: Long = -1L
@@ -136,6 +138,17 @@ public class GlassSurfaceHost(
         descriptor.debugStage = stage
     }
 
+    public fun setSceneScale(scaleX: Float, scaleY: Float) {
+        descriptor.sceneScaleX = scaleX
+        descriptor.sceneScaleY = scaleY
+    }
+
+    public fun setPressGlow(pressAmount: Float, pressOriginXPx: Float, pressOriginYPx: Float) {
+        descriptor.pressAmount = pressAmount
+        descriptor.pressOriginXPx = pressOriginXPx
+        descriptor.pressOriginYPx = pressOriginYPx
+    }
+
     /**
      * Records the scene this surface samples, and where that scene's origin sits
      * in the surface's own coordinate space.
@@ -146,8 +159,10 @@ public class GlassSurfaceHost(
         originY: Float,
         backdropAlreadyBlurred: Boolean = false,
         sceneRevision: Long = -1L,
+        sceneShader: BitmapShader? = null,
     ) {
         sceneNode = node
+        this.sceneShader = sceneShader
         sceneOriginX = originX
         sceneOriginY = originY
         this.sceneRevision = sceneRevision
@@ -178,7 +193,7 @@ public class GlassSurfaceHost(
         descriptor.layerScaleX = if (descriptor.layerScaleX == 0f) 1f else descriptor.layerScaleX
         descriptor.layerScaleY = if (descriptor.layerScaleY == 0f) 1f else descriptor.layerScaleY
         geometry = resolveGeometry()
-        drewLastFrame = renderer.draw(canvas, node, descriptor, sceneOriginX, sceneOriginY, sceneRevision)
+        drewLastFrame = renderer.draw(canvas, node, descriptor, sceneOriginX, sceneOriginY, sceneRevision, sceneShader)
         return drewLastFrame
     }
 
@@ -195,6 +210,7 @@ public class GlassSurfaceHost(
         motion.stop()
         renderer.release()
         sceneNode = null
+        sceneShader = null
     }
 
     /** Resolves the geometry the descriptor currently describes. */
@@ -295,6 +311,7 @@ public class GlassSurfaceHost(
                 GlassInnerShadow.NONE
             },
             interaction = interaction,
+            isReferenceButton = (interactionProfile == 4),
         )
     }
 }

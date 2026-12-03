@@ -7,6 +7,7 @@ package com.newhu.liquidglass.core.shader
  */
 internal object ReferenceParityGlassShader {
     const val CONTENT = "content"
+    const val SCENE_ORIGIN = "sceneOrigin"
     const val ORIGIN = "glassOrigin"
     const val SIZE = "glassSize"
     const val RADIUS = "glassRadius"
@@ -66,6 +67,7 @@ internal object ReferenceParityGlassShader {
 
     val SOURCE = """
 uniform shader $CONTENT;
+uniform float2 $SCENE_ORIGIN;
 uniform shader $G2_MASK;
 uniform float2 $G2_MASK_TEXTURE_SIZE;
 uniform float2 $G2_MASK_ELEMENT_SIZE;
@@ -277,7 +279,7 @@ float3 unpremultiply(float4 color) {
 }
 
 float4 sampleToggleCombinedBackdrop(float2 sampleCoord, float2 sampleCenter, float2 layerScale) {
-    float4 source = float4($CONTENT.eval(sampleCoord));
+    float4 source = float4($CONTENT.eval(sampleCoord + $SCENE_ORIGIN));
     if ($TOGGLE_USE_SOLID > 0.5) {
         source = $TOGGLE_SOLID_COLOR;
     }

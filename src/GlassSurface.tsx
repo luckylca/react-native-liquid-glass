@@ -260,6 +260,7 @@ interface GlassHostContextValue {
     routeSceneProviderId: string | null;
     themeBackdropProviderId: string;
     inlineBackdropByDefault: boolean;
+    hasSeparateBackdrop: boolean;
     defaultSamplingSource: GlassSamplingSource;
     hostRef: React.RefObject<View | null>;
     updateSurface: (id: string, entry: SurfaceEntry) => void;
@@ -530,9 +531,9 @@ export function GlassMaterialProvider({ children, backdrop, themeBackdrop, theme
         overlayRegistry.remove(id);
     }, [surfaceRegistry, overlayRegistry]);
 
-    const context = useMemo(() => ({ providerId, routeSceneProviderId, themeBackdropProviderId, inlineBackdropByDefault, defaultSamplingSource, hostRef, updateSurface, updateOverlay, removeOverlay, remove }), [providerId, routeSceneProviderId, themeBackdropProviderId, inlineBackdropByDefault, defaultSamplingSource, updateSurface, updateOverlay, removeOverlay, remove]);
-    const overlayContext = useMemo(() => ({ providerId, updateOverlay, remove }), [providerId, updateOverlay, remove]);
     const hasSeparateBackdrop = backdrop !== undefined;
+    const context = useMemo(() => ({ providerId, routeSceneProviderId, themeBackdropProviderId, inlineBackdropByDefault, hasSeparateBackdrop, defaultSamplingSource, hostRef, updateSurface, updateOverlay, removeOverlay, remove }), [providerId, routeSceneProviderId, themeBackdropProviderId, inlineBackdropByDefault, hasSeparateBackdrop, defaultSamplingSource, updateSurface, updateOverlay, removeOverlay, remove]);
+    const overlayContext = useMemo(() => ({ providerId, updateOverlay, remove }), [providerId, updateOverlay, remove]);
     const recording = active && tokens.enabled;
 
     return (
@@ -1253,8 +1254,25 @@ export const GlassSurface = React.memo(function GlassSurface({
             ? providerIdOverride === captureSourceProviderId
             : resolvedSamplingSource === 'routeScene'
     );
-    const resolvedInlineBackdrop = (inlineBackdrop ?? (host?.inlineBackdropByDefault === true)) &&
+    // With a separate `backdrop` the route tree is already a sibling above the
+    // capture source, so an in-flow surface can sample it directly through the
+    // inline path. That removes the per-surface measureInWindow bridge round
+    // trips, the portal re-render and the duplicate hidden measure tree.
+    const flatSurfaceStyle = StyleSheet.flatten(style) as { height?: unknown } | undefined;
+    const autoInlineBackdrop = inlineBackdrop === undefined &&
+        host?.hasSeparateBackdrop === true &&
+        !samplesOwnCaptureSource &&
+        resolvedPositioning === 'inFlow' &&
+        placement === 'layout' &&
+        portalContent == null &&
+        portalInteractionContent == null &&
+        frameOverride == null &&
+        zIndex <= 1 &&
+        !hasPortalMotion;
+    const resolvedInlineBackdrop = (inlineBackdrop ?? (autoInlineBackdrop || host?.inlineBackdropByDefault === true)) &&
         !samplesOwnCaptureSource;
+    const resolvedIntrinsicInlineBackdrop = intrinsicInlineBackdrop ||
+        (autoInlineBackdrop && typeof flatSurfaceStyle?.height !== 'number');
     const contentAboveGlass = contentPlacement === 'aboveGlass' && resolvedSampling === 'backdrop';
     const resolvedRenderMode = runtime?.tokens.enabled && resolvedSampling === 'backdrop' && Platform.OS === 'android' && host && runtime.tokens.quality !== 'fallback'
         ? 'backdrop'
@@ -1264,6 +1282,7 @@ export const GlassSurface = React.memo(function GlassSurface({
     const [frame, setFrame] = useState<SurfaceFrame | null>(null);
 
     const measure = useCallback(() => {
+        if (resolvedInlineBackdrop) return;
         const view = viewRef.current;
         const hostNode = host?.hostRef.current;
         if (!view || !hostNode) return;
@@ -1291,7 +1310,7 @@ export const GlassSurface = React.memo(function GlassSurface({
                     : next);
             });
         });
-    }, [host, portalScroll.offsets, routeTransitionX]);
+    }, [host, portalScroll.offsets, routeTransitionX, resolvedInlineBackdrop]);
 
     const onLayout = useCallback((event: LayoutChangeEvent) => {
         measure();
@@ -1378,8 +1397,8 @@ export const GlassSurface = React.memo(function GlassSurface({
     if (measureOnly) {
         return (
             <View pointerEvents="none" style={style}>
-                <View style={resolvedInlineBackdrop ? (intrinsicInlineBackdrop ? styles.inlineBackdropIntrinsicSurface : styles.inlineBackdropSurface) : undefined}>
-                    <View style={[contentAboveGlass || intrinsicInlineBackdrop ? styles.portalContentIntrinsic : placement === 'layout' ? styles.portalContentLayout : styles.portalContentWrap, contentStyle]}>
+                <View style={resolvedInlineBackdrop ? (resolvedIntrinsicInlineBackdrop ? styles.inlineBackdropIntrinsicSurface : styles.inlineBackdropSurface) : undefined}>
+                    <View style={[contentAboveGlass || resolvedIntrinsicInlineBackdrop ? styles.portalContentIntrinsic : placement === 'layout' ? styles.portalContentLayout : styles.portalContentWrap, contentStyle]}>
                         {children}
                     </View>
                 </View>
@@ -1403,7 +1422,7 @@ export const GlassSurface = React.memo(function GlassSurface({
     // motion driver and no press animation was ever created.
     if (resolvedInlineBackdrop && scopeActive) {
         return (
-            <Animated.View pointerEvents={pointerEvents} onLayout={onLayout} style={[style, animatedStyle, hasPortalMotion ? portalOffsetStyle : undefined]}>
+            <Animated.View pointerEvents={pointerEvents} onLayout={onLayoutProp} style={[style, animatedStyle, hasPortalMotion ? portalOffsetStyle : undefined]}>
                 <InlineBackdropSurface
                     providerId={resolvedSamplingProviderId ?? ''}
                     variant={variant}
@@ -1428,7 +1447,7 @@ export const GlassSurface = React.memo(function GlassSurface({
                     materialOverrides={materialOverrides}
                     displacementOnlyDebug={displacementOnlyDebug}
                     syncContentTransform={syncContentTransform}
-                    intrinsicLayout={intrinsicInlineBackdrop}
+                    intrinsicLayout={resolvedIntrinsicInlineBackdrop}
                     contentStyle={contentStyle}
                     placement={placement}
                 >

@@ -1,6 +1,7 @@
 package expo.modules.newhuliquidglass
 
 import android.content.Context
+import android.graphics.BitmapShader
 import android.graphics.Canvas
 import android.graphics.Rect
 import android.graphics.RenderNode
@@ -11,6 +12,7 @@ import android.view.MotionEvent
 import android.view.ViewGroup
 import android.widget.ScrollView
 import com.newhu.liquidglass.backdrop.BackdropRecorder
+import com.newhu.liquidglass.backdrop.StableSceneTexturePolicy
 import com.newhu.liquidglass.backdrop.GlassBackdropCoordinator
 import com.newhu.liquidglass.backdrop.GlassBackdropCoordinatorHost
 import com.newhu.liquidglass.backdrop.GlassBackdropDirtyReason
@@ -38,8 +40,17 @@ internal class ExpoGlassProviderCoreView(
     appContext: AppContext,
 ) : ExpoView(context, appContext), LiquidGlassBackdropSource, GlassBackdropCoordinatorHost {
     private val recorder = BackdropRecorder()
+    private val sceneTexturePolicy = StableSceneTexturePolicy()
     private val sourceLocation = IntArray(2)
     private val consumerLocation = IntArray(2)
+    private val cachedSourceWindowOrigin = IntArray(2)
+    private var cachedSourceWindowAtNs = 0L
+    private var cachedSourceWindowValid = false
+    private val settledTextureInvalidate: () -> Unit = {
+        if (!coordinator.isScrollActive && isAttachedToWindow && recorder.hasConsumers) {
+            recorder.invalidateConsumers()
+        }
+    }
     private val consumerBounds = IdentityHashMap<View, Rect>()
     /** Consumers that the current dispatch will actually composite in SharedGlassPass. */
     private val sharedPassEligibleConsumers = java.util.Collections.newSetFromMap(
@@ -267,6 +278,44 @@ internal class ExpoGlassProviderCoreView(
         return recorder.originY - (currentVerticalScrollOffsetY() - recordedScrollOffsetY)
     }
 
+    override fun contentOriginXFor(consumer: View): Int = recorder.originX
+
+    override fun contentOriginYFor(consumer: View): Int {
+        val fullStampUsable = fullRecordingScrollStampValid && coordinator.isScrollActive
+        return if (scrollWindowCaptureActive || fullStampUsable) {
+            recorder.originY - (currentVerticalScrollOffsetY() - recordedScrollOffsetY)
+        } else {
+            recorder.originY
+        }
+    }
+
+    private fun allowsSharedSceneTextures(): Boolean = sceneTexturePolicy.allows(
+        mode = captureMode,
+        revision = recorder.recordingRevision,
+        nowNs = System.nanoTime(),
+        sourceDirty = backdropDirty || coordinator.hasPendingSourceRerecord,
+    )
+
+    override fun contentShaderFor(consumer: View): BitmapShader? {
+        if (!allowsSharedSceneTextures() || Build.VERSION.SDK_INT < 33) return null
+        if (frozenBackdrop != null) return null
+        return recorder.contentTextureShader(settledTextureInvalidate)
+    }
+
+    override fun getCachedSourceWindowOrigin(out: IntArray) {
+        val now = System.nanoTime()
+        if (cachedSourceWindowValid && now - cachedSourceWindowAtNs < 2_000_000L) {
+            out[0] = cachedSourceWindowOrigin[0]
+            out[1] = cachedSourceWindowOrigin[1]
+            return
+        }
+        getLocationInWindow(cachedSourceWindowOrigin)
+        cachedSourceWindowAtNs = now
+        cachedSourceWindowValid = true
+        out[0] = cachedSourceWindowOrigin[0]
+        out[1] = cachedSourceWindowOrigin[1]
+    }
+
     override fun referenceBlurredSourceFor(consumer: View, radiusPx: Float): LiquidGlassBackdropRenderSource? {
         val tracing = LiquidGlassTrace.isEnabled()
         if (tracing) {
@@ -282,7 +331,13 @@ internal class ExpoGlassProviderCoreView(
             LiquidGlassTrace.counter("referenceBlurContentWidth", contentNode?.width?.toLong() ?: 0L)
             LiquidGlassTrace.counter("referenceBlurContentHeight", contentNode?.height?.toLong() ?: 0L)
         }
-        val node = recorder.referenceBlurredNode(contentNode, radiusPx, resources.displayMetrics.density) ?: return null
+        val density = resources.displayMetrics.density
+        val node = recorder.referenceBlurredNode(contentNode, radiusPx, density) ?: return null
+        val shader = if (allowsSharedSceneTextures() && frozenBackdrop == null) {
+            recorder.referenceBlurredTextureShader(node, radiusPx, settledTextureInvalidate)
+        } else {
+            null
+        }
         val fullStampUsable = fullRecordingScrollStampValid && coordinator.isScrollActive
         val sourceOriginY = if (scrollWindowCaptureActive || fullStampUsable) {
             recorder.originY - (currentVerticalScrollOffsetY() - recordedScrollOffsetY)
@@ -294,6 +349,7 @@ internal class ExpoGlassProviderCoreView(
             originX = recorder.originX,
             originY = sourceOriginY,
             revision = recorder.lastReferenceBlurRevision,
+            shader = shader,
         )
     }
 
@@ -426,6 +482,7 @@ internal class ExpoGlassProviderCoreView(
     }
 
     override fun onDetachedFromWindow() {
+        sceneTexturePolicy.reset()
         CoreLiquidGlassRegistry.unregisterProvider(providerId, this)
         coordinator.setScrollObservationEnabled(false)
         coordinator.cancel(clearSourceDirties = true)
@@ -962,10 +1019,10 @@ internal class ExpoGlassProviderCoreView(
                 recorder.clearConsumerRegions()
                 coordinator.markDirty(GlassBackdropDirtyReason.SOURCE_GEOMETRY)
             }
-        } else if (sizeChanged && (fromLayoutResize || (!fullRecordingScrollStampValid && (captureMode == "live" || captureMode == "oneShot")))) {
+        } else if (sizeChanged && fromLayoutResize) {
             if (recorder.hasRecording) contentRenderNode?.let(::updateConsumerRegions)
             coordinator.markDirty(GlassBackdropDirtyReason.CONSUMER_GEOMETRY)
-        } else if (!fullRecordingScrollStampValid && (captureMode == "live" || captureMode == "oneShot")) {
+        } else {
             recorder.dropConsumerRegion(consumer)
         }
     }
@@ -982,17 +1039,12 @@ internal class ExpoGlassProviderCoreView(
             if (bounds.isEmpty) bounds.set(consumer) else bounds.union(consumer)
         }
         if (bounds.isEmpty) return Rect(0, 0, width, height)
-        // The recorded band only has to cover the glass that is actually on
-        // screen plus enough slack to survive a frame of scroll. 384dp of
-        // overscan recorded roughly a full screen every frame and measured as
-        // the single largest glass cost (record 0.95 -> 6.1ms per frame).
-        val margin = (64f * resources.displayMetrics.density).toInt()
-        val overscan = (96f * resources.displayMetrics.density).toInt()
+        val margin = (224f * resources.displayMetrics.density).toInt()
         bounds.set(
             0,
             (bounds.top - margin).coerceAtLeast(0),
             width,
-            (bounds.bottom + margin + overscan).coerceAtMost(height),
+            (bounds.bottom + margin).coerceAtMost(height),
         )
         return bounds
     }
@@ -1002,11 +1054,11 @@ internal class ExpoGlassProviderCoreView(
         val bounds = scrollWindowBounds ?: return true
         if (coordinator.hasPendingSourceRerecord) return false
         val deltaY = scrollOffsetY - recordedScrollOffsetY
-        val margin = (128f * resources.displayMetrics.density).toInt()
+        val opticalMargin = (48f * resources.displayMetrics.density).toInt()
         for (consumer in consumerBounds.values) {
-            val sampleTop = consumer.top + deltaY - bounds.top - margin
-            val sampleBottom = consumer.bottom + deltaY - bounds.top + margin
-            if (sampleTop < 0 || sampleBottom >= bounds.height()) return true
+            val neededTop = (consumer.top - opticalMargin).coerceAtLeast(0) + deltaY
+            val neededBottom = (consumer.bottom + opticalMargin).coerceAtMost(height) + deltaY
+            if (neededTop < bounds.top || neededBottom > bounds.bottom) return true
         }
         return false
     }

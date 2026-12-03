@@ -43,7 +43,7 @@ internal class ReferenceG2MaskTexture private constructor(
 
     companion object {
         private const val MARGIN = 4
-        private const val MAX_CACHE_BYTES = 16L * 1024L * 1024L
+        private const val MAX_CACHE_BYTES = 32L * 1024L * 1024L
 
         private data class Key(
             val width: Int,

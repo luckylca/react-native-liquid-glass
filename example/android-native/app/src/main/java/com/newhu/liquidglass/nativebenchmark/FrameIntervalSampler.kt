@@ -13,19 +13,14 @@ import android.view.Choreographer
  * flag, and moving the handler to a dedicated thread all produced the same result,
  * so rather than keep fighting it this samples the clock directly.
  *
- * What is measured is the interval between successive animation frames while a
- * scroll is running. That is the property under test: whether the app can produce
- * a frame every 8.33 ms at 120Hz. A frame that takes 16 ms of work shows up here as
- * a doubled interval, which is what a user sees as a stutter.
- *
- * This deliberately does not claim to be a GPU timing. GPU cost is inferred from
- * the interval collapsing under load, and the optical work is characterised
- * separately by the parity probe.
+ * Measures callback cadence while the scroll animator is running. Callbacks do
+ * not prove Activity-layer presentation or visible displacement. Pair these
+ * diagnostics with Perfetto FrameTimeline and the recorded offset window before
+ * making a performance claim; they are not GPU timings or display FPS.
  */
 internal class FrameIntervalSampler {
 
     private val intervals = ArrayList<Long>(2048)
-    private val work = ArrayList<Long>(2048)
     private var previousNanos = 0L
     private var startNanos = 0L
     @Volatile
@@ -36,44 +31,40 @@ internal class FrameIntervalSampler {
             if (!running) return
             if (previousNanos != 0L) {
                 intervals.add(frameTimeNanos - previousNanos)
-                work.add(frameTimeNanos - lastFrameStart)
             }
             previousNanos = frameTimeNanos
-            lastFrameStart = System.nanoTime()
             Choreographer.getInstance().postFrameCallback(this)
         }
     }
 
-    private var lastFrameStart = 0L
-
     fun start() {
+        // Repeated starts must not install the same callback twice.
+        Choreographer.getInstance().removeFrameCallback(callback)
         intervals.clear()
-        work.clear()
         previousNanos = 0L
-        lastFrameStart = System.nanoTime()
-        startNanos = lastFrameStart
+        startNanos = System.nanoTime()
         running = true
         Choreographer.getInstance().postFrameCallback(callback)
     }
 
     /** Stops sampling and returns a report, or null when too little was observed. */
-    fun stop(): Sample? {
+    fun stop(refreshHz: Double): Sample? {
         running = false
         Choreographer.getInstance().removeFrameCallback(callback)
         if (intervals.size < 20) return null
         val sorted = intervals.sorted()
-        // Drop the first interval: it is measured against the moment sampling was
-        // requested rather than against a previous frame.
-        val valid = sorted.drop(1)
-        if (valid.size < 20) return null
+        // Every stored interval already has two callback timestamps. Dropping
+        // after sorting used to remove the fastest interval, not the first one.
+        val valid = sorted
         return Sample(
             frames = valid.size,
             p50 = valid.percentile(0.50),
             p95 = valid.percentile(0.95),
             p99 = valid.percentile(0.99),
             worst = valid.last(),
-            // A 120Hz budget is 8.33ms. Counting missed vsyncs is what "jank" means.
-            missed = valid.count { it > 8_333_333L },
+            // Allow timestamp rounding around one VSync. 8_333_334ns is still
+            // a normal 120Hz interval; callback gaps are not deadline misses.
+            missed = valid.count { it > (1_000_000_000.0 / refreshHz * 1.5).toLong() },
             durationNanos = System.nanoTime() - startNanos,
         )
     }

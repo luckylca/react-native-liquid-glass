@@ -97,6 +97,9 @@ public class GlassMaterial(
 
     /** Interaction feel. */
     public val interaction: GlassInteractionKindSpec = GlassInteractionKindSpec.Button,
+
+    /** True for reference button surface: keeps refraction static during press while View scales + glow composites. */
+    public val isReferenceButton: Boolean = false,
 ) {
 
     public companion object {

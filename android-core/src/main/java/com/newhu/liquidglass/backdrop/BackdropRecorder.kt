@@ -1,11 +1,22 @@
 package com.newhu.liquidglass.backdrop
 
+import android.graphics.Bitmap
+import android.graphics.BitmapShader
 import android.graphics.Canvas
+import android.graphics.ColorSpace
+import android.graphics.HardwareRenderer
+import android.graphics.PixelFormat
 import android.graphics.Rect
 import android.graphics.RenderEffect
 import android.graphics.RenderNode
 import android.graphics.Shader
+import android.hardware.HardwareBuffer
+import android.media.Image
+import android.media.ImageReader
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.view.Surface
 import android.view.View
 import androidx.annotation.RequiresApi
 import com.newhu.liquidglass.core.shader.ReferenceGaussianDiscBackdropBlur
@@ -44,6 +55,12 @@ public interface LiquidGlassBackdropSource {
     public fun renderNodeFor(consumer: View): RenderNode? = contentRenderNode
     public fun recordedOriginXFor(consumer: View): Int = recordedOriginX
     public fun recordedOriginYFor(consumer: View): Int = recordedOriginY
+    public fun contentOriginXFor(consumer: View): Int = recordedOriginX
+    public fun contentOriginYFor(consumer: View): Int = recordedOriginY
+    public fun contentShaderFor(consumer: View): BitmapShader? = null
+    public fun getCachedSourceWindowOrigin(out: IntArray) {
+        sourceView.getLocationInWindow(out)
+    }
 
     /**
      * Optional provider-shared blur for the pinned reference path. The origin
@@ -89,6 +106,7 @@ public data class LiquidGlassBackdropRenderSource(
     public val originX: Int,
     public val originY: Int,
     public val revision: Long = -1L,
+    public val shader: BitmapShader? = null,
 )
 
 /** Optional hook for glass consumer Views that can defer invalidation while off-screen. */
@@ -120,6 +138,32 @@ public class BackdropRecorder {
     private val referenceBlurEntries = LinkedHashMap<Int, ReferenceBlurEntry>(16, 0.75f, true)
     private var referenceBlurCacheBytes = 0L
     private var blurEntryRevision = 1L
+
+    private class SceneTextureEntry(
+        val key: Int,
+        val width: Int,
+        val height: Int,
+        val bytes: Long,
+        val reader: ImageReader,
+        val renderer: HardwareRenderer,
+        val surface: Surface,
+        val wrapperNode: RenderNode,
+        var activeImage: Image? = null,
+        var retiringImage: Image? = null,
+        var shader: BitmapShader? = null,
+        var submittedRevision: Long = -1L,
+        var capturedRevision: Long = -1L,
+        var pendingSubmission: Boolean = false,
+        var followupRevision: Long = -1L,
+        var followupSource: RenderNode? = null,
+        var onSettledInvalidate: (() -> Unit)? = null,
+        var released: Boolean = false,
+    )
+
+    private val sceneTextureEntries = LinkedHashMap<Int, SceneTextureEntry>(8, 0.75f, true)
+    private var sceneTextureCacheBytes = 0L
+    private var sceneTextureHandler: Handler? = null
+    private var sceneTextureUnavailable = false
 
     /** Monotonic revision bumped whenever the shared backdrop recording changes. */
     public var recordingRevision: Long = 0L
@@ -324,6 +368,7 @@ public class BackdropRecorder {
                 eldest.value.node.discardDisplayList()
                 referenceBlurCacheBytes -= eldest.value.bytes
                 referenceBlurEntries.remove(eldest.key)
+                discardSceneTextureEntry(eldest.key)
             }
             // Match GlassViewRenderer/GlassSurfaceRenderer blur parity: 16-tap disc
             // kernel up to 16px, separable hardware Gaussian blur for larger radii.
@@ -367,6 +412,218 @@ public class BackdropRecorder {
             return node
         } finally {
             if (tracing) LiquidGlassTrace.endSection()
+        }
+    }
+
+    @RequiresApi(33)
+    public fun contentTextureShader(onSettledInvalidate: (() -> Unit)? = null): BitmapShader? {
+        val node = contentNode ?: return null
+        if (Build.VERSION.SDK_INT < 33 || !node.hasDisplayList()) return null
+        return sceneTextureShaderFor(
+            source = node,
+            key = UNBLURRED_SCENE_TEXTURE_KEY,
+            expectedRevision = recordingRevision,
+            nameTag = "scene",
+            onSettledInvalidate = onSettledInvalidate,
+        )
+    }
+
+    @RequiresApi(33)
+    public fun referenceBlurredTextureShader(
+        blurredNode: RenderNode,
+        radiusPx: Float,
+        onSettledInvalidate: (() -> Unit)? = null,
+    ): BitmapShader? {
+        if (Build.VERSION.SDK_INT < 33 || radiusPx <= 0.05f || !blurredNode.hasDisplayList()) return null
+        val key = radiusPx.toBits()
+        if (key == UNBLURRED_SCENE_TEXTURE_KEY) return null
+        val entry = referenceBlurEntries[key] ?: return null
+        if (entry.node !== blurredNode) return null
+        return sceneTextureShaderFor(
+            source = blurredNode,
+            key = key,
+            expectedRevision = entry.entryRevision,
+            nameTag = "blur-${key.toUInt()}",
+            onSettledInvalidate = onSettledInvalidate,
+        )
+    }
+
+    @RequiresApi(33)
+    private fun sceneTextureShaderFor(
+        source: RenderNode,
+        key: Int,
+        expectedRevision: Long,
+        nameTag: String,
+        onSettledInvalidate: (() -> Unit)?,
+    ): BitmapShader? {
+        if (sceneTextureUnavailable || Build.VERSION.SDK_INT < 33) return null
+        val width = source.width
+        val height = source.height
+        if (width <= 0 || height <= 0 || expectedRevision < 0L || !source.hasDisplayList()) return null
+        val tracing = LiquidGlassTrace.isEnabled()
+        val existing = sceneTextureEntries[key]
+        if (existing != null && !existing.released && existing.width == width && existing.height == height) {
+            existing.onSettledInvalidate = onSettledInvalidate
+            if (existing.capturedRevision == expectedRevision && existing.shader != null) {
+                if (tracing) LiquidGlassTrace.counter("sceneTextureCacheHit", 1L)
+                return existing.shader
+            }
+            if (!existing.pendingSubmission) {
+                submitSceneTexture(existing, source, expectedRevision)
+                acquireSceneTextureImage(existing)
+            } else if (existing.submittedRevision != expectedRevision) {
+                existing.followupRevision = expectedRevision
+                existing.followupSource = source
+            }
+            return if (existing.capturedRevision == expectedRevision) existing.shader else null
+        }
+
+        if (existing != null) {
+            discardSceneTextureEntry(key)
+        }
+
+        val byteCount = width.toLong() * height.toLong() * BYTES_PER_PIXEL
+        if (byteCount > MAX_SCENE_TEXTURE_CACHE_BYTES) return null
+        while (sceneTextureCacheBytes + byteCount > MAX_SCENE_TEXTURE_CACHE_BYTES && sceneTextureEntries.isNotEmpty()) {
+            val eldestKey = sceneTextureEntries.keys.first()
+            discardSceneTextureEntry(eldestKey)
+        }
+
+        val handler = sceneTextureHandler ?: runCatching {
+            Looper.getMainLooper()?.let { Handler(it) }
+        }.getOrNull().also { sceneTextureHandler = it } ?: return null
+
+        val entry = runCatching {
+            val reader = ImageReader.newInstance(
+                width,
+                height,
+                PixelFormat.RGBA_8888,
+                3,
+                HardwareBuffer.USAGE_GPU_SAMPLED_IMAGE,
+            )
+            val renderer = HardwareRenderer()
+            renderer.setName("LiquidGlassSceneTex:$nameTag")
+            renderer.setOpaque(false)
+            renderer.setSurface(reader.surface)
+            renderer.start()
+            val wrapper = RenderNode("LiquidGlassSceneTexWrap:$nameTag")
+            wrapper.setPosition(0, 0, width, height)
+            SceneTextureEntry(
+                key = key,
+                width = width,
+                height = height,
+                bytes = byteCount,
+                reader = reader,
+                renderer = renderer,
+                surface = reader.surface,
+                wrapperNode = wrapper,
+                onSettledInvalidate = onSettledInvalidate,
+            )
+        }.getOrElse {
+            sceneTextureUnavailable = true
+            return null
+        }
+
+        entry.reader.setOnImageAvailableListener({
+            if (!entry.released && acquireSceneTextureImage(entry) &&
+                entry.capturedRevision == entry.submittedRevision &&
+                !entry.pendingSubmission
+            ) {
+                entry.onSettledInvalidate?.invoke()
+            }
+        }, handler)
+
+        sceneTextureEntries[key] = entry
+        sceneTextureCacheBytes += byteCount
+        submitSceneTexture(entry, source, expectedRevision)
+        acquireSceneTextureImage(entry)
+        return if (entry.capturedRevision == expectedRevision) entry.shader else null
+    }
+
+    @RequiresApi(33)
+    private fun submitSceneTexture(entry: SceneTextureEntry, source: RenderNode, revision: Long) {
+        if (entry.released || !source.hasDisplayList()) return
+        val rec = entry.wrapperNode.beginRecording(entry.width, entry.height)
+        try {
+            rec.drawRenderNode(source)
+        } finally {
+            entry.wrapperNode.endRecording()
+        }
+        entry.renderer.setContentRoot(entry.wrapperNode)
+        entry.submittedRevision = revision
+        entry.pendingSubmission = true
+        entry.followupRevision = -1L
+        entry.followupSource = null
+        runCatching {
+            entry.renderer.createRenderRequest()
+                .setWaitForPresent(false)
+                .syncAndDraw()
+        }.onFailure {
+            entry.pendingSubmission = false
+        }
+    }
+
+    @RequiresApi(33)
+    private fun acquireSceneTextureImage(entry: SceneTextureEntry): Boolean {
+        if (entry.released) return false
+        val image = runCatching { entry.reader.acquireLatestImage() }.getOrNull() ?: return false
+        // wrapHardwareBuffer retains its own reference. Close the temporary
+        // getter handle even though the Image remains acquired for GPU safety.
+        val bitmap = runCatching {
+            image.hardwareBuffer?.use { buffer ->
+                Bitmap.wrapHardwareBuffer(buffer, ColorSpace.get(ColorSpace.Named.SRGB))
+            }
+        }.getOrNull()
+        if (bitmap == null) {
+            image.close()
+            entry.pendingSubmission = false
+            return false
+        }
+        val nextShader = BitmapShader(bitmap, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply {
+            setFilterMode(BitmapShader.FILTER_MODE_LINEAR)
+        }
+        entry.retiringImage?.close()
+        entry.retiringImage = entry.activeImage
+        entry.activeImage = image
+        entry.shader = nextShader
+        entry.capturedRevision = entry.submittedRevision
+        entry.pendingSubmission = false
+        val followupRev = entry.followupRevision
+        val followupSrc = entry.followupSource
+        entry.followupRevision = -1L
+        entry.followupSource = null
+        if (followupRev != -1L && followupRev != entry.capturedRevision &&
+            followupSrc != null && followupSrc.hasDisplayList()
+        ) {
+            submitSceneTexture(entry, followupSrc, followupRev)
+        }
+        return true
+    }
+
+    private fun discardSceneTextureEntry(key: Int) {
+        val entry = sceneTextureEntries.remove(key) ?: return
+        sceneTextureCacheBytes = (sceneTextureCacheBytes - entry.bytes).coerceAtLeast(0L)
+        releaseSceneTextureEntry(entry)
+    }
+
+    private fun releaseSceneTextureEntry(entry: SceneTextureEntry) {
+        entry.released = true
+        entry.onSettledInvalidate = null
+        entry.followupSource = null
+        entry.shader = null
+        runCatching { entry.reader.setOnImageAvailableListener(null, null) }
+        runCatching { entry.activeImage?.close() }
+        runCatching { entry.retiringImage?.close() }
+        entry.activeImage = null
+        entry.retiringImage = null
+        runCatching {
+            entry.renderer.stop()
+            entry.renderer.destroy()
+        }
+        runCatching { entry.surface.release() }
+        runCatching { entry.reader.close() }
+        if (Build.VERSION.SDK_INT >= 29) {
+            runCatching { entry.wrapperNode.discardDisplayList() }
         }
     }
 
@@ -656,11 +913,18 @@ public class BackdropRecorder {
         }
         consumerRegionNodes.clear()
         consumerRegionBounds.clear()
+        for (entry in sceneTextureEntries.values) {
+            releaseSceneTextureEntry(entry)
+        }
+        sceneTextureEntries.clear()
+        sceneTextureCacheBytes = 0L
     }
 
     private companion object {
         val COMMON_REFERENCE_BLUR_DP = floatArrayOf(2f, 4f, 6f, 8f, 10f, 12f, 16f)
         const val BYTES_PER_PIXEL = 4L
         const val MAX_REFERENCE_BLUR_CACHE_BYTES = 96L * 1024L * 1024L
+        const val MAX_SCENE_TEXTURE_CACHE_BYTES = 96L * 1024L * 1024L
+        const val UNBLURRED_SCENE_TEXTURE_KEY = 0
     }
 }

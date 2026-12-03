@@ -196,14 +196,20 @@ public open class LiquidGlassProviderLayout @JvmOverloads constructor(
             return
         }
         val shouldRecord = coordinator.shouldRecordSourceNow || !recorder.hasRecording
-        val recorded = recorder.drawShared(canvas, width, height, shouldRecord) { target ->
-            super.dispatchDraw(target)
-        }
-        if (recorded && shouldRecord) {
+        // A retained display list does not run ViewGroup.dispatchDraw: dirty
+        // ScrollView descendants would never update their own display lists.
+        // Keep Android's normal on-screen path on EVERY content frame, and use
+        // the separate recording only as the optical sampling source.
+        LiquidGlassPerfTelemetry.routeTreeTraversal()
+        super.dispatchDraw(canvas)
+        if (shouldRecord && Build.VERSION.SDK_INT >= 29 && canvas.isHardwareAccelerated && width > 0 && height > 0) {
+            recorder.recordOnly(width, height) { target -> super.dispatchDraw(target) }
             coordinator.sourceRecordCompleted()
             updateConsumerRegions()
-        } else if (coordinator.hasPendingSourceRerecord && !coordinator.isScrollActive) {
+        } else if (shouldRecord) {
             coordinator.sourceRecordDeferred()
+        } else {
+            LiquidGlassPerfTelemetry.sourceRenderNodeReuse()
         }
     }
 

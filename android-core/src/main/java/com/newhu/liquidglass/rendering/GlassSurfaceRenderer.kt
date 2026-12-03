@@ -1,12 +1,16 @@
 package com.newhu.liquidglass.rendering
 
+import android.graphics.BitmapShader
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
 import android.graphics.RenderEffect
 import android.graphics.RenderNode
 import android.graphics.RuntimeShader
 import android.graphics.Shader
+import android.os.Build
 import android.os.Looper
 import com.newhu.liquidglass.core.shader.ReferenceGaussianDiscBackdropBlur
 import com.newhu.liquidglass.optics.GlassHighlight
@@ -17,6 +21,7 @@ import com.newhu.liquidglass.optics.GlassSurfaceDescriptor
 import com.newhu.liquidglass.optics.GlassUniformBinder
 import kotlin.math.abs
 import kotlin.math.ceil
+import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
 
@@ -46,23 +51,29 @@ internal class GlassSurfaceRenderer {
     private var blurChain: ReferenceGaussianDiscBackdropBlur? = null
     private var chainedEffect: RenderEffect? = null
 
+    private var directOpticsShader: RuntimeShader? = null
+    private val directPaint: Paint = Paint()
+    private var appliedDirectSceneShader: BitmapShader? = null
+    private var lastDirectSignature: Long = 0L
+    private var hasDirectSignature: Boolean = false
+    private var lastDirectOriginX: Float = Float.NaN
+    private var lastDirectOriginY: Float = Float.NaN
+
+    private var pressGlowShader: RuntimeShader? = null
+    private val pressGlowPaint: Paint = Paint().apply {
+        xfermode = PorterDuffXfermode(PorterDuff.Mode.ADD)
+    }
+
     private var outerShadowShader: RuntimeShader? = null
     private var outerShadowUnavailable: Boolean = false
     private val shadowPaint: Paint = Paint()
     private var lastShadowSignature: Long = 0L
     private var hasShadowSignature: Boolean = false
 
-    private var glassNode: RenderNode? = null
+    private val backdropLayer = RetainedBackdropLayer("LiquidGlassSurface")
     private var appliedEffect: RenderEffect? = null
     private var appliedSignature: Long = 0L
     private var hasAppliedSignature: Boolean = false
-
-    private var recordedScene: RenderNode? = null
-    private var recordedSceneRevision: Long = -1L
-    private var recordedOriginX: Float = Float.NaN
-    private var recordedOriginY: Float = Float.NaN
-    private var recordedLayerWidth: Int = -1
-    private var recordedLayerHeight: Int = -1
 
     private val binder = GlassUniformBinder()
 
@@ -94,6 +105,8 @@ internal class GlassSurfaceRenderer {
         h1 = h1 * 31L + descriptor.contentOffsetYPx.toBits()
         h1 = h1 * 31L + descriptor.layerScaleX.toBits()
         h1 = h1 * 31L + descriptor.layerScaleY.toBits()
+        h1 = h1 * 31L + descriptor.sceneScaleX.toBits()
+        h1 = h1 * 31L + descriptor.sceneScaleY.toBits()
         h1 = h1 * 31L + material.cornerRadiusDp.toBits()
         h1 = h1 * 31L + material.blurRadiusPx.toBits()
         h1 = h1 * 31L + material.refractionHeightPx.toBits()
@@ -112,6 +125,7 @@ internal class GlassSurfaceRenderer {
         h2 = h2 * 31L + material.innerShadow.hashCode()
         h2 = h2 * 31L + descriptor.motion.opticalProgress.toBits()
         h2 = h2 * 31L + if (descriptor.backdropAlreadyBlurred) 1L else 0L
+        h2 = h2 * 31L + if (material.isReferenceButton) 1L else 0L
         h2 = h2 * 31L + descriptor.debugStage.toBits()
         return h1 * -7046029254386353131L + h2
     }
@@ -168,11 +182,20 @@ internal class GlassSurfaceRenderer {
         originX: Float,
         originY: Float,
         sceneRevision: Long = -1L,
+        sceneShader: BitmapShader? = null,
     ): Boolean {
         if (!canvas.isHardwareAccelerated) return false
         val width = descriptor.widthPx.toInt()
         val height = descriptor.heightPx.toInt()
         if (width <= 0 || height <= 0) return false
+
+        if (sceneShader != null &&
+            descriptor.debugStage == GlassOpticsShader.DebugStage.FINAL &&
+            (descriptor.backdropAlreadyBlurred || descriptor.material.blurRadiusPx <= 0.05f) &&
+            drawDirect(canvas, sceneShader, descriptor, originX, originY)
+        ) {
+            return true
+        }
 
         // Keep a local source region around the surface instead of drawing a full
         // screen/provider RenderNode at (0, 0) into a surface-sized layer. The
@@ -239,7 +262,9 @@ internal class GlassSurfaceRenderer {
             layerWidth.toFloat(),
             layerHeight.toFloat(),
         ) ?: return false
-        val node = glassNode ?: RenderNode("LiquidGlassSurface").also { glassNode = it }
+        // Scroll changes only the projection's native translation. The layer
+        // and its effect keep their original sampling bounds and display lists.
+        val node = backdropLayer.update(scene, layerWidth, layerHeight, leftInset - originX, topInset - originY)
 
         val effectChanged = appliedEffect !== effect ||
             !hasAppliedSignature ||
@@ -251,31 +276,6 @@ internal class GlassSurfaceRenderer {
             hasAppliedSignature = true
         }
 
-        val canReuseRecording = sceneRevision >= 0L &&
-            !effectChanged &&
-            node.hasDisplayList() &&
-            recordedScene === scene &&
-            recordedSceneRevision == sceneRevision &&
-            recordedOriginX == originX &&
-            recordedOriginY == originY &&
-            recordedLayerWidth == layerWidth &&
-            recordedLayerHeight == layerHeight
-        if (!canReuseRecording) {
-            node.setPosition(0, 0, layerWidth, layerHeight)
-            val recording = node.beginRecording(layerWidth, layerHeight)
-            try {
-                recording.translate(leftInset - originX, topInset - originY)
-                recording.drawRenderNode(scene)
-            } finally {
-                node.endRecording()
-            }
-            recordedScene = scene
-            recordedSceneRevision = sceneRevision
-            recordedOriginX = originX
-            recordedOriginY = originY
-            recordedLayerWidth = layerWidth
-            recordedLayerHeight = layerHeight
-        }
         // The silhouette travels and squashes with the interaction state. Applying it
         // here rather than to the View keeps layout and hit-testing untouched, and it
         // is the same state the uniforms are bound from, so the shape, its refraction
@@ -288,16 +288,102 @@ internal class GlassSurfaceRenderer {
         // as well would move it twice; and inside a knob-sized clip the offset would be
         // discarded anyway. Scale stays because it is anchored at the node's centre and
         // belongs to the painted silhouette.
-        val identity = abs(scaleX - 1f) < 1e-5f && abs(scaleY - 1f) < 1e-5f
+        val scaleCanvas = !descriptor.material.isReferenceButton
+        val identity = !scaleCanvas || (abs(scaleX - 1f) < 1e-5f && abs(scaleY - 1f) < 1e-5f)
         val save = canvas.save()
-        if (!identity) canvas.scale(scaleX, scaleY, width * 0.5f, height * 0.5f)
+        if (!identity) canvas.scale(scaleX, scaleY, descriptor.widthPx * 0.5f, descriptor.heightPx * 0.5f)
         // The RenderNode is expanded by (leftInset, topInset) so the shader has
         // scene context outside the surface silhouette; shift it back so the
         // surface-local origin lands at (0, 0) on the caller's canvas.
         canvas.translate(-leftInset.toFloat(), -topInset.toFloat())
         canvas.drawRenderNode(node)
         canvas.restoreToCount(save)
+        if (descriptor.material.isReferenceButton && descriptor.pressAmount > 0.001f) {
+            drawPressGlow(canvas, descriptor)
+        }
         return true
+    }
+
+    private fun drawDirect(
+        canvas: Canvas,
+        sceneShader: BitmapShader,
+        descriptor: GlassSurfaceDescriptor,
+        originX: Float,
+        originY: Float,
+    ): Boolean {
+        if (isShaderUnavailable) return false
+        val shader = directOpticsShader ?: runCatching {
+            RuntimeShader(GlassOpticsShader.SOURCE).also {
+                directOpticsShader = it
+                directPaint.shader = it
+                shaderCharacterCount = GlassOpticsShader.SOURCE.length
+            }
+        }.getOrElse {
+            isShaderUnavailable = true
+            return false
+        }
+        val sig = opticalSignature(descriptor, 0f, 0f)
+        if (!hasDirectSignature || sig != lastDirectSignature) {
+            binder.bind(
+                shader = shader,
+                descriptor = descriptor,
+                originX = 0f,
+                originY = 0f,
+                sceneOriginX = originX,
+                sceneOriginY = originY,
+                forceControlPoints = false,
+            )
+            lastDirectSignature = sig
+            hasDirectSignature = true
+            lastDirectOriginX = originX
+            lastDirectOriginY = originY
+        } else if (originX != lastDirectOriginX || originY != lastDirectOriginY) {
+            shader.setFloatUniform(GlassOpticsShader.SCENE_ORIGIN, originX, originY)
+            lastDirectOriginX = originX
+            lastDirectOriginY = originY
+        }
+        if (appliedDirectSceneShader !== sceneShader) {
+            shader.setInputBuffer(GlassOpticsShader.CONTENT, sceneShader)
+            appliedDirectSceneShader = sceneShader
+        }
+        directPaint.shader = shader
+
+        val pad = if (descriptor.material.highlightAlpha > 0.001f) {
+            val strokeHalf = max(ceil(descriptor.material.highlightWidthPx), 0.5f)
+            val sigma = max(descriptor.material.highlightWidthPx * 0.5f, 0.35f)
+            ceil(strokeHalf + 4f * sigma + 2f)
+        } else {
+            2f
+        }
+        val motion = descriptor.motion
+        val scaleX = motion.deformationScaleX.coerceAtLeast(1e-4f)
+        val scaleY = motion.deformationScaleY.coerceAtLeast(1e-4f)
+        val scaleCanvas = !descriptor.material.isReferenceButton
+        val identity = !scaleCanvas || (abs(scaleX - 1f) < 1e-5f && abs(scaleY - 1f) < 1e-5f)
+        if (!identity) {
+            val save = canvas.save()
+            canvas.scale(scaleX, scaleY, descriptor.widthPx * 0.5f, descriptor.heightPx * 0.5f)
+            canvas.drawRect(-pad, -pad, descriptor.widthPx + pad, descriptor.heightPx + pad, directPaint)
+            canvas.restoreToCount(save)
+        } else {
+            canvas.drawRect(-pad, -pad, descriptor.widthPx + pad, descriptor.heightPx + pad, directPaint)
+        }
+        if (descriptor.material.isReferenceButton && descriptor.pressAmount > 0.001f) {
+            drawPressGlow(canvas, descriptor)
+        }
+        return true
+    }
+
+    private fun drawPressGlow(canvas: Canvas, descriptor: GlassSurfaceDescriptor) {
+        val shader = pressGlowShader ?: runCatching {
+            RuntimeShader(GlassOpticsShader.PRESS_GLOW_SOURCE).also {
+                pressGlowShader = it
+                pressGlowPaint.shader = it
+            }
+        }.getOrElse { return }
+        binder.bindPressGlow(shader, descriptor)
+        pressGlowPaint.shader = shader
+        canvas.drawRect(-1f, -1f, descriptor.widthPx + 1f, descriptor.heightPx + 1f, pressGlowPaint)
     }
 
     /**
@@ -454,9 +540,8 @@ internal class GlassSurfaceRenderer {
         if (w <= 0f || h <= 0f) return
 
         val uiThread = isUiThread()
-        val geometry: GlassShapeGeometry
-        if (uiThread) {
-            val key = ShadowCacheKey(
+        val key = if (uiThread) {
+            ShadowCacheKey(
                 widthBits = w.toBits(),
                 heightBits = h.toBits(),
                 radiusDpBits = descriptor.cornerRadiusDp.toBits(),
@@ -466,6 +551,30 @@ internal class GlassSurfaceRenderer {
                 shadowAlphaBits = shadow.alpha.toBits(),
                 shadowColor = shadow.color,
             )
+        } else {
+            null
+        }
+        if (key != null && Build.VERSION.SDK_INT >= 29) {
+            val cached = sharedOuterShadowLayerCache[key]
+            if (cached != null && cached.node.hasDisplayList()) {
+                val save = canvas.save()
+                canvas.translate(cached.left.toFloat(), cached.top.toFloat())
+                canvas.drawRenderNode(cached.node)
+                canvas.restoreToCount(save)
+                return
+            }
+        }
+
+        val sigma = max(shadow.radiusPx / 3f, 1f)
+        val tail = ceil(max(sigma * 3.4f, shadow.radiusPx) + 2f)
+        val left = -tail
+        val top = -tail + min(shadow.offsetYPx, 0f)
+        val right = w + tail
+        val bottom = h + tail + max(shadow.offsetYPx, 0f)
+        if (right <= left || bottom <= top) return
+
+        val geometry: GlassShapeGeometry
+        if (key != null) {
             var shader = sharedOuterShadowCache[key]
             if (shader == null) {
                 shader = runCatching {
@@ -501,14 +610,6 @@ internal class GlassSurfaceRenderer {
             }
         }
 
-        val sigma = max(shadow.radiusPx / 3f, 1f)
-        val tail = ceil(max(sigma * 3.4f, shadow.radiusPx) + 2f)
-        val left = -tail
-        val top = -tail + min(shadow.offsetYPx, 0f)
-        val right = w + tail
-        val bottom = h + tail + max(shadow.offsetYPx, 0f)
-        if (right <= left || bottom <= top) return
-
         // Scissor out guaranteed-zero deep interior bands along the straight sides so the
         // GPU only dispatches shadow fragments near the outline and corners.
         val cornerSpan = min(
@@ -517,6 +618,34 @@ internal class GlassSurfaceRenderer {
         )
         val canClipHoriz = w > cornerSpan * 2f + 6f && h > 6f
         val canClipVert = h > cornerSpan * 2f + 6f && w > 6f
+
+        if (key != null && Build.VERSION.SDK_INT >= 29) {
+            val layerLeft = floor(left).toInt()
+            val layerTop = floor(top).toInt()
+            val layerWidth = (ceil(right).toInt() - layerLeft).coerceAtLeast(1)
+            val layerHeight = (ceil(bottom).toInt() - layerTop).coerceAtLeast(1)
+            val layerNode = RenderNode("GlassOuterShadow")
+            layerNode.setPosition(0, 0, layerWidth, layerHeight)
+            val rec = layerNode.beginRecording(layerWidth, layerHeight)
+            try {
+                rec.translate(-layerLeft.toFloat(), -layerTop.toFloat())
+                if (canClipHoriz) rec.clipOutRect(cornerSpan + 3f, 2f, w - cornerSpan - 3f, h - 2f)
+                if (canClipVert) rec.clipOutRect(2f, cornerSpan + 3f, w - 2f, h - cornerSpan - 3f)
+                rec.drawRect(left, top, right, bottom, shadowPaint)
+            } finally {
+                layerNode.endRecording()
+            }
+            layerNode.setUseCompositingLayer(true, null)
+            val entry = ShadowLayerEntry(layerNode, layerLeft, layerTop).also {
+                putSharedOuterShadowLayer(key, it)
+            }
+            val save = canvas.save()
+            canvas.translate(entry.left.toFloat(), entry.top.toFloat())
+            canvas.drawRenderNode(entry.node)
+            canvas.restoreToCount(save)
+            return
+        }
+
         if (canClipHoriz || canClipVert) {
             val save = canvas.save()
             if (canClipHoriz) canvas.clipOutRect(cornerSpan + 3f, 2f, w - cornerSpan - 3f, h - 2f)
@@ -535,14 +664,16 @@ internal class GlassSurfaceRenderer {
         outerShadowUnavailable = false
         lastShadowSignature = 0L
         hasShadowSignature = false
-        glassNode?.discardDisplayList()
-        glassNode = null
-        recordedScene = null
-        recordedSceneRevision = -1L
-        recordedOriginX = Float.NaN
-        recordedOriginY = Float.NaN
-        recordedLayerWidth = -1
-        recordedLayerHeight = -1
+        directOpticsShader = null
+        directPaint.shader = null
+        appliedDirectSceneShader = null
+        lastDirectSignature = 0L
+        hasDirectSignature = false
+        lastDirectOriginX = Float.NaN
+        lastDirectOriginY = Float.NaN
+        pressGlowShader = null
+        pressGlowPaint.shader = null
+        backdropLayer.release()
         opticsEffect = null
         blurEffect = null
         blurChain = null
@@ -617,6 +748,14 @@ internal class GlassSurfaceRenderer {
         private var sharedTemplateOpticsShader: RuntimeShader? = null
         private val sharedEffectCache = LinkedHashMap<SurfaceEffectKey, RenderEffect>(EFFECT_CACHE_CAPACITY, 0.75f, true)
         private val sharedOuterShadowCache = LinkedHashMap<ShadowCacheKey, RuntimeShader>(SHADOW_CACHE_CAPACITY, 0.75f, true)
+
+        private class ShadowLayerEntry(
+            val node: RenderNode,
+            val left: Int,
+            val top: Int,
+        )
+
+        private val sharedOuterShadowLayerCache = LinkedHashMap<ShadowCacheKey, ShadowLayerEntry>(SHADOW_CACHE_CAPACITY, 0.75f, true)
 
         private fun isUiThread(): Boolean = try {
             val main = Looper.getMainLooper()
@@ -694,6 +833,14 @@ internal class GlassSurfaceRenderer {
             if (sharedOuterShadowCache.size > SHADOW_CACHE_CAPACITY) {
                 val eldest = sharedOuterShadowCache.entries.iterator().next()
                 sharedOuterShadowCache.remove(eldest.key)
+            }
+        }
+
+        private fun putSharedOuterShadowLayer(key: ShadowCacheKey, entry: ShadowLayerEntry) {
+            sharedOuterShadowLayerCache[key] = entry
+            if (sharedOuterShadowLayerCache.size > SHADOW_CACHE_CAPACITY) {
+                val eldest = sharedOuterShadowLayerCache.entries.iterator().next()
+                sharedOuterShadowLayerCache.remove(eldest.key)
             }
         }
     }

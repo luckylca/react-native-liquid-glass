@@ -1,9 +1,13 @@
 package com.newhu.liquidglass.nativebenchmark
 
 import android.app.Activity
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
+import android.os.Trace
 import android.util.Log
 import android.view.ViewGroup
 import android.view.WindowManager
@@ -15,7 +19,10 @@ import android.widget.TextView
 import com.newhu.liquidglass.backdrop.LiquidGlassProviderLayout
 import com.newhu.liquidglass.backdrop.LiquidGlassView
 import com.newhu.liquidglass.rendering.GlassEngineSelection
+import com.newhu.liquidglass.core.GlassOpticsModel
 import java.io.File
+import org.json.JSONArray
+import org.json.JSONObject
 
 /**
  * Performance matrix: many glass surfaces over one scrolling scene, measured on
@@ -49,11 +56,27 @@ internal class GlassMatrixActivity : Activity() {
     // 0 is the baseline: the same page, same scroll, no glass. Without it a
     // missed-vsync count cannot be attributed to the renderer rather than to the
     // scene, the ScrollView or the emulator-free but thermally limited device.
-    private val counts = listOf(0, 1, 4, 8, 16, 32)
-    private val repeats = 3
+    private var counts = listOf(0, 1, 4, 8, 16, 32)
+    private var repeats = 3
+    private var engines = listOf(true, false)
+    private var opticsModel = GlassOpticsModel.REFERENCE_PARITY
+    private val rawRuns = JSONArray()
+    private var running = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        intent.getStringExtra("counts")?.split(',')?.mapNotNull { it.toIntOrNull() }
+            ?.filter { it in 0..32 }?.distinct()?.takeIf { it.isNotEmpty() }?.let { counts = it }
+        repeats = intent.getIntExtra("repeats", 3).coerceIn(3, 10)
+        engines = when (intent.getStringExtra("engine")) {
+            "v3" -> listOf(true)
+            "legacy" -> listOf(false)
+            else -> listOf(true, false)
+        }
+        opticsModel = when (intent.getStringExtra("optics")) {
+            "heightField" -> GlassOpticsModel.HEIGHT_FIELD
+            else -> GlassOpticsModel.REFERENCE_PARITY
+        }
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
         root = FrameLayout(this)
@@ -108,6 +131,7 @@ internal class GlassMatrixActivity : Activity() {
             append(counts.joinToString("/")).append(" surfaces, ").append(repeats)
             append(" repeats, alternating engines.\n")
         }
+        if (intent.getBooleanExtra("autorun", false)) root.postDelayed({ runMatrix() }, 1500)
     }
 
     /** Colourful, high-contrast content so every surface has something to refract. */
@@ -136,12 +160,15 @@ internal class GlassMatrixActivity : Activity() {
     }
 
     private fun runMatrix() {
+        if (running) return
+        running = true
+        while (rawRuns.length() > 0) rawRuns.remove(0)
         val tasks = mutableListOf<Pair<Int, Boolean>>()
         // Interleaved so thermal drift and background load hit both engines equally,
         // and repeated so no single run is reported as a result.
         for (count in counts) {
-            for (engine in listOf(true, false)) {
-                repeat(repeats) { tasks.add(count to engine) }
+            repeat(repeats) {
+                for (engine in engines) tasks.add(count to engine)
             }
         }
         val collected = LinkedHashMap<String, MutableList<String>>()
@@ -169,36 +196,57 @@ internal class GlassMatrixActivity : Activity() {
                 scrollStart = scene.scrollY
                 sampler.start()
                 scrollAnimator?.cancel()
+                val startNs = SystemClock.elapsedRealtimeNanos()
+                val runIndex = rawRuns.length()
+                val traceName = "GlassMatrix.count=$count.engine=${if (engine) "v3" else "legacy"}.run=$runIndex"
+                if (Build.VERSION.SDK_INT >= 29) Trace.beginAsyncSection(traceName, runIndex)
                 scrollAnimator = android.animation.ValueAnimator.ofInt(0, 2400).apply {
                     duration = 1400
                     interpolator = android.view.animation.LinearInterpolator()
-                    addUpdateListener { scene.scrollTo(0, it.animatedValue as Int) }
+                    addUpdateListener {
+                        scene.scrollTo(0, it.animatedValue as Int)
+                        if (Build.VERSION.SDK_INT >= 29) Trace.setCounter("GlassMatrix.scrollY", scene.scrollY.toLong())
+                    }
+                    addListener(object : AnimatorListenerAdapter() {
+                        private var cancelled = false
+                        override fun onAnimationCancel(animation: Animator) { cancelled = true }
+                        override fun onAnimationEnd(animation: Animator) {
+                            if (Build.VERSION.SDK_INT >= 29) Trace.endAsyncSection(traceName, runIndex)
+                            scrollEnd = scene.scrollY
+                            val moved = scrollEnd - scrollStart
+                            val hz = refreshHz()
+                            val sample = sampler.stop(hz.coerceAtLeast(1.0))
+                            val rejection = when {
+                                cancelled -> "cancelled"
+                                sample == null -> "too few callbacks"
+                                moved < 400 -> "scrolled=$moved"
+                                hz < 119.0 -> "hz=$hz"
+                                glassViews != count -> "requested=$count mounted=$glassViews"
+                                else -> null
+                            }
+                            rawRuns.put(JSONObject().apply {
+                                put("count", count)
+                                put("mounted", glassViews)
+                                put("engine", if (engine) "v3" else "legacy")
+                                put("optics", opticsModel.name)
+                                put("start_boot_ns", startNs)
+                                put("end_boot_ns", SystemClock.elapsedRealtimeNanos())
+                                put("scroll_start", scrollStart)
+                                put("scroll_end", scrollEnd)
+                                put("refresh_hz", hz)
+                                put("valid", rejection == null)
+                                put("rejection", rejection ?: JSONObject.NULL)
+                                put("callback_cadence", sample?.row() ?: JSONObject.NULL)
+                            })
+                            save(rawRuns.toString(2), "glass-matrix-runs.json")
+                            if (rejection != null) lastReject = rejection
+                            if (!cancelled) root.postDelayed({
+                                done(if (rejection == null) sample!!.row() + "," + moved + "," + hz.toInt() + "," + glassViews else null)
+                            }, 100)
+                        }
+                    })
                     start()
                 }
-                root.postDelayed({
-                    scrollEnd = scene.scrollY
-                    val sample = sampler.stop()
-                    val moved = scrollEnd - scrollStart
-                    val hz = refreshHz()
-                    when {
-                        sample == null -> {
-                            lastReject = "too few frames"
-                            done(null)
-                        }
-                        moved < 400 -> {
-                            lastReject = "scrolled=$moved frames=${sample.frames}"
-                            done(null)
-                        }
-                        // A measurement at a different display rate is not comparable
-                        // with the rest of the table, so it is dropped rather than
-                        // silently averaged in.
-                        hz < 100.0 -> {
-                            lastReject = "hz=$hz frames=${sample.frames}"
-                            done(null)
-                        }
-                        else -> done(sample.row() + "," + moved + "," + hz.toInt() + "," + glassViews)
-                    }
-                }, 1700)
             }, 60)
         }, 320)
     }
@@ -235,6 +283,7 @@ internal class GlassMatrixActivity : Activity() {
             val positionY = providerTop + 60f + row * 92f * density
             if (positionY > providerTop + usableHeight - 80f * density) break
             val pill = LiquidGlassView(this).apply {
+                controller.opticsModel = this@GlassMatrixActivity.opticsModel
                 provider = this@GlassMatrixActivity.provider
                 layoutParams = FrameLayout.LayoutParams(
                     ((150 + (index % 4) * 40) * density / 2).toInt(),
@@ -245,6 +294,7 @@ internal class GlassMatrixActivity : Activity() {
                 refractionHeightDp = 12f
                 refractionAmountDp = -24f
                 saturation = 1.5f
+                chromaticAberration = 1f
                 // Opt in so the touch path is live; the reference controls animate
                 // on press and the engine is expected to own that animation.
                 isGlassInteractive = true
@@ -282,17 +332,17 @@ internal class GlassMatrixActivity : Activity() {
             .append(" release=").append(Build.VERSION.RELEASE).append('\n')
         report.append("abi=").append(Build.SUPPORTED_ABIS.firstOrNull() ?: "?").append('\n')
         report.append("repeats=").append(repeats).append(", median across repeats\n")
-        report.append("metric=interval between Choreographer frames during a 2400px scroll\n\n")
+        report.append("metric=Choreographer callback intervals during active scroll; not presented FPS\n\n")
         report.append(
-            "count engine  p50ms   p95ms   p99ms   worstms missed  frames  scrolled hz      mounted\n",
+            "count engine  p50ms   p95ms   p99ms   worstms gaps    callbacks scrolled hz     mounted\n",
         )
         for (count in counts) {
-            for (engine in listOf(true, false)) {
+            for (engine in engines) {
                 val rows = collected["$count|$engine"]
                 report.append(count.toString().padEnd(6))
                 report.append((if (engine) "v3" else "legacy").padEnd(8))
-                if (rows.isNullOrEmpty()) {
-                    report.append("unmeasured lastReject=$lastReject\n")
+                if (rows == null || rows.size != repeats) {
+                    report.append("invalid valid_repeats=${rows?.size ?: 0}/$repeats lastReject=$lastReject\n")
                     continue
                 }
                 val parsed = rows.map { it.split(',') }
@@ -307,6 +357,7 @@ internal class GlassMatrixActivity : Activity() {
         status.text = text
         save(text, "glass-matrix.txt")
         Log.i(TAG, text)
+        running = false
     }
 
     private fun save(text: String, name: String) {

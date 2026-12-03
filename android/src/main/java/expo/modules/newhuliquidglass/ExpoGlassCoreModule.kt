@@ -8,6 +8,7 @@ import android.provider.Settings
 import com.newhu.liquidglass.backdrop.CORNER_RADIUS_CAPSULE
 import com.newhu.liquidglass.telemetry.EffectiveScrollFpsProbe
 import com.newhu.liquidglass.telemetry.LiquidGlassPerfTelemetry
+import com.newhu.liquidglass.telemetry.LiquidGlassTrace
 import expo.modules.kotlin.AppContext
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
@@ -160,6 +161,9 @@ internal class ExpoGlassCoreModule : Module() {
                 Settings.Global.getInt(resolver, "newhu_glass_telemetry", 0) == 1
             }
             val shouldEnable = enabled && (isDebuggable || measurementOptIn)
+            val resolver = appContext.reactContext?.contentResolver ?: appContext.currentActivity?.contentResolver
+            LiquidGlassTrace.setDetailedEnabled(resolver == null ||
+                Settings.Global.getInt(resolver, "newhu_glass_detailed_trace", 1) != 0)
             val activity = appContext.currentActivity
             EffectiveScrollInputBridge.setActivityInputObservation(activity, shouldEnable)
             LiquidGlassPerfTelemetry.setEnabled(shouldEnable)

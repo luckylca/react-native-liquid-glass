@@ -1,5 +1,6 @@
 package com.newhu.liquidglass.backdrop.internal
 
+import android.graphics.BitmapShader
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.ColorMatrix
@@ -27,8 +28,11 @@ import com.newhu.liquidglass.core.geometry.ReferenceG2MaskTexture
 import com.newhu.liquidglass.core.shader.ReferenceParityGlassShader
 import com.newhu.liquidglass.core.shader.ReferenceGaussianDiscBackdropBlur
 import com.newhu.liquidglass.telemetry.LiquidGlassPerfTelemetry
+import com.newhu.liquidglass.rendering.RetainedBackdropLayer
 import kotlin.math.abs
+import kotlin.math.ceil
 import kotlin.math.cos
+import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
@@ -116,7 +120,7 @@ internal class GlassFrame(
  */
 internal class GlassViewRenderer {
 
-    private var glassNode: RenderNode? = null
+    private val backdropLayer = RetainedBackdropLayer("LiquidGlass")
     private var runtimeShader: RuntimeShader? = null
     private var sdfScaleLensShader: RuntimeShader? = null
     private var referenceParityShader: RuntimeShader? = null
@@ -131,6 +135,13 @@ internal class GlassViewRenderer {
     private var referenceParityEffect: RenderEffect? = null
     private var referenceParitySignature: Int = 0
     private var hasReferenceParitySignature: Boolean = false
+    private var directParityShader: RuntimeShader? = null
+    private val directParityPaint = Paint()
+    private var appliedDirectParitySceneShader: BitmapShader? = null
+    private var lastDirectParitySignature: Int = 0
+    private var hasDirectParitySignature: Boolean = false
+    private var lastDirectParityOriginX: Float = Float.NaN
+    private var lastDirectParityOriginY: Float = Float.NaN
     private var referenceOuterShadowShader: RuntimeShader? = null
     private var referenceInnerShadowShader: RuntimeShader? = null
     // One immutable geometry per light-pass shader: all five reference light
@@ -166,11 +177,6 @@ internal class GlassViewRenderer {
     private var cachedLightAngle = Float.NaN
     private var cachedLightDirX = 0f
     private var cachedLightDirY = 0f
-    private var recordedProviderNode: RenderNode? = null
-    private var recordedLayerWidth = -1
-    private var recordedLayerHeight = -1
-    private var recordedTranslateX = Float.NaN
-    private var recordedTranslateY = Float.NaN
     private var cachedSdfWidth = Float.NaN
     private var cachedSdfHeight = Float.NaN
     private var cachedSdfMaxRawDisplacement = 0f
@@ -189,18 +195,13 @@ internal class GlassViewRenderer {
     /** Rebind the cached source/effect after the host window becomes visible again. */
     fun invalidateHostAttachment() {
         appliedRenderEffect = null
-        recordedProviderNode = null
-        recordedLayerWidth = -1
-        recordedLayerHeight = -1
-        recordedTranslateX = Float.NaN
-        recordedTranslateY = Float.NaN
+        backdropLayer.invalidate()
     }
 
     fun release() {
         if (android.os.Build.VERSION.SDK_INT >= 29) {
-            glassNode?.discardDisplayList()
+            backdropLayer.release()
         }
-        glassNode = null
         runtimeShader = null
         sdfScaleLensShader = null
         referenceParityShader = null
@@ -214,6 +215,13 @@ internal class GlassViewRenderer {
         referenceParityEffect = null
         referenceParitySignature = 0
         hasReferenceParitySignature = false
+        directParityShader = null
+        directParityPaint.shader = null
+        appliedDirectParitySceneShader = null
+        lastDirectParitySignature = 0
+        hasDirectParitySignature = false
+        lastDirectParityOriginX = Float.NaN
+        lastDirectParityOriginY = Float.NaN
         referenceSystemBlurEffect = null
         referenceOuterShadowShader = null
         referenceInnerShadowShader = null
@@ -229,11 +237,6 @@ internal class GlassViewRenderer {
         cachedChainRuntimeEffect = null
         appliedRenderEffect = null
         cachedLightAngle = Float.NaN
-        recordedProviderNode = null
-        recordedLayerWidth = -1
-        recordedLayerHeight = -1
-        recordedTranslateX = Float.NaN
-        recordedTranslateY = Float.NaN
         cachedSdfWidth = Float.NaN
         cachedSdfHeight = Float.NaN
         cachedSdfMaxRawDisplacement = 0f
@@ -260,7 +263,21 @@ internal class GlassViewRenderer {
         providerNode: RenderNode,
         frame: GlassFrame,
         useShader: Boolean,
+        sceneShader: BitmapShader? = null,
     ) {
+        if (useShader &&
+            sceneShader != null &&
+            android.os.Build.VERSION.SDK_INT >= 33 &&
+            frame.opticsModel == GlassOpticsModel.REFERENCE_PARITY &&
+            (frame.backdropAlreadyBlurred || frame.blurRadiusPx < 0.5f) &&
+            !frame.displacementOnlyDebug &&
+            frame.progressiveBlurIntensity <= 0.001f &&
+            !frame.referenceToggleUseSolidBackdropColor &&
+            frame.shapeMaskText.isNullOrBlank() &&
+            drawDirectParity(canvas, sceneShader, frame)
+        ) {
+            return
+        }
         val insets = opticalInsets(frame)
         // Kept for the shared multi-shape pass, which needs the same per-surface
         // values the per-surface renderer sets as uniforms.
@@ -270,30 +287,9 @@ internal class GlassViewRenderer {
         val layerHeight = kotlin.math.ceil(frame.heightPx + insets.top + insets.bottom).toInt()
         if (layerWidth <= 0 || layerHeight <= 0) return
 
-        val node = glassNode ?: RenderNode("LiquidGlass").also { glassNode = it }
         val translateX = insets.left - frame.relativeX
         val translateY = insets.top - frame.relativeY
-        val mustRecord = !node.hasDisplayList() ||
-            recordedProviderNode !== providerNode ||
-            recordedLayerWidth != layerWidth ||
-            recordedLayerHeight != layerHeight ||
-            recordedTranslateX != translateX ||
-            recordedTranslateY != translateY
-        if (mustRecord) {
-            node.setPosition(0, 0, layerWidth, layerHeight)
-            val recording = node.beginRecording(layerWidth, layerHeight)
-            try {
-                recording.translate(translateX, translateY)
-                recording.drawRenderNode(providerNode)
-            } finally {
-                node.endRecording()
-            }
-            recordedProviderNode = providerNode
-            recordedLayerWidth = layerWidth
-            recordedLayerHeight = layerHeight
-            recordedTranslateX = translateX
-            recordedTranslateY = translateY
-        }
+        val node = backdropLayer.update(providerNode, layerWidth, layerHeight, translateX, translateY)
         val effect = if (useShader && android.os.Build.VERSION.SDK_INT >= 33) {
             buildShaderEffect(frame, insets)
         } else {
@@ -317,21 +313,7 @@ internal class GlassViewRenderer {
         canvas.restore()
 
         if (useShader && frame.opticsModel == GlassOpticsModel.REFERENCE_PARITY) {
-            if (frame.innerShadowStrength > 0f) {
-                drawReferenceInnerShadow(canvas, frame, insets, layerWidth, layerHeight)
-            }
-            if (frame.referenceInteractionProfile == 0 && frame.pressAmount > 0.001f) {
-                drawReferencePressGlow(canvas, frame, insets, layerWidth, layerHeight)
-            }
-            if (frame.referenceInteractionProfile == 4 && frame.pressAmount > 0.001f) {
-                drawReferencePressGlow(canvas, frame, insets, layerWidth, layerHeight)
-            }
-            if (frame.referenceOverlayAlpha > 0.001f || frame.referenceOverlayBlackAlpha > 0.001f) {
-                drawReferenceInteractiveOverlay(canvas, frame, insets, layerWidth, layerHeight)
-            }
-            if (frame.highlightAlpha > 0f) {
-                drawReferenceHighlight(canvas, frame, insets, layerWidth, layerHeight)
-            }
+            drawReferencePostPasses(canvas, frame, insets, layerWidth, layerHeight)
         }
 
         if (!useShader) {
@@ -340,6 +322,87 @@ internal class GlassViewRenderer {
             }
             drawRim(canvas, frame)
         }
+    }
+
+    @RequiresApi(33)
+    private fun drawReferencePostPasses(
+        canvas: Canvas,
+        frame: GlassFrame,
+        insets: GlassOpticalInsets,
+        layerWidth: Int,
+        layerHeight: Int,
+    ) {
+        if (frame.innerShadowStrength > 0f) {
+            drawReferenceInnerShadow(canvas, frame, insets, layerWidth, layerHeight)
+        }
+        if (frame.referenceInteractionProfile == 0 && frame.pressAmount > 0.001f) {
+            drawReferencePressGlow(canvas, frame, insets, layerWidth, layerHeight)
+        }
+        if (frame.referenceInteractionProfile == 4 && frame.pressAmount > 0.001f) {
+            drawReferencePressGlow(canvas, frame, insets, layerWidth, layerHeight)
+        }
+        if (frame.referenceOverlayAlpha > 0.001f || frame.referenceOverlayBlackAlpha > 0.001f) {
+            drawReferenceInteractiveOverlay(canvas, frame, insets, layerWidth, layerHeight)
+        }
+        if (frame.highlightAlpha > 0f) {
+            drawReferenceHighlight(canvas, frame, insets, layerWidth, layerHeight)
+        }
+    }
+
+    @RequiresApi(33)
+    private fun drawDirectParity(
+        canvas: Canvas,
+        sceneShader: BitmapShader,
+        frame: GlassFrame,
+    ): Boolean {
+        val width = ceil(frame.widthPx).toInt()
+        val height = ceil(frame.heightPx).toInt()
+        if (width <= 0 || height <= 0) return false
+        lastFrame = frame
+        val lightInsets = opticalInsets(frame)
+        lastInsets = lightInsets
+        val lightWidth = ceil(frame.widthPx + lightInsets.left + lightInsets.right).toInt()
+        val lightHeight = ceil(frame.heightPx + lightInsets.top + lightInsets.bottom).toInt()
+        val zeroInsets = ZERO_INSETS
+        updateG2Points(frame)
+        if (frame.outerShadowAlpha > 0f) {
+            drawReferenceOuterShadow(canvas, frame, lightInsets, lightWidth, lightHeight)
+        }
+        val shader = directParityShader ?: runCatching {
+            RuntimeShader(ReferenceParityGlassShader.SOURCE).also {
+                directParityShader = it
+                directParityPaint.shader = it
+                LiquidGlassPerfTelemetry.effectBuild()
+            }
+        }.getOrElse { return false }
+
+        val sig = computeReferenceParitySignature(frame, zeroInsets)
+        if (!hasDirectParitySignature || sig != lastDirectParitySignature) {
+            bindReferenceParityUniforms(
+                shader = shader,
+                frame = frame,
+                insets = zeroInsets,
+                sceneOriginX = frame.relativeX,
+                sceneOriginY = frame.relativeY,
+                forceUpload = false,
+            )
+            lastDirectParitySignature = sig
+            hasDirectParitySignature = true
+            lastDirectParityOriginX = frame.relativeX
+            lastDirectParityOriginY = frame.relativeY
+        } else if (frame.relativeX != lastDirectParityOriginX || frame.relativeY != lastDirectParityOriginY) {
+            shader.setFloatUniform(ReferenceParityGlassShader.SCENE_ORIGIN, frame.relativeX, frame.relativeY)
+            lastDirectParityOriginX = frame.relativeX
+            lastDirectParityOriginY = frame.relativeY
+        }
+        if (appliedDirectParitySceneShader !== sceneShader) {
+            shader.setInputBuffer(ReferenceParityGlassShader.CONTENT, sceneShader)
+            appliedDirectParitySceneShader = sceneShader
+        }
+        directParityPaint.shader = shader
+        canvas.drawRect(-1f, -1f, frame.widthPx + 1f, frame.heightPx + 1f, directParityPaint)
+        drawReferencePostPasses(canvas, frame, lightInsets, lightWidth, lightHeight)
+        return true
     }
 
     /** API 29–30: real backdrop, clipped, with a scrim — no RenderEffect. */
@@ -489,8 +552,22 @@ internal class GlassViewRenderer {
 
         referenceParitySignature = signature
         hasReferenceParitySignature = true
-        setReferenceGeometry(shader, frame, insets, forceUpload = uiThread)
+        bindReferenceParityUniforms(shader, frame, insets, 0f, 0f, uiThread)
+        return finishReferenceParityEffect(shader, frame, insets, cacheKey)
+    }
+
+    @RequiresApi(33)
+    private fun bindReferenceParityUniforms(
+        shader: RuntimeShader,
+        frame: GlassFrame,
+        insets: GlassOpticalInsets,
+        sceneOriginX: Float,
+        sceneOriginY: Float,
+        forceUpload: Boolean,
+    ) {
+        setReferenceGeometry(shader, frame, insets, forceUpload = forceUpload)
         with(shader) {
+            setFloatUniform(ReferenceParityGlassShader.SCENE_ORIGIN, sceneOriginX, sceneOriginY)
             setFloatUniform(ReferenceParityGlassShader.ORIGIN, insets.left, insets.top)
             setFloatUniform(ReferenceParityGlassShader.SIZE, frame.widthPx, frame.heightPx)
             setFloatUniform(ReferenceParityGlassShader.RADIUS, frame.cornerRadiusPx)
@@ -569,6 +646,15 @@ internal class GlassViewRenderer {
                 )
             }
         }
+    }
+
+    @RequiresApi(33)
+    private fun finishReferenceParityEffect(
+        shader: RuntimeShader,
+        frame: GlassFrame,
+        insets: GlassOpticalInsets,
+        cacheKey: ParityEffectKey?,
+    ): RenderEffect {
         val runtimeEffect = RenderEffect.createRuntimeShaderEffect(shader, ReferenceParityGlassShader.CONTENT).also {
             referenceParityEffect = it
             LiquidGlassPerfTelemetry.effectBuild()
@@ -1240,6 +1326,7 @@ internal class GlassViewRenderer {
     private companion object {
         private const val PARITY_EFFECT_CACHE_CAPACITY = 96
         private const val LIGHT_SHADER_CACHE_CAPACITY = 64
+        private val ZERO_INSETS = GlassOpticalInsets(0f, 0f, 0f, 0f)
 
         private data class ParityEffectKey(
             val insetLeftBits: Int,

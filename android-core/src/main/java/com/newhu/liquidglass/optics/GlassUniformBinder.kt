@@ -28,6 +28,12 @@ public class GlassSurfaceDescriptor(
     /** True when the supplied scene node already contains the material blur. */
     public var backdropAlreadyBlurred: Boolean = false,
     public var debugStage: Float = GlassOpticsShader.DebugStage.FINAL,
+    public var pressOriginXPx: Float = 0f,
+    public var pressOriginYPx: Float = 0f,
+    public var pressAmount: Float = 0f,
+    /** Scene-sampling compensation for a View-scaled glass (reference buttons). */
+    public var sceneScaleX: Float = 1f,
+    public var sceneScaleY: Float = 1f,
 )
 
 /**
@@ -64,8 +70,12 @@ internal class GlassUniformBinder {
     private var geometryGeneration: Long = 0
     private var uploadedGeneration: Long = -1
     private var uploadedShadowGeneration: Long = -1
+    private var uploadedShader: RuntimeShader? = null
+    private var uploadedShadowShader: RuntimeShader? = null
 
     private val controlPoints = FloatArray(20)
+    internal var controlPointUploadCount: Long = 0L
+        private set
 
     /** Resolves and caches the geometry for a size and radius. */
     fun geometry(width: Float, height: Float, radius: Float): GlassShapeGeometry {
@@ -100,6 +110,8 @@ internal class GlassUniformBinder {
         descriptor: GlassSurfaceDescriptor,
         originX: Float,
         originY: Float,
+        sceneOriginX: Float = 0f,
+        sceneOriginY: Float = 0f,
         forceControlPoints: Boolean = false,
     ) {
         val geometry = geometry(descriptor.widthPx, descriptor.heightPx, radiusPx(descriptor))
@@ -107,6 +119,8 @@ internal class GlassUniformBinder {
         val motion = descriptor.motion
 
         shader.setFloatUniform(GlassOpticsShader.ORIGIN, originX, originY)
+        shader.setFloatUniform(GlassOpticsShader.SCENE_ORIGIN, sceneOriginX, sceneOriginY)
+        shader.setFloatUniform(GlassOpticsShader.SCENE_SCALE, descriptor.sceneScaleX, descriptor.sceneScaleY)
         shader.setFloatUniform(GlassOpticsShader.RADIUS, geometry.radiusPx)
         shader.setFloatUniform(GlassOpticsShader.HALF_SIZE, descriptor.widthPx * 0.5f, descriptor.heightPx * 0.5f)
         shader.setFloatUniform(
@@ -129,7 +143,10 @@ internal class GlassUniformBinder {
         shader.setFloatUniform(GlassOpticsShader.REFRACTION_AMOUNT, material.refractionAmountPx)
         shader.setFloatUniform(GlassOpticsShader.DEPTH_EFFECT, if (material.depthEffect) 1f else 0f)
         shader.setFloatUniform(GlassOpticsShader.DISPERSION, if (material.chromaticAberration) 1f else 0f)
-        shader.setFloatUniform(GlassOpticsShader.INTERACTION_PROGRESS, motion.opticalProgress)
+        shader.setFloatUniform(
+            GlassOpticsShader.INTERACTION_PROGRESS,
+            if (material.isReferenceButton) 0f else motion.opticalProgress,
+        )
 
         shader.setFloatUniform(GlassOpticsShader.BRIGHTNESS, material.brightness)
         shader.setFloatUniform(GlassOpticsShader.CONTRAST, material.contrast)
@@ -147,9 +164,10 @@ internal class GlassUniformBinder {
         // frame is 20 uniform writes for a value that has not moved. Shared
         // template shaders pass [forceControlPoints = true] so switching surfaces
         // never leaves stale corner points behind.
-        if (forceControlPoints || geometryGeneration != uploadedGeneration) {
+        if (forceControlPoints || shader !== uploadedShader || geometryGeneration != uploadedGeneration) {
             uploadControlPoints(shader, geometry)
             uploadedGeneration = geometryGeneration
+            uploadedShader = shader
         }
     }
 
@@ -162,6 +180,7 @@ internal class GlassUniformBinder {
                 controlPoints[index * 2 + 1],
             )
         }
+        controlPointUploadCount++
     }
 
     private fun bindHighlight(shader: RuntimeShader, material: GlassMaterial) {
@@ -249,11 +268,29 @@ internal class GlassUniformBinder {
             0f,
         )
         setColor(shader, GlassOpticsShader.OUTER_SHADOW_COLOR, shadow.color)
-        if (forceControlPoints || geometryGeneration != uploadedShadowGeneration) {
+        if (forceControlPoints || shader !== uploadedShadowShader || geometryGeneration != uploadedShadowGeneration) {
             uploadControlPoints(shader, geometry)
             uploadedShadowGeneration = geometryGeneration
+            uploadedShadowShader = shader
         }
         return geometry
+    }
+
+    /** Binds geometry and pointer-glow uniforms for reference buttons. */
+    fun bindPressGlow(shader: RuntimeShader, descriptor: GlassSurfaceDescriptor) {
+        val geometry = geometry(descriptor.widthPx, descriptor.heightPx, radiusPx(descriptor))
+        shader.setFloatUniform(GlassOpticsShader.ORIGIN, 0f, 0f)
+        shader.setFloatUniform(GlassOpticsShader.RADIUS, geometry.radiusPx)
+        shader.setFloatUniform(GlassOpticsShader.HALF_SIZE, descriptor.widthPx * 0.5f, descriptor.heightPx * 0.5f)
+        val radius = minOf(descriptor.widthPx, descriptor.heightPx) * 1.5f
+        shader.setFloatUniform(
+            GlassOpticsShader.PRESS_GLOW,
+            descriptor.pressAmount.coerceIn(0f, 1f),
+            radius,
+            descriptor.pressOriginXPx - descriptor.widthPx * 0.5f,
+            descriptor.pressOriginYPx - descriptor.heightPx * 0.5f,
+        )
+        uploadControlPoints(shader, geometry)
     }
 
     /** Clears the geometry cache; called when a shader is released. */
@@ -265,5 +302,7 @@ internal class GlassUniformBinder {
         geometryGeneration = 0
         uploadedGeneration = -1
         uploadedShadowGeneration = -1
+        uploadedShader = null
+        uploadedShadowShader = null
     }
 }

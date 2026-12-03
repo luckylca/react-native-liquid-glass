@@ -250,6 +250,7 @@ const FloatingOrbLens = memo(function FloatingOrbLens({
             positioning="floating"
             sampling="backdrop"
             samplingSource="routeScene"
+            inlineBackdrop
             contentPlacement="aboveGlass"
             animatedStyle={animatedStyle}
             materialOverrides={{

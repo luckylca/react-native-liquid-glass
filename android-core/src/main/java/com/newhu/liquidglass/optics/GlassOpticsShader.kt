@@ -8,7 +8,7 @@ package com.newhu.liquidglass.optics
  * separate outer-shadow quad. They are merged here because each of those passes
  * re-ran the same distance field and re-sampled the same backdrop: on a page with
  * a card, a search bar and a tab bar that meant four full ScreenRecord replays per
- * surface per frame. Merging does not change any of the arithmetic â€” every term
+ * surface per frame. Merging does not change any of the arithmetic â€?every term
  * below is the reference's own, in the reference's order.
  *
  * Order of operations, matching the reference element shader:
@@ -32,11 +32,14 @@ internal object GlassOpticsShader {
 
     // Geometry.
     const val ORIGIN = "origin"
+    const val SCENE_ORIGIN = "sceneOrigin"
+    const val SCENE_SCALE = "sceneScale"
     const val RADIUS = "radius"
     const val HALF_SIZE = "halfSize"
     const val CONTENT_SCALE = "contentScale"
     const val CONTENT_OFFSET = "contentOffset"
     const val LAYER_SCALE = "layerScale"
+    const val PRESS_GLOW = "pressGlow"
 
     // Optics.
     const val REFRACTION_HEIGHT = "refractionHeight"
@@ -93,6 +96,8 @@ internal object GlassOpticsShader {
 uniform shader $CONTENT;
 
 uniform float2 $ORIGIN;
+uniform float2 $SCENE_ORIGIN;
+uniform float2 $SCENE_SCALE;
 uniform float $RADIUS;
 uniform float2 $HALF_SIZE;
 uniform float2 $CONTENT_SCALE;
@@ -193,7 +198,7 @@ float2 gradRoundedRect(float2 p, float2 halfSize, float radius) {
 // G2 signed distance and outward normal. The corner is solved on the three
 // Beziers only when the point is inside the corner box; everywhere else the
 // analytic rectangle is exact, which keeps the common case cheap.
-float g2Sdf(float2 p, float2 halfSize, float radius, out float2 normal) {
+float g2SdfFast(float2 p, float2 halfSize, float radius, float interiorCutoff, out float2 normal) {
     // A zero radius is a plain rectangle, and a radius equal to the short half
     // axis is a circle. Both collapse the corner curve: with radius == halfHeight
     // the control points coincide and the Bezier solve becomes ill-conditioned
@@ -225,6 +230,18 @@ float g2Sdf(float2 p, float2 halfSize, float radius, out float2 normal) {
         normal = gradRoundedRect(p, halfSize, radius);
         return sdRoundedRect(p, halfSize, radius);
     }
+    if (interiorCutoff > 0.0) {
+        float2 chordVec = c9 - c0;
+        float chordLen = length(chordVec);
+        if (chordLen > 1e-4) {
+            float2 chordN = float2(c0.y - c9.y, c9.x - c0.x) / chordLen;
+            float chordSd = dot(q - c0, chordN);
+            if (chordSd < -interiorCutoff) {
+                normal = chordN * s;
+                return chordSd;
+            }
+        }
+    }
     float2 t0;
     float2 t1;
     float2 t2;
@@ -248,6 +265,10 @@ float g2Sdf(float2 p, float2 halfSize, float radius, out float2 normal) {
     // mirrored back for points left of or below the centre.
     normal = outward * s;
     return inside ? -distance : distance;
+}
+
+float g2Sdf(float2 p, float2 halfSize, float radius, out float2 normal) {
+    return g2SdfFast(p, halfSize, radius, -1.0, normal);
 }
 
 // --- colour ---------------------------------------------------------------
@@ -359,11 +380,18 @@ half4 main(float2 coord) {
     float2 scaledLocal = coord - shapeCenter;
     float2 local = scaledLocal / nodeScale;
     if ($DEBUG_STAGE > 7.5 && $DEBUG_STAGE < 8.5) {
-        return half4($CONTENT.eval(coord));
+        return half4($CONTENT.eval(coord + $SCENE_ORIGIN));
     }
 
+    float preHlHalf = max(ceil($HIGHLIGHT_WIDTH), 0.5);
+    float preHlSigma = max($HIGHLIGHT_WIDTH * 0.5, 0.35);
+    float preInnerSigma = max($INNER_SHADOW.y, 0.5);
+    float fastInteriorCutoff = $DEBUG_STAGE < 0.5
+        ? (max($REFRACTION_HEIGHT, max(preHlHalf + 4.0 * preHlSigma, preInnerSigma + abs($INNER_SHADOW.z))) + 2.0)
+        : -1.0;
+
     float2 normal;
-    float sd = g2Sdf(local, hs, $RADIUS, normal);
+    float sd = g2SdfFast(local, hs, $RADIUS, fastInteriorCutoff, normal);
     float coverage = coverageOf(sd);
     if ($DEBUG_STAGE > 0.5 && $DEBUG_STAGE < 1.5) {
         return half4(coverage, coverage, coverage, 1.0);
@@ -447,7 +475,8 @@ half4 main(float2 coord) {
     // Sample in scene space: undo the layer scale, then apply content scale and
     // the explicit content offset the bridge supplies for nested captures.
     float2 sceneCoord = shapeCenter + (local + offset) * nodeScale;
-    float2 sampleCoord = mapContentCoord(sceneCoord, shapeCenter, $CONTENT_SCALE) + $CONTENT_OFFSET;
+    sceneCoord = shapeCenter + (sceneCoord - shapeCenter) * $SCENE_SCALE;
+    float2 sampleCoord = mapContentCoord(sceneCoord, shapeCenter, $CONTENT_SCALE) + $CONTENT_OFFSET + $SCENE_ORIGIN;
 
     float3 rgb;
     float alpha;
@@ -462,7 +491,7 @@ half4 main(float2 coord) {
         // peaks in the quadrants, which is why the reference's dispersion shows
         // at the corners and not along the flat edges.
         float intensity = (local.x * local.y) / max(hs.x * hs.y, 1e-4);
-        float2 dispersed = offset * $LAYER_SCALE * intensity;
+        float2 dispersed = offset * $LAYER_SCALE * $SCENE_SCALE * intensity;
         float4 sRed = float4($CONTENT.eval(sampleCoord + dispersed));
         float4 sOrange = float4($CONTENT.eval(sampleCoord + dispersed * (2.0 / 3.0)));
         float4 sYellow = float4($CONTENT.eval(sampleCoord + dispersed * (1.0 / 3.0)));
@@ -543,7 +572,7 @@ half4 main(float2 coord) {
             float3 highlightRgb;
             float lightAlpha;
             if ($HIGHLIGHT_STYLE < 0.5) {
-                // Default: Plus blend â€” an additive contribution, so the colour
+                // Default: Plus blend â€?an additive contribution, so the colour
                 // is premultiplied by the directional intensity.
                 lightAlpha = directional * strokeAlpha;
                 rimContribution = $HIGHLIGHT_COLOR.rgb * lightAlpha;
@@ -622,7 +651,7 @@ half4 main(float2 coord) {
     float2 hs = max($HALF_SIZE, float2(1e-3));
     float2 local = coord - $ORIGIN - hs;
     float2 n;
-    float elementSd = g2Sdf(local, hs, $RADIUS, n);
+    float elementSd = g2SdfFast(local, hs, $RADIUS, 1.5, n);
     if (elementSd <= -1.0) return half4(0.0);
     float sigma = max($OUTER_SHADOW.y / 3.0, 1.0);
     float shiftedSd = g2Sdf(local - float2(0.0, $OUTER_SHADOW.z), hs, $RADIUS, n);
@@ -632,6 +661,35 @@ half4 main(float2 coord) {
     float alpha = clamp($OUTER_SHADOW.x * $OUTER_SHADOW_COLOR.a * gaussian * outsideMask, 0.0, 1.0);
     if (alpha <= 0.0005) return half4(0.0);
     return half4($OUTER_SHADOW_COLOR.rgb * alpha, alpha);
+}
+""".trimIndent()
+    }
+
+    /** Additive flat wash and pointer-following glow matching ReferenceButton. */
+    val PRESS_GLOW_SOURCE: String by lazy {
+        val distanceFieldFunctions = SOURCE
+            .substringAfter("// --- distance field")
+            .substringBefore("// --- colour")
+        """
+uniform float2 $ORIGIN;
+uniform float $RADIUS;
+uniform float2 $HALF_SIZE;
+uniform float4 $PRESS_GLOW;
+${G2_POINTS.mapIndexed { index, name -> "uniform float2 $name;" }.joinToString("\n")}
+// --- distance field$distanceFieldFunctions
+half4 main(float2 coord) {
+    if ($PRESS_GLOW.x <= 0.001) return half4(0.0);
+    float2 hs = max($HALF_SIZE, float2(1e-3));
+    float2 local = coord - $ORIGIN - hs;
+    float2 n;
+    float sd = g2Sdf(local, hs, $RADIUS, n);
+    float coverage = 1.0 - smoothstep(-0.5, 0.5, sd);
+    if (coverage <= 0.001) return half4(0.0);
+    float radius = max($PRESS_GLOW.y, 0.5);
+    float distanceToPointer = distance(local, $PRESS_GLOW.zw);
+    float glow = 1.0 - smoothstep(radius * 0.5, radius, distanceToPointer);
+    float alpha = (0.08 + 0.15 * glow) * $PRESS_GLOW.x * coverage;
+    return half4(alpha, alpha, alpha, alpha);
 }
 """.trimIndent()
     }

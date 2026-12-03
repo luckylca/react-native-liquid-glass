@@ -270,6 +270,16 @@ internal class ExpoGlassSurfaceCoreView(
      * values are the same numbers this surface would set as its own uniforms, so a
      * shared pass draws what the per-surface renderer would have drawn.
      */
+    /** True only for surfaces the provider's multi-shape pass could ever composite. */
+    private fun canJoinSharedPass(): Boolean =
+        com.newhu.liquidglass.core.SharedGlassPass.ENABLED &&
+            glass.referenceInteractionProfile == 0 &&
+            glass.highlightAlpha <= 0.001f &&
+            glass.innerShadowStrength <= 0.001f &&
+            glass.referenceOuterShadowAlpha <= 0.001f &&
+            glass.shapeMaskText == null &&
+            glass.progressiveBlurIntensity <= 0.001f
+
     fun sharedPassEntry(): com.newhu.liquidglass.core.SharedGlassEntry? {
         if (!com.newhu.liquidglass.core.SharedGlassPass.ENABLED) return null
         // The multi-shape shader currently composites only each lens body. It does
@@ -278,13 +288,7 @@ internal class ExpoGlassSurfaceCoreView(
         // otherwise a page with several glasses silently loses the very effects
         // that define the component (especially the travelling tab/switch/slider
         // lenses).
-        if (glass.referenceInteractionProfile != 0 ||
-            glass.highlightAlpha > 0.001f ||
-            glass.innerShadowStrength > 0.001f ||
-            glass.referenceOuterShadowAlpha > 0.001f ||
-            glass.shapeMaskText != null ||
-            glass.progressiveBlurIntensity > 0.001f
-        ) return null
+        if (!canJoinSharedPass()) return null
         if (width <= 0 || height <= 0) return null
         glass.refreshSharedPassSnapshot()
         if (!glass.sharedPassValues(sharedPassValuesBuffer)) return null
@@ -304,14 +308,14 @@ internal class ExpoGlassSurfaceCoreView(
 
     override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
         super.onLayout(changed, left, top, right, bottom)
-        glass.refreshSharedPassSnapshot()
+        if (canJoinSharedPass()) glass.refreshSharedPassSnapshot()
         if (changed) invalidate()
     }
 
     override fun onSizeChanged(width: Int, height: Int, oldWidth: Int, oldHeight: Int) {
         super.onSizeChanged(width, height, oldWidth, oldHeight)
         if (width != oldWidth || height != oldHeight) {
-            glass.refreshSharedPassSnapshot()
+            if (canJoinSharedPass()) glass.refreshSharedPassSnapshot()
             glass.provider?.onConsumerGeometryChanged(this)
             invalidate()
         }
@@ -358,7 +362,7 @@ internal class ExpoGlassSurfaceCoreView(
         }
         lastKnownOnscreen = true
         dirtyWhileOffscreen = false
-        glass.refreshSharedPassSnapshot()
+        if (canJoinSharedPass()) glass.refreshSharedPassSnapshot()
         // Nothing has painted this surface's pixels yet. Ask the provider to run its pass
         // and keep out of the way: without this the pass draws once, the surface then
         // invalidates and redraws, and its own glass wins every frame after that.

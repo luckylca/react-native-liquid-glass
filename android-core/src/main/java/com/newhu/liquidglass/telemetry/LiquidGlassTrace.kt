@@ -5,7 +5,14 @@ import android.os.Trace
 
 /** Perfetto-only diagnostics. Calls are inert while Android tracing is disabled. */
 public object LiquidGlassTrace {
-    public fun isEnabled(): Boolean = Build.VERSION.SDK_INT >= 29 && Trace.isEnabled()
+    @Volatile private var detailedEnabled = true
+
+    /** Keep Activity FrameTimeline/offset probes separate from verbose optical diagnostics. */
+    public fun setDetailedEnabled(enabled: Boolean) {
+        detailedEnabled = enabled
+    }
+
+    public fun isEnabled(): Boolean = detailedEnabled && Build.VERSION.SDK_INT >= 29 && Trace.isEnabled()
 
     public fun beginSection(name: String) {
         Trace.beginSection("NewHuGlass#$name")
