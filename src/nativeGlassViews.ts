@@ -9,6 +9,8 @@ export interface GlassCaptureSourceProps extends ViewProps {
     providerId: string;
     underlayProviderId?: string;
     captureMode?: 'live' | 'static' | 'oneShot' | 'oneShotPassThrough' | 'livePassThrough' | 'frozen';
+    /** Record this private pass-through scene without painting it on screen. */
+    captureOnly?: boolean;
     snapshotBlurRadiusDp?: number;
     sourceRevision?: string;
     children?: React.ReactNode;

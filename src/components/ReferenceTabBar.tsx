@@ -388,6 +388,7 @@ export const ReferenceTabBar = memo(function ReferenceTabBar({
             <RouteGlassCaptureScope scopeId={tabScopeId}>
                 <RouteGlassCaptureSource
                     captureMode={interacting ? 'livePassThrough' : 'oneShotPassThrough'}
+                    captureOnly
                     underlayProviderId={parentSceneId}
                     sourceRevision={sceneRevision}
                     style={{ borderRadius: height / 2 }}

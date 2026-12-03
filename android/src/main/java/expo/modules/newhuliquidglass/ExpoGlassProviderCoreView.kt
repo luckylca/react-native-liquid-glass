@@ -102,6 +102,14 @@ internal class ExpoGlassProviderCoreView(
             if (shouldCapture()) coordinator.markDirty(GlassBackdropDirtyReason.SOURCE_REVISION)
         }
 
+    /** Private pass-through sources paint only into their retained recording. */
+    var captureOnly: Boolean = false
+        set(value) {
+            if (field == value) return
+            field = value
+            invalidate()
+        }
+
     var captureMode: String = "live"
         set(value) {
             if (field == value) return
@@ -721,13 +729,14 @@ internal class ExpoGlassProviderCoreView(
             )
         }
         setPassConsumersHidden(false)
+        if (captureOnly && captureMode == "frozen") return
         // The pass lives inside the oneShotPassThrough branch below: it must run after
         // the normal recording bookkeeping (regions, blurred sources), not instead of
         // it. Short-circuiting here starved every consumer that samples this scene.
         if (!recorder.hasConsumers) {
             if (tracing) LiquidGlassTrace.counter("${traceProviderId()}.drawPath", 0L)
             LiquidGlassPerfTelemetry.routeTreeTraversal()
-            super.dispatchDraw(canvas)
+            if (!captureOnly) super.dispatchDraw(canvas)
             return
         }
         if (captureMode == "oneShotPassThrough" || captureMode == "livePassThrough") {
@@ -819,6 +828,10 @@ internal class ExpoGlassProviderCoreView(
             } else if (shouldRecord) {
                 coordinator.sourceRecordDeferred()
             }
+            // A tab's accent row is sampled by its lens but never belongs in
+            // the visible or ancestor scene (otherwise it ghosts through the
+            // translucent shell while pressed).
+            if (captureOnly) return
             // Keep the normal RN ScrollView draw path on screen. The Glass
             // consumer samples the separately retained one-shot RenderNode.
             LiquidGlassPerfTelemetry.routeTreeTraversal()

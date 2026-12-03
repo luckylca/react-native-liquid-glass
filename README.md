@@ -11,7 +11,7 @@ its component set and its native engine are all self-contained.
 
 **Controls** — `Button`, `Card`, `Checkbox`, `Switch`, `Slider`, `SegmentedControl`,
 `SearchBar`, `TopAppBar`, `NavigationBar`, `Dialog`, `BottomSheet`, `Menu`,
-`Snackbar`, `Input`, `ListRow`, `NumberWheel`, `ProgressIndicator`,
+`Snackbar`, `Toast`, `Input`, `ListRow`, `NumberWheel`, `ProgressIndicator`,
 `SurfaceGroup`, `PreferenceGroup`, plus the optical-only `GlassButton`,
 `GlassFab`, `GlassMagnifier`, `ReferenceSlider`, `ReferenceTabBar` and `FlightIcon`.
 
@@ -97,6 +97,26 @@ import { Button, Dialog } from '@newhu/react-native-liquid-glass';
 `DialogContent` exposes the same card without mounting an overlay, useful for
 an inline preview. `DialogAction` exposes the solid capsule on its own. Neither
 requires consumer animation worklets or native renderer configuration.
+
+### Transient feedback
+
+`Toast` provides a compact glass capsule with an optional status tone, action and
+dismiss button. It owns its overlay, safe-area clearance, material and motion;
+the consumer owns the notification state and timeout. `Snackbar` remains a
+compatible entry into the same renderer.
+
+```tsx
+import { Toast } from '@newhu/react-native-liquid-glass';
+
+<Toast visible={notice !== ''} message={notice} tone="success"
+  onDismiss={() => setNotice('')} />
+```
+
+Use `actionLabel` / `onAction` for an actionable notice, and
+`withDismissAction` for an explicit close control. Outgoing content stays visible
+until the exit finishes. A `ListRow` also supplies its press state to a passive
+trailing `Switch interactive={false}`, so the switch retains its held lens
+feedback while the row remains the sole owner of the action.
 
 Add the config plugin to `app.json`:
 

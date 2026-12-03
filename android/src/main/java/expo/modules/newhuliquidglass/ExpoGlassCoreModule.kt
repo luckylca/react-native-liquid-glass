@@ -120,6 +120,7 @@ internal class ExpoGlassCoreModule : Module() {
             Prop("providerId") { view: ExpoGlassProviderCoreView, id: String -> view.providerId = id }
             Prop("underlayProviderId") { view: ExpoGlassProviderCoreView, id: String? -> view.underlayProviderId = id }
             Prop("captureMode") { view: ExpoGlassProviderCoreView, mode: String? -> view.captureMode = mode ?: "live" }
+            Prop("captureOnly") { view: ExpoGlassProviderCoreView, value: Boolean? -> view.captureOnly = value ?: false }
             Prop("snapshotBlurRadiusDp") { view: ExpoGlassProviderCoreView, radius: Float? -> view.snapshotBlurRadiusDp = radius ?: 0f }
             Prop("sourceRevision") { view: ExpoGlassProviderCoreView, revision: String? -> view.sourceRevision = revision }
         }

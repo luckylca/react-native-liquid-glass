@@ -287,12 +287,15 @@ export function RouteGlassCaptureScope({ children, active = true, scopeId = 'pag
 export function RouteGlassCaptureSource({
     children,
     captureMode,
+    captureOnly = false,
     sourceRevision,
     underlayProviderId,
     style,
 }: {
     children: React.ReactNode;
     captureMode?: 'live' | 'oneShotPassThrough' | 'livePassThrough' | 'oneShot' | 'static';
+    /** A private pass-through scene used only by other glass consumers. */
+    captureOnly?: boolean;
     sourceRevision?: string;
     underlayProviderId?: string | null;
     style?: StyleProp<ViewStyle>;
@@ -318,6 +321,7 @@ export function RouteGlassCaptureSource({
             providerId={providerId}
             underlayProviderId={resolvedUnderlay}
             captureMode={resolvedCaptureMode as GlassCaptureSourceProps['captureMode']}
+            captureOnly={getGlassNativeEngine() === 'core' ? captureOnly : undefined}
             sourceRevision={sourceRevision}
             pointerEvents="box-none"
             style={[styles.captureSource, style]}

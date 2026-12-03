@@ -3,11 +3,12 @@ import { View } from 'react-native';
 import type { LayoutChangeEvent } from 'react-native';
 import type { StyleProp, ViewStyle } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
-import Animated, { interpolateColor, runOnJS, useAnimatedStyle, useSharedValue, withDelay, withSpring } from 'react-native-reanimated';
+import Animated, { interpolateColor, runOnJS, useAnimatedReaction, useAnimatedStyle, useSharedValue, withDelay, withSpring } from 'react-native-reanimated';
 import { GlassSurface } from '../GlassSurface';
 import { useGlassKnobMotion } from '../useGlassKnobMotion';
 import { useTheme } from '../theme';
 import { pointerXInView } from '../pointerGeometry';
+import { useControlPress } from './ControlPressContext';
 
 /**
  * Liquid Glass switch — pinned reference `LiquidToggle`.
@@ -88,6 +89,9 @@ export const GlassSwitch = memo(function GlassSwitch({
     const controlled = value !== undefined;
     const [internal, setInternal] = React.useState(defaultValue);
     const checked = controlled ? value : internal;
+    const checkedRef = useRef(checked);
+    checkedRef.current = checked;
+    const rowPress = useControlPress();
     const didDrag = useSharedValue(false);
     const startFraction = useSharedValue(checked ? 1 : 0);
     const startTouchX = useSharedValue(0);
@@ -162,6 +166,25 @@ export const GlassSwitch = memo(function GlassSwitch({
         railProgress.value = withSpring(checked ? 1 : 0, VALUE_SPRING);
         releaseKnob(checked ? TRAVEL : 0, TRAVEL);
     }, [checked, railProgress, releaseKnob]);
+
+    // A passive switch never takes the row's responder or commits a value. It
+    // still opens its native lens while that row is held, including long holds.
+    const syncRowPress = useCallback((down: boolean) => {
+        const travel = checkedRef.current ? TRAVEL : 0;
+        if (down) begin(travel, Date.now());
+        else releaseKnob(travel, TRAVEL);
+    }, [begin, releaseKnob]);
+    useAnimatedReaction(
+        () => !interactive && !disabled && rowPress ? rowPress.value : null,
+        (down, previous) => {
+            if (down === null || down === previous || (previous === null && down === 0)) return;
+            pressProgress.value = down
+                ? withSpring(1, VALUE_SPRING)
+                : withDelay(PRESS_RELEASE_DELAY_MS, withSpring(0, VALUE_SPRING));
+            runOnJS(syncRowPress)(down !== 0);
+        },
+        [disabled, interactive, rowPress, syncRowPress],
+    );
 
     const gesture = useMemo(() => {
         const pan = Gesture.Pan()

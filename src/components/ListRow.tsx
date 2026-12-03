@@ -5,6 +5,7 @@ import type { ReactNode } from 'react';
 import { Pressable, View } from 'react-native';
 import type { StyleProp, ViewStyle } from 'react-native';
 import { useSharedValue } from 'react-native-reanimated';
+import { ControlPressContext } from './ControlPressContext';
 
 export interface AppListRowProps {
     title?: string;
@@ -94,8 +95,10 @@ function InteractiveListRow(props: AppListRowProps) {
             }}
             style={[{ minHeight: c.minHeight, padding: c.padding, justifyContent: 'center' }, props.style]}
         >
-            <ListRowContent props={props} />
-            <PressIndication pressed={pressed} color={theme.colors.onBackground} />
+            <ControlPressContext.Provider value={pressed}>
+                <ListRowContent props={props} />
+                <PressIndication pressed={pressed} color={theme.colors.onBackground} />
+            </ControlPressContext.Provider>
         </Pressable>
     );
 }

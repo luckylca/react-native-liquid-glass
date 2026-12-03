@@ -246,6 +246,16 @@ class GlassKnobValueTest {
     }
 
     @Test
+    fun initial_reduced_motion_value_owns_the_press_channel_without_animation() {
+        val rig = Rig(GlassInteractionKind.TOGGLE_KNOB)
+        rig.driver.snapValueTravel(20f, 20f)
+        assertTrue(rig.driver.hasInput)
+        assertEquals(1f, rig.driver.state.selectionProgress, 0f)
+        assertEquals(0f, rig.driver.state.pressProgress, 0f)
+        assertTrue(rig.driver.state.isSettled)
+    }
+
+    @Test
     fun tab_lens_keeps_press_engaged_during_glide_pulse_and_releases_cleanly() {
         val rig = Rig(GlassInteractionKind.TAB_LENS)
         rig.driver.press()

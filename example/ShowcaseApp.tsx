@@ -38,7 +38,7 @@ import {
     Slider,
     Switch,
     SegmentedControl,
-    Snackbar,
+    Toast,
     SurfaceGroup,
     Text,
     TopAppBar,
@@ -172,6 +172,12 @@ export function ShowcaseApp({ mode, backgroundImage, onModeChange, onPickImage, 
     const insets = useSafeAreaInsets();
     const [page, setPage] = useState<PageId>('home');
     const [notice, setNotice] = useState('');
+    const [toastActions, setToastActions] = useState(false);
+    useEffect(() => {
+        if (!notice || toastActions) return;
+        const timeout = setTimeout(() => setNotice(''), 2200);
+        return () => clearTimeout(timeout);
+    }, [notice, toastActions]);
     const [dialogVisible, setDialogVisible] = useState(false);
     const [sheetVisible, setSheetVisible] = useState(false);
     const [masterToggle, setMasterToggle] = useState(true);
@@ -347,6 +353,8 @@ export function ShowcaseApp({ mode, backgroundImage, onModeChange, onPickImage, 
             onOpenMenu={openMenu}
             onShowDialog={() => setDialogVisible(true)}
             onShowSheet={() => setSheetVisible(true)}
+            onShowToast={() => { setToastActions(false); setNotice('壁纸已应用'); }}
+            onShowToastAction={() => { setToastActions(true); setNotice('图片已应用到当前主题，也可以继续查看完整预览效果。'); }}
             selectedMenuIndex={menuIndex}
             checked={checkbox}
             onCheckedChange={setCheckbox}
@@ -453,7 +461,8 @@ export function ShowcaseApp({ mode, backgroundImage, onModeChange, onPickImage, 
                     <Button type="primary" onPress={() => setSheetVisible(false)}>关闭面板</Button>
                 </View>
             </BottomSheet>
-            <Snackbar visible={notice !== ''} message={notice} withDismissAction onDismiss={() => setNotice('')} />
+            <Toast visible={notice !== ''} message={notice} tone="success" withDismissAction={toastActions}
+                actionLabel={toastActions ? '查看' : undefined} onAction={() => setNotice('提示操作已执行')} onDismiss={() => setNotice('')} />
         </View>
     );
 }
@@ -635,6 +644,8 @@ function MoreControlsPage({
     onOpenMenu,
     onShowDialog,
     onShowSheet,
+    onShowToast,
+    onShowToastAction,
     selectedMenuIndex,
     checked,
     onCheckedChange,
@@ -649,6 +660,8 @@ function MoreControlsPage({
     onOpenMenu: () => void;
     onShowDialog: () => void;
     onShowSheet: () => void;
+    onShowToast: () => void;
+    onShowToastAction: () => void;
     selectedMenuIndex: number;
     checked: boolean;
     onCheckedChange: (value: boolean) => void;
@@ -668,6 +681,8 @@ function MoreControlsPage({
                     <Button type="primary" onPress={() => setConsumerValue(35)}>重置数值</Button>
                     <Switch value={consumerSwitch} onValueChange={setConsumerSwitch} accessibilityLabel="普通开关" />
                 </View>
+                <Button onPress={onShowToast}>显示底部提示</Button>
+                <Button onPress={onShowToastAction}>显示带操作提示</Button>
                 <Text type="body2" color={theme.colors.onGlass}>普通滑条 · {consumerValue.toFixed(0)}</Text>
                 <Slider value={consumerValue} minimumValue={0} maximumValue={100} step={5}
                     keyPoints={[25, 50, 75]} showKeyPoints onValueChange={setConsumerValue}

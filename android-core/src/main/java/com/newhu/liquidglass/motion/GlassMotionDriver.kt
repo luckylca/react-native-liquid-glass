@@ -505,6 +505,7 @@ public class GlassMotionDriver(
     /** Reduced-motion values retain the same material and geometry without springs. */
     public fun snapValueTravel(travel: Float, trackLength: Float) {
         stop()
+        hasInput = true
         this.trackLength = trackLength
         val fraction = if (trackLength > 0f) (travel / trackLength).coerceIn(0f, 1f) else 0f
         value.value = fraction

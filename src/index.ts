@@ -148,6 +148,8 @@ export type { GlassSliderProps } from './components/GlassSlider';
 export { useGlassKnobMotion } from './useGlassKnobMotion';
 export type { GlassKnobMotion } from './useGlassKnobMotion';
 export { GlassFab } from './components/GlassFab';
+export { Toast } from './components/Toast';
+export type { ToastProps } from './components/Toast';
 export type { GlassFabProps } from './components/GlassFab';
 export { GlassMagnifier } from './components/GlassMagnifier';
 export type { GlassMagnifierProps } from './components/GlassMagnifier';

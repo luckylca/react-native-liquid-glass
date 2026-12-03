@@ -800,11 +800,10 @@ public class GlassViewController(private val host: View) {
         if (continuousBackdrop) provider?.requestCaptureFrame()
         val frame = buildFrame()
         val backdrop = provider
-        val needsExtendedReferenceSource = frame.opticsModel == GlassOpticsModel.REFERENCE_PARITY && (
-            frame.referenceInteractionProfile == 1 ||
-                ((frame.referenceInteractionProfile == 0 || frame.referenceInteractionProfile == REFERENCE_PROFILE_BUTTON) && frame.interactionProgress > 0.001f) ||
-                abs(frame.contentScaleX - 1f) > 0.001f || abs(frame.contentScaleY - 1f) > 0.001f ||
-                abs(frame.contentOffsetXPx) > 0.5f || abs(frame.contentOffsetYPx) > 0.5f
+        val needsExtendedReferenceSource = frame.opticsModel == GlassOpticsModel.REFERENCE_PARITY &&
+            ReferenceSourceWindowPolicy.requiresFullSource(
+                frame.referenceInteractionProfile, frame.interactionProgress,
+                frame.contentScaleX, frame.contentScaleY, frame.contentOffsetXPx, frame.contentOffsetYPx,
             )
         if (LiquidGlassTrace.isEnabled() && !referenceSampleAuditLogged && needsExtendedReferenceSource && backdrop?.hasRecording == true && backdrop.contentRenderNode != null) {
             host.getLocationInWindow(locationSelf)
