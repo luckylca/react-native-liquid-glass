@@ -1,6 +1,6 @@
 import { PressIndication, Text } from '../primitives';
 import { useTheme } from '../theme';
-import React, { memo } from 'react';
+import React, { memo, useCallback, useMemo, useRef } from 'react';
 import type { ReactNode } from 'react';
 import { Pressable, View } from 'react-native';
 import type { StyleProp, ViewStyle } from 'react-native';
@@ -80,12 +80,32 @@ function InteractiveListRow(props: AppListRowProps) {
     const theme = useTheme();
     const c = theme.components.preference;
     const pressed = useSharedValue(0);
+    const suppressPress = useSharedValue(false);
+    const controlCommitted = useRef(false);
+    const onControlPress = useCallback(() => {
+        if (controlCommitted.current) return;
+        controlCommitted.current = true;
+        suppressPress.value = true;
+        props.onPress?.();
+    }, [props.onPress, suppressPress]);
+    const controlOwner = useMemo(() => ({ pressed, suppressPress,
+        onPress: props.onPress ? onControlPress : undefined }),
+        [pressed, suppressPress, props.onPress, onControlPress]);
 
     return (
         <Pressable
             accessibilityRole="button"
             accessibilityState={{ disabled: false }}
-            onPress={props.onPress}
+            onTouchStart={() => {
+                controlCommitted.current = false;
+                suppressPress.value = false;
+            }}
+            onPress={() => {
+                // A control can commit before Pressability delivers its delayed
+                // press-in/release callbacks. Keep a JS guard as well as the UI
+                // gesture flag, including when that commit changes MotionProvider.
+                if (!controlCommitted.current && !suppressPress.value) props.onPress?.();
+            }}
             onPressIn={() => {
                 pressed.value = 1;
                 props.onPressIn?.();
@@ -95,7 +115,7 @@ function InteractiveListRow(props: AppListRowProps) {
             }}
             style={[{ minHeight: c.minHeight, padding: c.padding, justifyContent: 'center' }, props.style]}
         >
-            <ControlPressContext.Provider value={pressed}>
+            <ControlPressContext.Provider value={controlOwner}>
                 <ListRowContent props={props} />
                 <PressIndication pressed={pressed} color={theme.colors.onBackground} />
             </ControlPressContext.Provider>

@@ -13,8 +13,8 @@ test('ordinary consumer controls delegate to the reference renderers', () => {
         assert.doesNotMatch(component(name), /LocalGlassMaterial|Gesture\.Pan|fallbackShell/);
     }
     assert.match(component('Button'), /<DialogAction/);
-    assert.match(component('GlassSwitch'), /pointerEvents=\{interactive \? 'auto' : 'none'\}/);
-    assert.match(component('GlassSwitch'), /enabled\(!disabled && interactive\)/);
+    assert.match(component('GlassSwitch'), /pointerEvents=\{handlesGesture \? 'auto' : 'none'\}/);
+    assert.match(component('GlassSwitch'), /enabled\(handlesGesture\)/);
 });
 
 test('content cards opt into real backdrop optics in the native scroll tree', () => {

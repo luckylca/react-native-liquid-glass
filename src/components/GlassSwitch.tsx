@@ -1,13 +1,11 @@
 import React, { memo, useCallback, useEffect, useMemo, useRef } from 'react';
 import { View } from 'react-native';
-import type { LayoutChangeEvent } from 'react-native';
 import type { StyleProp, ViewStyle } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, { interpolateColor, runOnJS, useAnimatedReaction, useAnimatedStyle, useSharedValue, withDelay, withSpring } from 'react-native-reanimated';
 import { GlassSurface } from '../GlassSurface';
 import { useGlassKnobMotion } from '../useGlassKnobMotion';
 import { useTheme } from '../theme';
-import { pointerXInView } from '../pointerGeometry';
 import { useControlPress } from './ControlPressContext';
 
 /**
@@ -49,6 +47,7 @@ export interface GlassSwitchProps {
     trackColorOff?: string;
     trackColorOn?: string;
     accessibilityLabel?: string;
+    /** False delegates changes to a surrounding ListRow, including horizontal drags. */
     interactive?: boolean;
     referenceBackdropColor?: string;
 }
@@ -91,7 +90,12 @@ export const GlassSwitch = memo(function GlassSwitch({
     const checked = controlled ? value : internal;
     const checkedRef = useRef(checked);
     checkedRef.current = checked;
-    const rowPress = useControlPress();
+    const row = useControlPress();
+    const rowBound = !interactive && row?.onPress != null;
+    const handlesGesture = !disabled && (interactive || rowBound);
+    const rowPress = row?.pressed;
+    const suppressRowPress = row?.suppressPress;
+    const ownsTouch = useSharedValue(false);
     const didDrag = useSharedValue(false);
     const startFraction = useSharedValue(checked ? 1 : 0);
     const startTouchX = useSharedValue(0);
@@ -100,9 +104,6 @@ export const GlassSwitch = memo(function GlassSwitch({
     const gestureFinished = useSharedValue(false);
     const panActivated = useSharedValue(false);
     const pendingGestureValue = useRef<boolean | null>(null);
-    const railRef = useRef<View>(null);
-    const railLeftRef = useRef(0);
-    const railLeft = useSharedValue(0);
 
     const knob = useGlassKnobMotion(checked ? 1 : 0, TRAVEL);
     const releaseKnob = knob.release;
@@ -112,9 +113,15 @@ export const GlassSwitch = memo(function GlassSwitch({
     }), [knob.fallbackProgress]);
 
     const commit = useCallback((next: boolean) => {
+        if (rowBound) {
+            // Existing consumers let the row toggle a controlled value. A drag
+            // back to its original end (or a cancelled gesture) is not a toggle.
+            if (next !== checkedRef.current) row?.onPress?.();
+            return;
+        }
         if (!controlled) setInternal(next);
         onValueChange?.(next);
-    }, [controlled, onValueChange]);
+    }, [controlled, onValueChange, row, rowBound]);
 
     /**
      * The reference's release rule: nearest end wins, unless the release was a tap,
@@ -147,35 +154,29 @@ export const GlassSwitch = memo(function GlassSwitch({
     }, [begin]);
     const dragAt = useCallback((travelPx: number) => drag(travelPx, Date.now()), [drag]);
     const toggleFromAccessibility = useCallback(() => {
-        if (disabled || !interactive) return;
+        if (!handlesGesture) return;
         const next = !checked;
         pendingGestureValue.current = next;
         railProgress.value = withSpring(next ? 1 : 0, VALUE_SPRING);
         setKnobValue(next ? 1 : 0, TRAVEL);
         commit(next);
-    }, [checked, commit, disabled, interactive, railProgress, setKnobValue]);
-
-    const onLayout = useCallback((_event: LayoutChangeEvent) => {
-        railRef.current?.measureInWindow((left) => {
-            railLeftRef.current = left;
-            railLeft.value = left;
-        });
-    }, [railLeft]);
+    }, [checked, commit, handlesGesture, railProgress, setKnobValue]);
 
     const cancelGesture = useCallback(() => {
         railProgress.value = withSpring(checked ? 1 : 0, VALUE_SPRING);
         releaseKnob(checked ? TRAVEL : 0, TRAVEL);
     }, [checked, railProgress, releaseKnob]);
 
-    // A passive switch never takes the row's responder or commits a value. It
-    // still opens its native lens while that row is held, including long holds.
+    // Touches on the row's label share the lens feedback. Touches on the switch
+    // itself own their press/release so cancellation of the parent Pressable
+    // cannot reset a horizontal drag halfway through.
     const syncRowPress = useCallback((down: boolean) => {
         const travel = checkedRef.current ? TRAVEL : 0;
         if (down) begin(travel, Date.now());
         else releaseKnob(travel, TRAVEL);
     }, [begin, releaseKnob]);
     useAnimatedReaction(
-        () => !interactive && !disabled && rowPress ? rowPress.value : null,
+        () => !interactive && !disabled && rowPress && !ownsTouch.value ? rowPress.value : null,
         (down, previous) => {
             if (down === null || down === previous || (previous === null && down === 0)) return;
             pressProgress.value = down
@@ -183,12 +184,12 @@ export const GlassSwitch = memo(function GlassSwitch({
                 : withDelay(PRESS_RELEASE_DELAY_MS, withSpring(0, VALUE_SPRING));
             runOnJS(syncRowPress)(down !== 0);
         },
-        [disabled, interactive, rowPress, syncRowPress],
+        [disabled, interactive, ownsTouch, rowPress, syncRowPress],
     );
 
     const gesture = useMemo(() => {
         const pan = Gesture.Pan()
-            .enabled(!disabled && interactive)
+            .enabled(handlesGesture)
             // Claim clear horizontal drags while letting the surrounding vertical
             // PageScrollView keep ownership of vertical movement. Tap's onBegin
             // still starts the press spring immediately on touch-down.
@@ -196,6 +197,8 @@ export const GlassSwitch = memo(function GlassSwitch({
             .failOffsetY([-14, 14])
             .shouldCancelWhenOutside(false)
             .onBegin((event) => {
+                ownsTouch.value = true;
+                if (suppressRowPress) suppressRowPress.value = true;
                 didDrag.value = false;
                 gestureFinished.value = false;
                 panActivated.value = false;
@@ -206,6 +209,7 @@ export const GlassSwitch = memo(function GlassSwitch({
             })
             .onStart(() => {
                 panActivated.value = true;
+                if (suppressRowPress) suppressRowPress.value = true;
             })
             .onUpdate((event) => {
                 if (Math.abs(event.translationX) >= 2) didDrag.value = true;
@@ -233,20 +237,28 @@ export const GlassSwitch = memo(function GlassSwitch({
                 didDrag.value = false;
             })
             .onFinalize(() => {
+                // Failed vertical drags also belong to this touch sequence.
+                // RN Pressable can retain its expanded press rectangle when a
+                // short settings page cannot scroll; it must not toggle on UP.
+                if (suppressRowPress) suppressRowPress.value = true;
                 if (!gestureFinished.value) {
                     gestureFinished.value = true;
                     runOnJS(cancelGesture)();
                 }
                 pressProgress.value = withDelay(PRESS_RELEASE_DELAY_MS, withSpring(0, VALUE_SPRING));
+                ownsTouch.value = false;
             });
 
         const tap = Gesture.Tap()
-            .enabled(!disabled && interactive)
+            .enabled(handlesGesture)
             .maxDistance(8)
             // The web reference ends its press on pointer-up regardless of hold
             // time. Keep a stationary touch from timing out and leaving the
             // native knob's press spring without a matching release.
             .maxDuration(60_000)
+            .onStart(() => {
+                if (suppressRowPress) suppressRowPress.value = true;
+            })
             .onEnd((_event, success) => {
                 if (!success) return;
                 gestureFinished.value = true;
@@ -261,7 +273,7 @@ export const GlassSwitch = memo(function GlassSwitch({
             });
 
         return Gesture.Race(pan, tap);
-    }, [beginAt, cancelGesture, checked, didDrag, disabled, interactive, dragAt, gestureFinished, panActivated, pressProgress, railProgress, settle, startFraction, startTouchX]);
+    }, [beginAt, cancelGesture, checked, didDrag, handlesGesture, dragAt, gestureFinished, ownsTouch, panActivated, pressProgress, railProgress, settle, startFraction, startTouchX, suppressRowPress]);
 
     const railStyle = useAnimatedStyle(() => ({
         backgroundColor: interpolateColor(railProgress.value, [0, 1], [railOff, accent]),
@@ -291,13 +303,11 @@ export const GlassSwitch = memo(function GlassSwitch({
     return (
         <GestureDetector gesture={gesture}>
             <View
-                ref={railRef}
-                onLayout={onLayout}
                 // RNGH needs a real native view to attach its handler to. Without
                 // this the View is collapsed away on Android and the gesture has
                 // nothing to bind to, so taps never reach it.
                 collapsable={false}
-                pointerEvents={interactive ? 'auto' : 'none'}
+                pointerEvents={handlesGesture ? 'auto' : 'none'}
                 accessibilityRole="switch"
                 accessibilityState={{ checked, disabled }}
                 accessibilityLabel={accessibilityLabel}
@@ -328,6 +338,11 @@ export const GlassSwitch = memo(function GlassSwitch({
                     variant="control"
                     positioning="inFlow"
                     sampling="backdrop"
+                    // Keep the lens in the same native scroll tree as its rail.
+                    // The shader composites the magnified rail over the real
+                    // backdrop; the thumb never needs to sample its own row.
+                    samplingSource="themeBackdrop"
+                    inlineBackdrop
                     interactive={false}
                     pointerEvents="none"
                     opticalProgress={pressProgress}

@@ -7,7 +7,7 @@ export interface AppSwitchProps {
     onValueChange?: (value: boolean) => void;
     disabled?: boolean;
     accessibilityLabel?: string;
-    /** A clickable row owns the action when its trailing switch is passive. */
+    /** A ListRow owns the action; its trailing switch still supports tap and drag. */
     interactive?: boolean;
     referenceBackdropColor?: string;
 }

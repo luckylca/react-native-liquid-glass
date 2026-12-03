@@ -138,7 +138,7 @@ function FloatingGlassTabBar({
 }: GlassTabBarProps) {
     const { width: windowWidth } = useWindowDimensions();
     const samplingProviderId = useGlassSamplingProviderId('routeScene');
-    const width = Math.min(typeof requestedWidth === 'number' ? requestedWidth : 560,
+    const width = Math.min(typeof requestedWidth === 'number' ? requestedWidth : 320,
         Math.max(0, windowWidth - TAB_BAR_SIDE_MARGIN * 2));
     return (
         <GlassOverlay zIndex={TAB_BAR_PORTAL_Z_INDEX + 1}>

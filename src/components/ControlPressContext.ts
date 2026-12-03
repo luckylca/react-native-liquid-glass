@@ -1,6 +1,11 @@
 import { createContext, useContext } from 'react';
 import type { SharedValue } from 'react-native-reanimated';
 
-/** A row owns the action; its passive trailing control still shares the press. */
-export const ControlPressContext = createContext<SharedValue<number> | null>(null);
+/** A trailing control can own a gesture while the row still owns the action. */
+export interface ControlPressOwner {
+    pressed: SharedValue<number>;
+    suppressPress: SharedValue<boolean>;
+    onPress?: () => void;
+}
+export const ControlPressContext = createContext<ControlPressOwner | null>(null);
 export function useControlPress() { return useContext(ControlPressContext); }
