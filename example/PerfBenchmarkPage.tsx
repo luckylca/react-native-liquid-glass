@@ -47,10 +47,10 @@ interface CardRowItem {
 const MIXED_ROWS: MixedRowItem[] = Array.from({ length: 24 }, (_, index) => ({
     id: `mixed-${index + 1}`,
     index,
-    title: `复合玻璃模块 ${String(index + 1).padStart(2, '0')}`,
+    title: `Mixed glass module ${String(index + 1).padStart(2, '0')}`,
     subtitle: index % 2 === 0
-        ? '包含阴影面板、胶囊按钮、开关与进度滑块'
-        : '包含输入框、折射卡片、高光描边与动态采样',
+        ? 'Shadow panels, capsule buttons, switches and sliders'
+        : 'Inputs, refractive cards, highlights and live sampling',
 }));
 
 const CARD_ROWS: CardRowItem[] = Array.from({ length: 40 }, (_, index) => ({
@@ -100,7 +100,7 @@ const MixedControlRow = memo(function MixedControlRow({ item }: { item: MixedRow
                     <GlassSwitch
                         value={enabled}
                         onValueChange={setEnabled}
-                        accessibilityLabel={`切换 ${item.title}`}
+                        accessibilityLabel={`Toggle ${item.title}`}
                     />
                 </View>
                 <SurfaceGroup>
@@ -139,14 +139,14 @@ const MixedControlRow = memo(function MixedControlRow({ item }: { item: MixedRow
                     <GlassSlider
                         value={sliderValue}
                         onValueChange={setSliderValue}
-                        accessibilityLabel={`滑块 ${item.title}`}
+                        accessibilityLabel={`Slider ${item.title}`}
                     />
                 </View>
                 {item.index % 3 === 0 ? (
                     <Input
                         value={textValue}
                         onChangeText={setTextValue}
-                        placeholder="玻璃输入框采样与阴影测试..."
+                        placeholder="Glass input sampling and shadow test..."
                     />
                 ) : null}
             </PreferenceGroup>
@@ -293,7 +293,7 @@ export function PerfBenchmarkPage() {
     const [searchQuery, setSearchQuery] = useState('');
     const [orbitActive, setOrbitActive] = useState(true);
     const [stats, setStats] = useState<LiquidGlassPerformanceStats | null>(null);
-    const [sessionTag, setSessionTag] = useState('未采样');
+    const [sessionTag, setSessionTag] = useState('Not sampled');
 
     const titleColor = theme.dark ? '#FFFFFF' : '#111111';
     const secondaryColor = theme.dark ? 'rgba(255,255,255,0.74)' : 'rgba(17,17,17,0.70)';
@@ -352,8 +352,8 @@ export function PerfBenchmarkPage() {
             <Card glassVariant="preferencePanel" contentStyle={styles.hudPanel}>
                 <View style={styles.hudTopRow}>
                     <View style={styles.hudTitleWrap}>
-                        <Text size={15} weight="bold" color={titleColor}>120Hz 性能基准测试台</Text>
-                        <Text size={11} color={secondaryColor}>{`会话: ${sessionTag}`}</Text>
+                        <Text size={15} weight="bold" color={titleColor}>120Hz Performance Benchmark</Text>
+                        <Text size={11} color={secondaryColor}>{`Session: ${sessionTag}`}</Text>
                     </View>
                     <View style={styles.actionButtons}>
                         <GlassButton
@@ -362,7 +362,7 @@ export function PerfBenchmarkPage() {
                             shape="capsule"
                             onPress={() => startSession(scenario)}
                         >
-                            重置采样
+                            Reset samples
                         </GlassButton>
                         <GlassButton
                             appearance="tinted"
@@ -371,7 +371,7 @@ export function PerfBenchmarkPage() {
                             shape="capsule"
                             onPress={() => { void handleReadStats(); }}
                         >
-                            读取指标
+                            Read metrics
                         </GlassButton>
                     </View>
                 </View>
@@ -384,7 +384,7 @@ export function PerfBenchmarkPage() {
                         shape="capsule"
                         onPress={() => handleSelectScenario('mixed')}
                     >
-                        混合控件(24)
+                        Mixed Controls (24)
                     </GlassButton>
                     <GlassButton
                         appearance={scenario === 'cards' ? 'tinted' : 'surface'}
@@ -393,7 +393,7 @@ export function PerfBenchmarkPage() {
                         shape="capsule"
                         onPress={() => handleSelectScenario('cards')}
                     >
-                        光学卡(40)
+                        Optical Cards (40)
                     </GlassButton>
                     <GlassButton
                         appearance={scenario === 'animated' ? 'tinted' : 'surface'}
@@ -402,30 +402,30 @@ export function PerfBenchmarkPage() {
                         shape="capsule"
                         onPress={() => handleSelectScenario('animated')}
                     >
-                        动态透镜(8)
+                        Animated Lenses (8)
                     </GlassButton>
                 </View>
 
                 {metricsSummary ? (
                     <View style={styles.statsGrid}>
                         <Text size={11} color={titleColor}>
-                            {`屏幕: ${metricsSummary.refreshHz ? `${Math.round(metricsSummary.refreshHz)}Hz` : '-'} | Window: ${formatFps(metricsSummary.winFps)} (P50 ${formatMs(metricsSummary.winP50)} / P95 ${formatMs(metricsSummary.winP95)})`}
+                            {`Display: ${metricsSummary.refreshHz ? `${Math.round(metricsSummary.refreshHz)}Hz` : '-'} | Window: ${formatFps(metricsSummary.winFps)} (P50 ${formatMs(metricsSummary.winP50)} / P95 ${formatMs(metricsSummary.winP95)})`}
                         </Text>
                         <Text size={11} color={titleColor}>
-                            {`滚动: ${formatFps(metricsSummary.scrollFps)} | ≤8.3ms: ${formatPct(metricsSummary.scroll120Pct)} | 卡顿: ${formatMs(metricsSummary.scrollMaxStall)} | 漏帧:${formatCount(metricsSummary.missedVsync)}`}
+                            {`Scroll: ${formatFps(metricsSummary.scrollFps)} | ≤8.3ms: ${formatPct(metricsSummary.scroll120Pct)} | Stall: ${formatMs(metricsSummary.scrollMaxStall)} | Missed: ${formatCount(metricsSummary.missedVsync)}`}
                         </Text>
                         <Text size={10} color={secondaryColor}>
                             {`Draw:${formatCount(metricsSummary.consumerDraws)} Eff:${formatCount(metricsSummary.effectBuilds)} Cap:${formatCount(metricsSummary.captures)} Rerec:${formatCount(metricsSummary.rerecords)} Reuse:${formatCount(metricsSummary.scrollReuse)} BlurHit/Skip:${formatCount(metricsSummary.blurHits)}/${formatCount(metricsSummary.blurBypasses)}`}
                         </Text>
                         {!metricsSummary.enabled ? (
                             <Text size={10} color="#FF9500">
-                                提示: 当前未启用全局遥测，请执行 adb shell settings put global newhu_glass_telemetry 1
+                                Telemetry is disabled. Run adb shell settings put global newhu_glass_telemetry 1
                             </Text>
                         ) : null}
                     </View>
                 ) : (
                     <Text size={11} color={secondaryColor}>
-                        滑动下方列表或观察动态透镜后点「读取指标」。
+                        Scroll or observe the lenses, then tap Read metrics.
                     </Text>
                 )}
 
@@ -433,7 +433,7 @@ export function PerfBenchmarkPage() {
                     <SearchBar
                         value={searchQuery}
                         onChangeText={setSearchQuery}
-                        label="SearchBar 10dp 模糊缓存压测"
+                        label="SearchBar 10dp blur cache stress test"
                     />
                 </View>
             </Card>
@@ -448,7 +448,7 @@ export function PerfBenchmarkPage() {
             >
                 {headerPanel}
                 <View style={styles.animatedHeaderRow}>
-                    <Text size={14} weight="semibold" color={titleColor}>连续 120Hz 透镜 + 静态面板对比</Text>
+                    <Text size={14} weight="semibold" color={titleColor}>Continuous lens motion and static panels</Text>
                     <GlassButton
                         appearance="tinted"
                         tintColor={orbitActive ? '#34C759' : '#8E8E93'}
@@ -456,7 +456,7 @@ export function PerfBenchmarkPage() {
                         shape="capsule"
                         onPress={() => setOrbitActive((prev) => !prev)}
                     >
-                        {orbitActive ? '运动中' : '已暂停'}
+                        {orbitActive ? 'Animating' : 'Paused'}
                     </GlassButton>
                 </View>
                 <View style={styles.animatedStage}>
@@ -464,7 +464,7 @@ export function PerfBenchmarkPage() {
                         {CARD_ROWS.slice(0, 6).map((row) => (
                             <Card key={row.id} style={styles.staticBackdropCard}>
                                 <Text size={15} weight="semibold" color={titleColor}>{row.title}</Text>
-                                <Text size={12} color={secondaryColor}>上方 8 枚透镜持续以 120Hz 位移采样此处折射内容</Text>
+                                <Text size={12} color={secondaryColor}>Eight moving lenses sample this live content</Text>
                             </Card>
                         ))}
                     </View>

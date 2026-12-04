@@ -15,7 +15,7 @@ import zipfile
 
 PACKAGE = "com.newhu.liquidglassdemo"
 ROOT = Path(__file__).resolve().parents[2]
-SCENARIOS = {"mixed": "混合控件(24)", "cards": "光学卡(40)", "animated": "动态透镜(8)"}
+SCENARIOS = {"mixed": "Mixed Controls (24)", "cards": "Optical Cards (40)", "animated": "Animated Lenses (8)"}
 
 
 def command(args, **kwargs):
@@ -161,14 +161,14 @@ def main():
             shell("am", "start", "-W", "-n", f"{PACKAGE}/.MainActivity")
             time.sleep(3)
             tree = ui(case / "catalog.xml")
-            tap_text(tree, "120Hz 性能基准测试")
+            tap_text(tree, "120Hz Performance Benchmark")
             time.sleep(2)
             tree = ui(case / "benchmark.xml")
             tap_text(tree, SCENARIOS[scenario])
             time.sleep(2)
             if scenario != "animated":
                 ready = ui(case / "scenario.xml")
-                if not any(n.get("text") == f"会话: perf-{scenario}" for n in ready.iter("node")):
+                if not any(n.get("text") == f"Session: perf-{scenario}" for n in ready.iter("node")):
                     raise RuntimeError("wrong performance session")
             # Animated lenses intentionally prevent UIAutomator's idle gate.
             # Validate their session from native trace counters and before.png.

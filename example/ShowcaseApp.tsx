@@ -88,71 +88,71 @@ type CatalogItem = {
 
 const CATALOG: { title: string; items: CatalogItem[] }[] = [
     {
-        title: '液态玻璃组件',
+        title: 'Liquid Glass Components',
         items: [
-            { id: 'buttons', title: '按钮' },
-            { id: 'toggle', title: '开关' },
-            { id: 'slider', title: '滑块' },
-            { id: 'tabs', title: '底部标签栏' },
-            { id: 'dialog', title: '对话框' },
-            { id: 'more-controls', title: '更多控件' },
+            { id: 'buttons', title: 'Buttons' },
+            { id: 'toggle', title: 'Switches' },
+            { id: 'slider', title: 'Sliders' },
+            { id: 'tabs', title: 'Tab Navigation' },
+            { id: 'dialog', title: 'Dialogs' },
+            { id: 'more-controls', title: 'More Controls' },
         ],
     },
     {
-        title: '系统 UI',
+        title: 'System UI',
         items: [
-            { id: 'lock', title: '锁屏（SDF 纹理）' },
-            { id: 'control', title: '控制中心' },
-            { id: 'magnifier', title: '放大镜' },
+            { id: 'lock', title: 'Lock Screen (SDF Texture)' },
+            { id: 'control', title: 'Control Center' },
+            { id: 'magnifier', title: 'Magnifier' },
         ],
     },
     {
-        title: '实验性功能',
+        title: 'Experiments',
         items: [
-            { id: 'perf-benchmark', title: '120Hz 性能基准测试' },
-            { id: 'playground', title: '玻璃游乐场' },
-            { id: 'adaptive', title: '自适应亮度玻璃' },
-            { id: 'blur', title: '渐进模糊' },
-            { id: 'scroll', title: '滚动容器' },
-            { id: 'lazy-scroll', title: '懒加载滚动容器' },
-            { id: 'text-glass', title: '文字玻璃（SDF 纹理）' },
+            { id: 'perf-benchmark', title: '120Hz Performance Benchmark' },
+            { id: 'playground', title: 'Glass Playground' },
+            { id: 'adaptive', title: 'Adaptive Luminance' },
+            { id: 'blur', title: 'Progressive Blur' },
+            { id: 'scroll', title: 'Scrolling' },
+            { id: 'lazy-scroll', title: 'Virtualized Scrolling' },
+            { id: 'text-glass', title: 'Glass Text (SDF Texture)' },
         ],
     },
     {
-        title: '系统',
+        title: 'System',
         items: [
-            { id: 'settings', title: '设置' },
-            { id: 'about', title: '关于' },
+            { id: 'settings', title: 'Settings' },
+            { id: 'about', title: 'About' },
         ],
     },
 ];
 
 const TITLES: Record<PageId, string> = {
     home: 'Liquid Glass',
-    buttons: '按钮',
-    toggle: '开关',
-    slider: '滑块',
-    tabs: '底部标签栏',
-    dialog: '对话框',
-    playground: '玻璃游乐场',
-    adaptive: '自适应亮度玻璃',
-    blur: '渐进模糊',
-    magnifier: '放大镜',
-    'text-glass': '文字玻璃',
-    'more-controls': '更多控件',
-    lock: '锁屏',
-    control: '控制中心',
-    scroll: '滚动容器',
-    'lazy-scroll': '懒加载滚动容器',
-    'perf-benchmark': '120Hz 性能基准测试',
-    settings: '设置',
-    about: '关于',
+    buttons: 'Buttons',
+    toggle: 'Switches',
+    slider: 'Sliders',
+    tabs: 'Tab Navigation',
+    dialog: 'Dialogs',
+    playground: 'Glass Playground',
+    adaptive: 'Adaptive Luminance',
+    blur: 'Progressive Blur',
+    magnifier: 'Magnifier',
+    'text-glass': 'Glass Text',
+    'more-controls': 'More Controls',
+    lock: 'Lock Screen',
+    control: 'Control Center',
+    scroll: 'Scrolling',
+    'lazy-scroll': 'Virtualized Scrolling',
+    'perf-benchmark': '120Hz Performance Benchmark',
+    settings: 'Settings',
+    about: 'About',
 };
 
 const LONG_LIST = Array.from({ length: 100 }, (_, index) => ({
     id: `item-${index + 1}`,
-    title: `玻璃内容行 ${String(index + 1).padStart(3, '0')}`,
-    summary: index % 3 === 0 ? '可回收列表保持相同的交互和材质' : 'Liquid Glass · Expo component catalog',
+    title: `Glass content row ${String(index + 1).padStart(3, '0')}`,
+    summary: index % 3 === 0 ? 'Recycled rows retain their interactions and material' : 'Liquid Glass · Expo component catalog',
 }));
 
 const REGULAR_LIST = LONG_LIST.slice(0, 20);
@@ -306,7 +306,7 @@ export function ShowcaseApp({ mode, backgroundImage, onModeChange, onPickImage, 
     const headerActions = (
         <Pressable
             accessibilityRole="button"
-            accessibilityLabel={`当前主题：${theme.dark ? 'dark' : mode}，点击切换`}
+            accessibilityLabel={`Appearance: ${theme.dark ? 'dark' : mode}; tap to switch`}
             onPress={() => onModeChange(theme.dark ? 'light' : 'dark')}
             hitSlop={12}
             style={{ padding: 8 }}
@@ -349,8 +349,8 @@ export function ShowcaseApp({ mode, backgroundImage, onModeChange, onPickImage, 
             onOpenMenu={openMenu}
             onShowDialog={() => setDialogVisible(true)}
             onShowSheet={() => setSheetVisible(true)}
-            onShowToast={() => { setToastActions(false); setNotice('壁纸已应用'); }}
-            onShowToastAction={() => { setToastActions(true); setNotice('图片已应用到当前主题，也可以继续查看完整预览效果。'); }}
+            onShowToast={() => { setToastActions(false); setNotice('Wallpaper applied'); }}
+            onShowToastAction={() => { setToastActions(true); setNotice('Image applied. Open the full preview to explore more.'); }}
             selectedMenuIndex={menuIndex}
             checked={checkbox}
             onCheckedChange={setCheckbox}
@@ -402,7 +402,7 @@ export function ShowcaseApp({ mode, backgroundImage, onModeChange, onPickImage, 
                 </GlassRouteTransitionScope>
                 {page === 'home' ? (
                     <GlassButton
-                        accessibilityLabel={theme.dark ? '切换到浅色主题' : '切换到深色主题'}
+                        accessibilityLabel={theme.dark ? 'Switch to light mode' : 'Switch to dark mode'}
                         appearance="surface"
                         size="large"
                         height={56}
@@ -435,10 +435,10 @@ export function ShowcaseApp({ mode, backgroundImage, onModeChange, onPickImage, 
             <Dialog
                 visible={dialogVisible}
                 title="Liquid Glass"
-                summary="对话框在玻璃层上方呈现内容，并保留返回键和点击遮罩关闭。"
+                summary="Content floats above the glass. Tap outside or go back to dismiss."
                 onClose={() => setDialogVisible(false)}
             >
-                <Button type="primary" onPress={() => setDialogVisible(false)}>完成</Button>
+                <Button type="primary" onPress={() => setDialogVisible(false)}>Done</Button>
             </Dialog>
             <Menu
                 visible={menuVisible}
@@ -446,19 +446,19 @@ export function ShowcaseApp({ mode, backgroundImage, onModeChange, onPickImage, 
                 selectedIndex={menuIndex}
                 onClose={() => setMenuVisible(false)}
                 items={[
-                    { label: '按名称排序', onPress: () => setMenuIndex(0) },
-                    { label: '按最近使用', summary: '更新排序方式', onPress: () => setMenuIndex(1) },
-                    { label: '已禁用选项', disabled: true },
+                    { label: 'Sort by name', onPress: () => setMenuIndex(0) },
+                    { label: 'Sort by recent', summary: 'Change sorting', onPress: () => setMenuIndex(1) },
+                    { label: 'Disabled option', disabled: true },
                 ]}
             />
-            <BottomSheet visible={sheetVisible} title="快速操作" onClose={() => setSheetVisible(false)}>
+            <BottomSheet visible={sheetVisible} title="Quick Actions" onClose={() => setSheetVisible(false)}>
                 <View style={{ gap: 12 }}>
-                    <Text type="body1" color={theme.colors.onGlassSecondary}>底部面板使用同一个光学表面 API。</Text>
-                    <Button type="primary" onPress={() => setSheetVisible(false)}>关闭面板</Button>
+                    <Text type="body1" color={theme.colors.onGlassSecondary}>The sheet uses the same optical surface API.</Text>
+                    <Button type="primary" onPress={() => setSheetVisible(false)}>Close sheet</Button>
                 </View>
             </BottomSheet>
             <Toast visible={notice !== ''} message={notice} tone="success" withDismissAction={toastActions}
-                actionLabel={toastActions ? '查看' : undefined} onAction={() => setNotice('提示操作已执行')} onDismiss={() => setNotice('')} />
+                actionLabel={toastActions ? 'View' : undefined} onAction={() => setNotice('Action completed')} onDismiss={() => setNotice('')} />
         </View>
     );
 }
@@ -466,15 +466,15 @@ export function ShowcaseApp({ mode, backgroundImage, onModeChange, onPickImage, 
 function DetailChrome({ onBack, onToggleTheme, onPickImage, dark, showPickImage = true }: { onBack: () => void; onToggleTheme: () => void; onPickImage: () => void; dark: boolean; showPickImage?: boolean }) {
     return (
         <>
-            <GlassButton accessibilityLabel="返回" appearance="surface" size="large" height={56} shape="circle" highlight={false} onPress={onBack} style={styles.backButton}>
+            <GlassButton accessibilityLabel="Back" appearance="surface" size="large" height={56} shape="circle" highlight={false} onPress={onBack} style={styles.backButton}>
                 <Ionicons name="arrow-back" size={32} color={dark ? '#FFFFFF' : '#000000'} />
             </GlassButton>
-            <GlassButton accessibilityLabel={dark ? '切换到浅色主题' : '切换到深色主题'} appearance="surface" size="large" height={56} shape="circle" highlight={false} onPress={onToggleTheme} style={styles.detailThemeButton}>
+            <GlassButton accessibilityLabel={dark ? 'Switch to light mode' : 'Switch to dark mode'} appearance="surface" size="large" height={56} shape="circle" highlight={false} onPress={onToggleTheme} style={styles.detailThemeButton}>
                 <Ionicons name={dark ? 'sunny' : 'moon'} size={32} color={dark ? '#FFFFFF' : '#000000'} />
             </GlassButton>
             {showPickImage ? (
-                <GlassButton appearance="tinted" tintColor="#0088FF" size="large" height={56} width={116} contentPaddingHorizontal={24} labelFontSize={16} onPress={onPickImage} style={styles.pickImageButton}>
-                    选择图片
+                <GlassButton appearance="tinted" tintColor="#0088FF" size="large" height={56} width={156} contentPaddingHorizontal={24} labelFontSize={16} onPress={onPickImage} style={styles.pickImageButton}>
+                    Choose image
                 </GlassButton>
             ) : null}
         </>
@@ -485,7 +485,7 @@ function CatalogHome({ onSelect }: { onSelect: (id: PageId | 'reference') => voi
     const theme = useLiquidGlassTheme();
     return (
         <PageScrollView style={{ backgroundColor: theme.dark ? '#000000' : '#FFFFFF' }} contentContainerStyle={styles.catalogContent} showsVerticalScrollIndicator={false}>
-            <Text size={28} weight="medium" color={theme.dark ? '#FFFFFF' : '#000000'} style={styles.catalogTitle}>液态玻璃目录</Text>
+            <Text size={28} weight="medium" color={theme.dark ? '#FFFFFF' : '#000000'} style={styles.catalogTitle}>Liquid Glass Catalog</Text>
             {CATALOG.map((section, sectionIndex) => (
                 <View key={section.title} style={[styles.catalogSection, sectionIndex > 0 && { marginTop: 14 }]}>
                     <Text size={15} weight="medium" color="#0088FF" style={styles.catalogSectionTitle}>{section.title}</Text>
@@ -669,59 +669,59 @@ function MoreControlsPage({
     const [consumerTab, setConsumerTab] = useState(0);
     return (
         <PageScaffold>
-            <PageTitle title="More Controls" detail="输入、弹出菜单、数字滚轮与偏好分组。" />
+            <PageTitle title="More Controls" detail="Inputs, anchored menus, number wheels and grouped preferences." />
             <Panel>
-                <Text type="body1" color={theme.colors.onGlass}>普通组件入口</Text>
+                <Text type="body1" color={theme.colors.onGlass}>Everyday Controls</Text>
                 <View style={styles.buttonRow}>
-                    <Button onPress={() => setConsumerSwitch(value => !value)}>普通按钮</Button>
-                    <Button type="primary" onPress={() => setConsumerValue(35)}>重置数值</Button>
-                    <Switch value={consumerSwitch} onValueChange={setConsumerSwitch} accessibilityLabel="普通开关" />
+                    <Button onPress={() => setConsumerSwitch(value => !value)}>Button</Button>
+                    <Button type="primary" onPress={() => setConsumerValue(35)}>Reset value</Button>
+                    <Switch value={consumerSwitch} onValueChange={setConsumerSwitch} accessibilityLabel="Switch" />
                 </View>
-                <Button onPress={onShowToast}>显示底部提示</Button>
-                <Button onPress={onShowToastAction}>显示带操作提示</Button>
-                <Text type="body2" color={theme.colors.onGlass}>普通滑条 · {consumerValue.toFixed(0)}</Text>
+                <Button onPress={onShowToast}>Show toast</Button>
+                <Button onPress={onShowToastAction}>Show toast with action</Button>
+                <Text type="body2" color={theme.colors.onGlass}>Slider · {consumerValue.toFixed(0)}</Text>
                 <Slider value={consumerValue} minimumValue={0} maximumValue={100} step={5}
                     keyPoints={[25, 50, 75]} showKeyPoints onValueChange={setConsumerValue}
-                    accessibilityLabel="普通滑条" />
-                <SegmentedControl tabs={['选项一', '选项二', '选项三']} selected={consumerTab} onSelect={setConsumerTab} />
+                    accessibilityLabel="Slider" />
+                <SegmentedControl tabs={['First', 'Second', 'Third']} selected={consumerTab} onSelect={setConsumerTab} />
             </Panel>
             <Panel>
                 <Text type="body1" color={theme.colors.onGlass}>Search</Text>
                 <SearchBar
                     value={searchQuery}
                     onChangeText={setSearchQuery}
-                    label="搜索组件"
-                    actionText="取消"
+                    label="Search components"
+                    actionText="Cancel"
                 >
                     <Text type="body2" color={theme.colors.onGlassSecondary} style={{ paddingHorizontal: 16, paddingVertical: 12 }}>
-                        {searchQuery ? `搜索：${searchQuery}` : '输入内容以搜索'}
+                        {searchQuery ? `Search: ${searchQuery}` : 'Type to search'}
                     </Text>
                 </SearchBar>
                 <Text type="body1" color={theme.colors.onGlass}>Text input</Text>
                 <Input
-                    label="项目名称"
+                    label="Project name"
                     value={projectName}
                     onChangeText={onProjectNameChange}
-                    placeholder="例如：Glass Gallery"
+                    placeholder="e.g. Glass Gallery"
                     trailing={<Ionicons name="create-outline" size={18} color={theme.colors.onGlassSecondary} />}
                 />
                 <Input
-                    label="备注"
+                    label="Notes"
                     value={note}
                     onChangeText={onNoteChange}
                     useLabelAsPlaceholder
                     inputProps={{ returnKeyType: 'done' }}
                 />
-                <Input label="只读备注" value="只读示例" readonly />
+                <Input label="Read-only note" value="Read-only example" readonly />
             </Panel>
             <Panel>
                 <Text type="body1" color={theme.colors.onGlass}>Anchored menu</Text>
                 <View ref={menuAnchorRef} collapsable={false} style={{ alignSelf: 'flex-start' }}>
                     <GlassButton appearance="surface" onPress={onOpenMenu}>
-                        {selectedMenuIndex === 0 ? '按名称排序' : '按最近使用'}
+                        {selectedMenuIndex === 0 ? 'Sort by name' : 'Sort by recent'}
                     </GlassButton>
                 </View>
-                <Text type="body2" color={theme.colors.onGlassSecondary}>菜单弹出位置依据按钮的窗口坐标计算。</Text>
+                <Text type="body2" color={theme.colors.onGlassSecondary}>The menu is anchored to the button.</Text>
                 <View style={styles.buttonRow}>
                     <GlassButton appearance="surface" onPress={onShowDialog}>Dialog</GlassButton>
                     <GlassButton appearance="surface" onPress={onShowSheet}>Bottom sheet</GlassButton>
@@ -733,18 +733,18 @@ function MoreControlsPage({
                     <NumberWheel value={wheelValue} min={0} max={60} step={5} onChange={onWheelChange} />
                 </View>
             </Panel>
-            <PreferenceGroup title="偏好设置">
+            <PreferenceGroup title="Preferences">
                 <SurfaceGroup>
                     <ListRow
-                        title="保留上次选择"
+                        title="Remember selection"
                         summary="PreferenceGroup + SurfaceGroup"
                         onPress={() => onCheckedChange(!checked)}
                         trailing={<Checkbox value={checked} onValueChange={onCheckedChange} />}
                     />
                     <Divider />
                     <ListRow
-                        title="默认排序"
-                        summary={selectedMenuIndex === 0 ? '按名称排序' : '按最近使用'}
+                        title="Default sorting"
+                        summary={selectedMenuIndex === 0 ? 'Sort by name' : 'Sort by recent'}
                         onPress={onOpenMenu}
                         trailing={<Ionicons name="chevron-forward" size={18} color={theme.colors.onGlassSecondary} />}
                     />
@@ -870,7 +870,7 @@ function AdaptivePage({ luminance, backgroundImage, onLuminanceChange }: { lumin
                     >
                         <Pressable
                             accessibilityRole="button"
-                            accessibilityLabel="拖动玻璃方块读取背后的亮度"
+                            accessibilityLabel="Drag the glass to sample background luminance"
                             onPressIn={(event) => {
                                 dragOrigin.current = { x: event.nativeEvent.pageX, y: event.nativeEvent.pageY };
                                 dragBase.current = { x: dragX.value, y: dragY.value };
@@ -918,44 +918,14 @@ function ProgressiveBlurPage() {
 function MagnifierPage() {
     const theme = useLiquidGlassTheme();
     const { width } = useWindowDimensions();
-    const [offset, setOffset] = useState({ x: 0, y: 0 });
     const [dragging, setDragging] = useState(false);
     const [cardHeight, setCardHeight] = useState(0);
-    const offsetRef = useRef(offset);
-    offsetRef.current = offset;
-    const cursorOrigin = useRef(offset);
-    const lensOrigin = useRef(offset);
     const cardWidth = width - 48;
-    const cursorX = cardWidth / 2 - 2 + offset.x;
-    const cursorY = cardHeight / 2 - 12 + offset.y;
-    const beginCursorDrag = useCallback(() => {
-        cursorOrigin.current = offsetRef.current;
-        setDragging(true);
-    }, []);
-    const updateCursorDrag = useCallback((dx: number, dy: number) => {
-        setOffset({ x: cursorOrigin.current.x + dx, y: cursorOrigin.current.y + dy });
-    }, []);
-    const endDrag = useCallback(() => {
-        setDragging(false);
-    }, []);
-    const beginLensDrag = useCallback(() => {
-        lensOrigin.current = offsetRef.current;
-        setDragging(true);
-    }, []);
-    const updateLensDrag = useCallback((delta: { x: number; y: number }) => {
-        setOffset({ x: lensOrigin.current.x + delta.x, y: lensOrigin.current.y + delta.y });
-    }, []);
-    const cursorGesture = React.useMemo(() => Gesture.Pan()
-        .minDistance(0)
-        .shouldCancelWhenOutside(false)
-        .onBegin(() => runOnJS(beginCursorDrag)())
-        .onUpdate((event) => runOnJS(updateCursorDrag)(event.translationX, event.translationY))
-        .onFinalize(() => runOnJS(endDrag)()), [beginCursorDrag, endDrag, updateCursorDrag]);
     return (
         <RouteGlassCaptureScope>
             <RouteGlassCaptureSource
                 captureMode={dragging ? 'livePassThrough' : 'oneShotPassThrough'}
-                sourceRevision={`${Math.round(offset.x)}:${Math.round(offset.y)}:${cardHeight}:${theme.dark ? 'd' : 'l'}`}
+                sourceRevision={`${cardHeight}:${theme.dark ? 'd' : 'l'}`}
             >
                 <View style={styles.centerStage}>
                     <View
@@ -972,16 +942,11 @@ function MagnifierPage() {
                                     height={96}
                                     magnification={1}
                                     accessibilityLabel="Drag the liquid glass magnifier"
-                                    onDragStart={beginLensDrag}
-                                    onDrag={updateLensDrag}
-                                    onDragEnd={endDrag}
-                                    style={{ position: 'absolute', left: cursorX + 2 - 64, top: cursorY + 12 - 80 - 48 }}
+                                    showCursor
+                                    onDragStart={() => setDragging(true)}
+                                    onDragEnd={() => setDragging(false)}
+                                    style={{ position: 'absolute', left: cardWidth / 2 - 64, top: cardHeight / 2 - 80 - 48 }}
                                 />
-                                <GestureDetector gesture={cursorGesture}>
-                                    <View collapsable={false} style={{ position: 'absolute', left: cursorX - 22, top: cursorY - 12, width: 48, height: 48 }}>
-                                        <View pointerEvents="none" style={{ position: 'absolute', left: 22, top: 12, width: 4, height: 24, borderRadius: 2, backgroundColor: theme.dark ? '#0091FF' : '#0088FF' }} />
-                                    </View>
-                                </GestureDetector>
                             </>
                         ) : null}
                     </View>
@@ -1387,11 +1352,11 @@ function ReferenceControlTile({ progress, safeProgress, width, height, x, y, str
 function NotificationsPage({ onAction }: { onAction: (message: string) => void }) {
     return (
         <PageScaffold>
-            <PageTitle title="Notifications" detail="通知卡片包含来源、时间、摘要和可选操作。" />
-            <NotificationCard title="照片" summary="回忆 · 三年前的今天，你在海边拍下了这张照片。" icon="images-outline" accent="#F19CFF" />
-            <NotificationCard title="包裹更新" summary="你的包裹已送达驿站，可凭取件码领取。" icon="cube-outline" accent="#84C6FF" />
-            <NotificationCard title="日历提醒" summary="设计评审将在 15 分钟后开始。" icon="calendar-outline" accent="#FFCC76" action={() => onAction('已打开日历提醒')} />
-            <NotificationCard title="消息" summary="Mia：新的玻璃效果看起来很棒！" icon="chatbubble-ellipses-outline" accent="#80D9AE" action={() => onAction('已打开消息')} />
+            <PageTitle title="Notifications" detail="Notifications include a source, time, summary and optional action." />
+            <NotificationCard title="Photos" summary="Memories · Three years ago today, by the sea." icon="images-outline" accent="#F19CFF" />
+            <NotificationCard title="Delivery Update" summary="Your package is ready for pickup." icon="cube-outline" accent="#84C6FF" />
+            <NotificationCard title="Calendar" summary="Design review starts in 15 minutes." icon="calendar-outline" accent="#FFCC76" action={() => onAction('Calendar opened')} />
+            <NotificationCard title="Messages" summary="Mia: The new glass looks great!" icon="chatbubble-ellipses-outline" accent="#80D9AE" action={() => onAction('Message opened')} />
         </PageScaffold>
     );
 }
@@ -1405,7 +1370,7 @@ function NotificationCard({ title, summary, icon, accent, action }: { title: str
                     <Ionicons name={icon} size={19} color={accent} />
                     <Text type="headline1" weight="semibold" color={theme.colors.onGlass}>{title}</Text>
                 </View>
-                <Text type="footnote1" color={theme.colors.onGlassSecondary}>现在</Text>
+                <Text type="footnote1" color={theme.colors.onGlassSecondary}>Now</Text>
             </View>
             <Text type="body2" color={theme.colors.onGlassSecondary} style={{ lineHeight: 21 }}>{summary}</Text>
         </Card>
@@ -1465,35 +1430,14 @@ function ReferenceScrollCard() {
 
 function AboutPage() {
     const theme = useLiquidGlassTheme();
-    const textColor = theme.dark ? '#FFFFFF' : '#000000';
     return (
-        <PageScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.aboutContent}>
-            <Text size={24} weight="semibold" color={textColor} style={{ height: 40, lineHeight: 40 }}>关于</Text>
-            <Text size={16} weight="medium" color={textColor} style={{ height: 20, lineHeight: 20 }}>由 Z.ai Agent 移植</Text>
-            <Text size={16} weight="semibold" color={textColor} style={{ height: 20, lineHeight: 20, marginTop: 24 }}>项目</Text>
-            <View style={{ gap: 4 }}>
-                <Text size={13} color={textColor}>原版（Android，Kotlin）：</Text>
-                <Pressable onPress={() => void Linking.openURL('https://github.com/Kyant0/AndroidLiquidGlass')}>
-                    <Text size={13} color="#0088FF">github.com/Kyant0/AndroidLiquidGlass</Text>
-                </Pressable>
-            </View>
-            <View style={{ gap: 4, marginTop: 12 }}>
-                <Text size={13} color={textColor}>Web 移植版（Next.js + WebGL）：</Text>
-                <Pressable onPress={() => void Linking.openURL('https://github.com/martin65536/liquid-glass-webgl')}>
-                    <Text size={13} color="#0088FF">github.com/martin65536/liquid-glass-webgl</Text>
-                </Pressable>
-            </View>
-            <Text size={14} color={textColor} style={{ lineHeight: 19, marginTop: 8 }}>
-                Kyant 的 Android 液态玻璃目录的 WebGL 移植版，展示组件演示、实时着色器和光学折射效果。
-            </Text>
-            <Text size={18} weight="bold" color="#CC3333" style={{ marginTop: 8 }}>⚠️ 耻辱柱</Text>
-            <Pressable onPress={() => void Linking.openURL('https://github.com/Minecraftgoose/GooseHyperGlass')}>
-                <Text size={14} weight="semibold" color="#0088FF">GooseHyperGlass</Text>
+        <PageScrollView contentContainerStyle={styles.aboutContent}>
+            <Text size={24} weight="semibold" color={theme.colors.onGlass}>About Liquid Glass</Text>
+            <Text color={theme.colors.onGlass}>React Native components, native optics and fluid interaction.</Text>
+            <Text color={theme.colors.onGlassSecondary}>MIT License · luckylca</Text>
+            <Pressable onPress={() => void Linking.openURL('https://github.com/luckylca/react-native-liquid-glass')}>
+                <Text color="#0088FF">View source and third-party notices on GitHub</Text>
             </Pressable>
-            <Text size={13} color={theme.dark ? '#FF9999' : '#CC6666'} style={{ lineHeight: 18 }}>
-                原项目页面记录了关于代码来源、署名和实现质量的争议，并列出相关链接供读者自行查看。
-            </Text>
-            <Text size={13} weight="medium" color="#0088FF" style={{ marginTop: 8 }}>详细证据 → GitHub Issues</Text>
         </PageScrollView>
     );
 }

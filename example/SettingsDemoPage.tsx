@@ -51,7 +51,7 @@ const createDefaults = (): SettingsState => ({
     blurCache: true,
     hideOverlayButtons: false,
     transitions: false,
-    locale: 'zh',
+    locale: 'en',
     showFps: false,
     performanceMonitor: false,
 });

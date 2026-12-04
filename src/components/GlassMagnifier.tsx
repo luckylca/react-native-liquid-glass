@@ -1,10 +1,12 @@
-import React, { memo, useMemo, useRef, type ReactNode } from 'react';
+import React, { memo, useCallback, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { StyleProp, ViewStyle } from 'react-native';
 import { View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
-import { runOnJS } from 'react-native-reanimated';
+import Animated, { runOnJS, useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
+import type { SharedValue } from 'react-native-reanimated';
 import { GlassSurface } from '../GlassSurface';
 import type { GlassMaterialTokens } from '../types';
+import { useLiquidGlassTheme } from '../theme';
 
 export interface GlassMagnifierProps {
     /** Deprecated circular lens size. Prefer width and height for the catalog capsule. */
@@ -25,12 +27,18 @@ export interface GlassMagnifierProps {
     onDrag?: (offset: { x: number; y: number }) => void;
     /** Called when dragging the lens ends or is cancelled. */
     onDragEnd?: () => void;
+    /** Optional shared position for composition with other UI-thread content. */
+    dragPosition?: { x: SharedValue<number>; y: SharedValue<number> };
+    /** Show the draggable text cursor 80dp below the optical center. */
+    showCursor?: boolean;
     style?: StyleProp<ViewStyle>;
 }
 
 /**
  * A touch-responsive capsule magnifier. The lens samples the live route scene,
- * scales the content underneath it, and reports drag offsets to its owner.
+ * scales the content underneath it and moves entirely on the UI thread.
+ * The legacy onDrag-only API leaves positioning to its owner; new consumers
+ * can omit it, or supply dragPosition to coordinate UI-thread content.
  */
 export const GlassMagnifier = memo(function GlassMagnifier({
     size,
@@ -42,29 +50,59 @@ export const GlassMagnifier = memo(function GlassMagnifier({
     onDragStart,
     onDrag,
     onDragEnd,
+    dragPosition,
+    showCursor = false,
     style,
 }: GlassMagnifierProps) {
     const lensWidth = Math.max(size === undefined ? 64 : 48, size ?? width);
     const lensHeight = Math.max(size === undefined ? 48 : 48, size ?? height);
     const strength = Math.max(0.5, Math.min(2, magnification));
+    const theme = useLiquidGlassTheme();
+    const internalX = useSharedValue(0);
+    const internalY = useSharedValue(0);
+    const x = dragPosition?.x ?? internalX;
+    const y = dragPosition?.y ?? internalY;
+    const originX = useSharedValue(0);
+    const originY = useSharedValue(0);
+    const ownsPosition = dragPosition !== undefined || onDrag === undefined;
+    const hasDragCallback = onDrag !== undefined;
+    const [interacting, setInteracting] = useState(false);
+    const translation = useAnimatedStyle(() => ({
+        transform: [{ translateX: ownsPosition ? x.value : 0 }, { translateY: ownsPosition ? y.value : 0 }],
+    }), [ownsPosition, x, y]);
     const callbacksRef = useRef({ onDragStart, onDrag, onDragEnd });
     callbacksRef.current = { onDragStart, onDrag, onDragEnd };
-    const emitDragStart = () => callbacksRef.current.onDragStart?.();
-    const emitDrag = (x: number, y: number) => callbacksRef.current.onDrag?.({ x, y });
-    const emitDragEnd = () => callbacksRef.current.onDragEnd?.();
-    const dragGesture = useMemo(() => Gesture.Pan()
+    const emitDragStart = useCallback(() => {
+        setInteracting(true);
+        callbacksRef.current.onDragStart?.();
+    }, []);
+    const emitDrag = useCallback((dx: number, dy: number) => callbacksRef.current.onDrag?.({ x: dx, y: dy }), []);
+    const emitDragEnd = useCallback(() => {
+        setInteracting(false);
+        callbacksRef.current.onDragEnd?.();
+    }, []);
+    const [dragGesture, cursorGesture] = useMemo(() => {
+        const create = () => Gesture.Pan()
         .minDistance(0)
         .shouldCancelWhenOutside(false)
         .onBegin(() => {
+            originX.value = x.value;
+            originY.value = y.value;
             runOnJS(emitDragStart)();
         })
         .onUpdate((event) => {
-            runOnJS(emitDrag)(event.translationX, event.translationY);
+            if (ownsPosition) {
+                x.value = originX.value + event.translationX;
+                y.value = originY.value + event.translationY;
+            }
+            if (hasDragCallback) runOnJS(emitDrag)(event.translationX, event.translationY);
         })
         .onFinalize(() => {
             runOnJS(emitDragEnd)();
-        }), []);
-    const material: Partial<GlassMaterialTokens> = {
+        });
+        return [create(), create()];
+    }, [emitDrag, emitDragEnd, emitDragStart, hasDragCallback, originX, originY, ownsPosition, x, y]);
+    const material = useMemo<Partial<GlassMaterialTokens>>(() => ({
         opticsModel: 'referenceParity',
         referenceHighlightStyle: 'default',
         referenceDepthEffect: true,
@@ -92,17 +130,20 @@ export const GlassMagnifier = memo(function GlassMagnifier({
         shadowRadius: 24,
         shadowOffsetY: 4,
         tintAlpha: 0,
-    };
+    }), [lensHeight, strength]);
 
     return (
-        <View style={[{ width: lensWidth, height: lensHeight }, style]}>
+        <View collapsable={false} style={[{ width: lensWidth, height: showCursor ? Math.max(lensHeight, lensHeight / 2 + 104) : lensHeight }, style]}>
             <GlassSurface
                 variant="lens"
                 positioning="inFlow"
                 sampling="backdrop"
-                // Drag events are forwarded by this Pressable. Keep the native
-                // glass overlay hit-transparent so it cannot steal the gesture.
+                // The gesture target travels in the same portal as the lens.
+                // Keep the native glass hit-transparent beneath that target.
                 interactive={false}
+                continuous={interacting}
+                portalTranslateX={ownsPosition ? x : undefined}
+                portalTranslateY={ownsPosition ? y : undefined}
                 contentPlacement="aboveGlass"
                 materialOverrides={material}
                 style={{ width: lensWidth, height: lensHeight, borderRadius: lensHeight / 2, backgroundColor: 'transparent' }}
@@ -119,6 +160,17 @@ export const GlassMagnifier = memo(function GlassMagnifier({
                     </View>
                 </GestureDetector>
             </GlassSurface>
+            {showCursor ? (
+                <GestureDetector gesture={cursorGesture}>
+                    <Animated.View
+                        collapsable={false}
+                        accessible accessibilityRole="button" accessibilityLabel="Drag the magnifier cursor"
+                        style={[{ position: 'absolute', left: lensWidth / 2 - 24, top: lensHeight / 2 + 80 - 24, width: 48, height: 48 }, translation]}
+                    >
+                        <View pointerEvents="none" style={{ position: 'absolute', left: 22, top: 12, width: 4, height: 24, borderRadius: 2, backgroundColor: theme.dark ? '#0091FF' : '#0088FF' }} />
+                    </Animated.View>
+                </GestureDetector>
+            ) : null}
         </View>
     );
 });

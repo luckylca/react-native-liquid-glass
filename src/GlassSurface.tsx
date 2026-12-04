@@ -139,6 +139,7 @@ interface SurfaceEntry {
     routeTransitionX?: SharedValue<number> | null;
     portalOffsetStyle?: AnimatedStyle<ViewStyle>;
     portalTranslateX?: SharedValue<number>;
+    portalTranslateY?: SharedValue<number>;
     portalScaleX?: SharedValue<number>;
     portalScaleY?: SharedValue<number>;
     /** Pointer event stream for the native motion driver; it owns the spring. */
@@ -231,7 +232,7 @@ function sameSurface(previous: SurfaceEntry, next: SurfaceEntry) {
         previous.contentAboveGlass === next.contentAboveGlass && previous.content === next.content && previous.contentStyle === next.contentStyle &&
         previous.variant === next.variant && previous.interactive === next.interactive && previous.continuous === next.continuous &&
         previous.sharedSource === next.sharedSource && previous.captureProbe === next.captureProbe &&
-        previous.opticalProgress === next.opticalProgress && previous.scrollGroupKey === next.scrollGroupKey && previous.scrollOffsets === next.scrollOffsets && previous.routeTransitionX === next.routeTransitionX && previous.portalOffsetStyle === next.portalOffsetStyle && previous.portalTranslateX === next.portalTranslateX && previous.portalScaleX === next.portalScaleX && previous.portalScaleY === next.portalScaleY && previous.pointerEvent === next.pointerEvent && previous.pointerEventValue === next.pointerEventValue && previous.pointerEventSink === next.pointerEventSink && previous.valueEvent === next.valueEvent && previous.valueEventSink === next.valueEventSink && previous.opticalToggleFraction === next.opticalToggleFraction && previous.opticalProgressValue === next.opticalProgressValue && previous.opticalPointX === next.opticalPointX && previous.opticalPointY === next.opticalPointY && previous.opticalMotionX === next.opticalMotionX && previous.opticalMotionY === next.opticalMotionY &&
+        previous.opticalProgress === next.opticalProgress && previous.scrollGroupKey === next.scrollGroupKey && previous.scrollOffsets === next.scrollOffsets && previous.routeTransitionX === next.routeTransitionX && previous.portalOffsetStyle === next.portalOffsetStyle && previous.portalTranslateX === next.portalTranslateX && previous.portalTranslateY === next.portalTranslateY && previous.portalScaleX === next.portalScaleX && previous.portalScaleY === next.portalScaleY && previous.pointerEvent === next.pointerEvent && previous.pointerEventValue === next.pointerEventValue && previous.pointerEventSink === next.pointerEventSink && previous.valueEvent === next.valueEvent && previous.valueEventSink === next.valueEventSink && previous.opticalToggleFraction === next.opticalToggleFraction && previous.opticalProgressValue === next.opticalProgressValue && previous.opticalPointX === next.opticalPointX && previous.opticalPointY === next.opticalPointY && previous.opticalMotionX === next.opticalMotionX && previous.opticalMotionY === next.opticalMotionY &&
         previous.opticalVelocityX === next.opticalVelocityX && previous.opticalVelocityY === next.opticalVelocityY &&
         previous.materialOverrides === next.materialOverrides && previous.displacementOnlyDebug === next.displacementOnlyDebug &&
         previous.syncContentTransform === next.syncContentTransform &&
@@ -1156,6 +1157,8 @@ export interface GlassSurfaceProps {
     animatedStyle?: AnimatedStyle<ViewStyle>;
     /** UI-thread translation for the portaled backing, independent of its measured frame. */
     portalTranslateX?: SharedValue<number>;
+    /** UI-thread vertical translation for both the portaled lens and its hit target. */
+    portalTranslateY?: SharedValue<number>;
     /** UI-thread horizontal scale for the portaled backing, independent of layout measurement. */
     portalScaleX?: SharedValue<number>;
     /** UI-thread vertical scale for the portaled backing, independent of layout measurement. */
@@ -1225,6 +1228,7 @@ export const GlassSurface = React.memo(function GlassSurface({
     onLayout: onLayoutProp,
     animatedStyle,
     portalTranslateX,
+    portalTranslateY,
     portalScaleX,
     portalScaleY,
     placement = 'layout',
@@ -1240,14 +1244,15 @@ export const GlassSurface = React.memo(function GlassSurface({
     const routeTransitionX = useContext(GlassRouteTransitionContext);
     const portalScroll = useContext(GlassPortalScrollContext);
     const measureOnly = useContext(GlassMeasureOnlyContext);
-    const hasPortalMotion = portalTranslateX != null || portalScaleX != null || portalScaleY != null;
+    const hasPortalMotion = portalTranslateX != null || portalTranslateY != null || portalScaleX != null || portalScaleY != null;
     const portalOffsetStyle = useAnimatedStyle(() => ({
         transform: [
             ...(portalTranslateX ? [{ translateX: portalTranslateX.value }] : []),
+            ...(portalTranslateY ? [{ translateY: portalTranslateY.value }] : []),
             ...(portalScaleX ? [{ scaleX: portalScaleX.value }] : []),
             ...(portalScaleY ? [{ scaleY: portalScaleY.value }] : []),
         ],
-    }), [portalTranslateX, portalScaleX, portalScaleY]);
+    }), [portalTranslateX, portalTranslateY, portalScaleX, portalScaleY]);
     const resolvedPositioning = positioning ?? (renderMode === 'backdrop' ? 'floating' : 'inFlow');
     const themeMaterial = runtime?.tokens.materials[variant];
     const referenceParity = themeMaterial?.opticsModel === 'referenceParity';
@@ -1374,6 +1379,7 @@ export const GlassSurface = React.memo(function GlassSurface({
             routeTransitionX,
             portalOffsetStyle: hasPortalMotion ? portalOffsetStyle : undefined,
             portalTranslateX,
+            portalTranslateY,
             portalScaleX,
             portalScaleY,
             pointerEvent,
@@ -1413,7 +1419,7 @@ export const GlassSurface = React.memo(function GlassSurface({
         } else {
             host.removeOverlay(id);
         }
-    }, [measureOnly, scopeActive, runtime?.tokens.enabled, resolvedRenderMode, resolvedInlineBackdrop, host, id, frame, frameOverride, resolvedPositioning, resolvedSamplingSource, resolvedSamplingProviderId, tintColor, portalContent, portalInteractionContent, contentAboveGlass, children, variant, interactive, continuous, sharedSource, captureProbe, opticalProgress, routeTransitionX, portalScroll.offsets, portalScroll.groupKey, hasPortalMotion, portalOffsetStyle, portalTranslateX, portalScaleX, portalScaleY, pointerEvent, pointerEventValue, pointerEventSink, valueEvent, valueEventSink, opticalToggleFraction, opticalProgressValue, opticalPointX, opticalPointY, opticalVelocityX, opticalVelocityY, opticalMotionX, opticalMotionY, materialOverrides, shapeMaskText, shapeMaskFontSize, shapeMaskFontWeight, progressiveBlurIntensity, displacementOnlyDebug, syncContentTransform, animatedStyle, placement, bottomInset, zIndex]);
+    }, [measureOnly, scopeActive, runtime?.tokens.enabled, resolvedRenderMode, resolvedInlineBackdrop, host, id, frame, frameOverride, resolvedPositioning, resolvedSamplingSource, resolvedSamplingProviderId, tintColor, portalContent, portalInteractionContent, contentAboveGlass, children, variant, interactive, continuous, sharedSource, captureProbe, opticalProgress, routeTransitionX, portalScroll.offsets, portalScroll.groupKey, hasPortalMotion, portalOffsetStyle, portalTranslateX, portalTranslateY, portalScaleX, portalScaleY, pointerEvent, pointerEventValue, pointerEventSink, valueEvent, valueEventSink, opticalToggleFraction, opticalProgressValue, opticalPointX, opticalPointY, opticalVelocityX, opticalVelocityY, opticalMotionX, opticalMotionY, materialOverrides, shapeMaskText, shapeMaskFontSize, shapeMaskFontWeight, progressiveBlurIntensity, displacementOnlyDebug, syncContentTransform, animatedStyle, placement, bottomInset, zIndex]);
 
     if (measureOnly) {
         return (

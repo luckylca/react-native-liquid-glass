@@ -1,10 +1,8 @@
 # Liquid Glass demo / 液态玻璃演示
 
-[Watch / 观看视频](https://github.com/luckylca/react-native-liquid-glass/raw/refs/heads/main/docs/media/liquid-glass-demo.mp4)
+The three videos use the independent Expo example in a Release build. Touch interactions play at their recorded speed. It covers controls and scrolling, with measurements collected separately before screen recording.
 
-The 1:44 video uses the independent Expo example in a Release build. Touch interactions play at their recorded speed. It covers controls and scrolling, with measurements collected separately before screen recording.
-
-视频来自独立 Expo 示例的 Release 构建，交互保持录制时的速度。视频展示组件操作和滚动，性能数据在录屏前单独采集。
+三段视频来自独立 Expo 示例的 Release 构建，交互保持录制时的速度。视频展示组件操作和滚动，性能数据在录屏前单独采集。
 
 - H.264, 720 × 1920, 60 FPS, no audio / 无音轨。
 - Device / 设备：Xiaomi 23117RK66C, Android 16, 120 Hz。
@@ -15,23 +13,48 @@ The encoded video is 60 FPS; the measurements below describe application present
 
 视频编码为 60 FPS；下表测量的是应用在 120 Hz 屏幕上的呈现节奏，二者不是同一个指标。
 
-## Chapters / 章节
+## Videos / 视频
 
-| Start / 起点 | Interaction / 交互 |
-| --- | --- |
-| 00:02 | Buttons |
-| 00:13 | Switches |
-| 00:20 | Sliders |
-| 00:25 | Tab navigation |
-| 00:36 | Dialog actions |
-| 00:47 | More controls |
-| 00:53 | Menus and sheets |
-| 01:00 | Magnifier |
-| 01:07 | Inputs and preferences |
-| 01:28 | Glass playground |
-| 01:33 | Scrolling performance |
+| Part / 分段 | Video / 视频 | Duration / 时长 | Components / 组件 |
+| --- | --- | --- | --- |
+| 1 | [Touch and Motion](media/liquid-glass-01-interactions.mp4) | 24.65s | Buttons, switches, sliders, tabs, dialog actions |
+| 2 | [Everyday Controls](media/liquid-glass-02-controls.mp4) | 19.30s | Preferences, toast, menus, sheets, number wheel, inputs |
+| 3 | [Optics and Performance](media/liquid-glass-03-optics-performance.mp4) | 24.97s | Magnifier, playground, 24 mixed modules, 40 optical cards |
 
-## Measurements / 测量
+All UI shown is English. Held drags move quickly and release immediately, leaving time for the existing spring and inertia animations. Footage plays at its recorded speed.
+
+展示界面均为英文。长按后快速移动并立即松手，保留时间展示已有的弹簧和惯性动画；画面按录制时的实际速度播放。
+
+## Magnifier measurements / 放大镜测量
+
+The component now owns position on the UI thread, avoiding per-MOVE React state, Fabric layout and capture-revision updates. Its optical backing, gesture target and optional cursor travel together. Magnification, refraction, dispersion and highlights are preserved. See [implementation notes](engineering/magnifier-ui-thread-motion.md).
+
+组件内部在 UI 线程管理位置，避免每次 MOVE 都更新 React 状态、Fabric 布局与采样 revision。光学表面、触摸区域与可选光标一起移动，保留放大、折射、色散和高光。详见[实现说明](engineering/magnifier-ui-thread-motion.md)。
+
+Same device and seven alternating 600ms diagonal ADB gestures per run; three repetitions per group, in A/B/A/B order. Perfetto FrameTimeline links Activity frames to actual display presentation. Screenshots and accessibility bounds confirm lens movement. All accepted runs have zero unresolved presents.
+
+同设备、每轮七次交替方向的 600ms 对角 ADB 手势，每组三次，以 A/B/A/B 顺序测试。通过 Perfetto FrameTimeline 关联 Activity 帧的实际显示时间；截图与无障碍边界确认透镜移动。有效轮次均无无法解析的呈现时间。
+
+| Group / 组 | Present FPS (3 runs) | P95 interval ms (3 runs) | App deadline misses |
+| --- | --- | --- | --- |
+| A: baseline / 原版 | 96.61 / 98.90 / 96.35 | 16.641 / 16.642 / 16.641 | 1 / 3 / 1 |
+| B: optimized / 优化版 | 106.82 / 108.14 / 109.25 | 8.325 / 8.326 / 8.328 | 0 / 0 / 0 |
+| A2: baseline / 原版复测 | 95.74 / 94.48 / 95.88 | 16.649 / 16.650 / 16.647 | 0 / 1 / 1 |
+| B2: recording build / 录制版本 | 107.66 / 106.12 / 108.14 | 8.329 / 8.327 / 8.330 | 1 / 0 / 0 |
+
+The aggregate FPS window includes pauses between ADB commands. P95 describes presentation intervals; it does not mean every frame met its deadline. Synthetic gestures do not measure physical finger latency. Early runs that missed the route or moved only the cursor were marked invalid and excluded.
+
+汇总 FPS 区间包含 ADB 指令之间的停顿；P95 表示呈现间隔分布，不代表每帧都满足截止时间。合成手势不测量真实手指延迟。早期未进入目标页、仅光标移动的采集已标记无效并排除。
+
+Final recording APK SHA-256, matched to installed base.apk / 录制 APK 与设备安装包哈希一致：
+
+`e8be93b4a8bb61b42d2d227a45769be613dc50a8aa1194c1abb1f461b4ca4f92`
+
+## Earlier scroll measurements / 此前的滚动测量
+
+These scroll measurements use the baseline Release APK before the magnifier change, rather than the new recording build.
+
+以下滚动测量来自放大镜修改前的基线 Release APK，并非新录制版本的滚动复测。
 
 Three valid runs per scene, using the same Release APK and ADB gestures. Perfetto FrameTimeline Activity presentation was analyzed during actual movement after touch release. Mixed: 24 glass modules; cards: 40 optical cards. The runner checked scene identity, process, scrolling offsets and trace validity.
 
@@ -50,12 +73,12 @@ APK SHA-256 (also matched against installed base.apk):
 
 `f92701cb4a5e1e9d5aed86b8b0791c02f23ecc130c2a53d4ee4a5030bf58a38e`
 
-The captures used synthetic input. Raw traces and intermediate recordings are local artifacts, excluded from Git and npm. The edited video and curated screenshots are maintained under `docs/media/` and `docs/images/`. The npm archive excludes the video.
+The captures used synthetic input. Raw traces and intermediate recordings are local artifacts, excluded from Git and npm. The three edited videos and curated posters are maintained under `docs/media/` and `docs/images/`. The npm archive excludes the video.
 
-本次使用合成输入。原始 trace 与中间录屏不进入 Git 或 npm；整理后的展示视频和图片位于 `docs/media/` 与 `docs/images/`。npm 安装包不包含视频。
+本次使用合成输入。原始 trace 与中间录屏不进入 Git 或 npm；三段展示成片和封面位于 `docs/media/` 与 `docs/images/`。npm 安装包不包含视频。
 
 ## Reproduce / 复现
 
-Use `scripts/performance/run-expo-perf.py --help` to select the device, scenes, repeat count and output directory explicitly. Analyze the parent run directory with `scripts/performance/analyze-expo-perf.py`; the analyzer uses Perfetto Activity presentation rather than scroll callback frequency.
+Use `scripts/performance/run-magnifier-perf.py --help` for magnifier drags. Use `scripts/performance/run-expo-perf.py --help` to select the device, scenes, repeat count and output directory explicitly. Analyze the parent run directory with `scripts/performance/analyze-expo-perf.py`; the analyzer uses Perfetto Activity presentation rather than scroll callback frequency.
 
-使用 `scripts/performance/run-expo-perf.py --help` 显式指定设备、场景、重复次数和输出目录，再用 `scripts/performance/analyze-expo-perf.py` 分析采集父目录。分析器采用 Activity 呈现数据，不将滚动回调频率当作 FPS。
+放大镜测试使用 `scripts/performance/run-magnifier-perf.py --help`。滚动测试使用 `scripts/performance/run-expo-perf.py --help` 显式指定设备、场景、重复次数和输出目录，再用 `scripts/performance/analyze-expo-perf.py` 分析采集父目录。分析器采用 Activity 呈现数据，不将滚动回调频率当作 FPS。
