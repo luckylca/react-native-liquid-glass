@@ -896,6 +896,8 @@ public class GlassViewController(private val host: View) {
             }
         }
 
+        com.newhu.liquidglass.backdrop.internal.ReferenceTabSampling.rebase(frame)
+
         if (sharedSceneCaptureProbe && Build.VERSION.SDK_INT >= 29 && providerNode != null) {
             val bucket = System.nanoTime() / 8_000_000L
             if (bucket != captureProbeBucket) {

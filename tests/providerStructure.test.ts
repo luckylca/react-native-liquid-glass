@@ -118,3 +118,10 @@ test('inactive inline lenses preserve the foreground subtree and disable native 
         '../android/src/main/java/expo/modules/newhuliquidglass/ExpoGlassSurfaceCoreView.kt'), 'utf8');
     assert.match(native, /if \(enabled\) View.VISIBLE else View.INVISIBLE/);
 });
+
+test('a native press can only transform the foreground in its own retained container', () => {
+    const portal = source.slice(source.indexOf('const PortalGlassSurface = React.memo'), source.indexOf('const PortalFallbackSurface = React.memo'));
+    assert.equal((portal.match(/collapsable=\{!entry\.syncContentTransform\}/g) ?? []).length, 2);
+    const inline = source.slice(source.indexOf('const InlineBackdropSurface = React.memo'));
+    assert.match(inline, /<View collapsable=\{!syncContentTransform\}/);
+});

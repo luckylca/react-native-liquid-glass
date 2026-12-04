@@ -14,6 +14,8 @@ import android.widget.FrameLayout
 import android.widget.ScrollView
 import android.os.Looper
 import com.newhu.liquidglass.backdrop.LiquidGlassProviderLayout
+import com.newhu.liquidglass.backdrop.internal.GlassFrame
+import com.newhu.liquidglass.backdrop.internal.ReferenceTabSampling
 import com.newhu.liquidglass.optics.GlassMaterial
 import com.newhu.liquidglass.optics.GlassSurfaceDescriptor
 import org.junit.Assert.assertArrayEquals
@@ -35,6 +37,31 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [33], manifest = Config.NONE)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class RetainedBackdropLayerTest {
+    @Test
+    fun travellingTabCropContainsTheSelectedCellAtBothEnds() {
+        val source = RenderNode("two-tab-accent-scene").apply {
+            setPosition(0, 0, 400, 64)
+            val canvas = beginRecording(400, 64)
+            val paint = Paint()
+            paint.color = Color.RED
+            canvas.drawRect(0f, 0f, 200f, 64f, paint)
+            paint.color = Color.BLUE
+            canvas.drawRect(200f, 0f, 400f, 64f, paint)
+            endRecording()
+        }
+        val layer = RetainedBackdropLayer("travelling-tab")
+        for ((travel, expected) in listOf(0f to Color.RED, 200f to Color.BLUE)) {
+            val frame = GlassFrame(widthPx = 200f, heightPx = 64f).apply {
+                referenceInteractionProfile = 3
+                layerTranslationXPx = travel
+            }
+            ReferenceTabSampling.rebase(frame)
+            val crop = layer.update(source, 200, 64, -frame.relativeX, -frame.relativeY)
+            assertEquals(expected, pixels(crop, 200, 64)[32 * 200 + 100])
+            assertEquals(0f, frame.layerTranslationXPx, 0f)
+        }
+    }
+
     private fun pixels(node: RenderNode, width: Int, height: Int): IntArray {
         // Hidden framework API is used only by the host test to rasterize HWUI
         // nodes. Production code uses public Android APIs exclusively.

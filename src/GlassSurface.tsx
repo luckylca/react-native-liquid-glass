@@ -984,6 +984,7 @@ const PortalGlassSurface = React.memo(function PortalGlassSurface({ providerId, 
         return (
             <View
                 pointerEvents={portalPointerEvents}
+                collapsable={!entry.syncContentTransform}
                 style={[
                     styles.portalSurface,
                     { left: entry.frame.x, top: entry.frame.y, width: entry.frame.width, height: entry.frame.height },
@@ -997,6 +998,7 @@ const PortalGlassSurface = React.memo(function PortalGlassSurface({ providerId, 
     return (
         <Animated.View
             pointerEvents={portalPointerEvents}
+            collapsable={!entry.syncContentTransform}
             style={[
                 styles.portalSurface,
                 { left: entry.frame.x, top: entry.frame.y, width: entry.frame.width, height: entry.frame.height },
@@ -1612,7 +1614,7 @@ const InlineBackdropSurface = React.memo(function InlineBackdropSurface({
         ? 1
         : tokens.quality === 'high' ? 1.2 : tokens.quality === 'fallback' ? 0.45 : 1;
     return (
-        <View style={intrinsicLayout ? styles.inlineBackdropIntrinsicSurface : styles.inlineBackdropSurface}>
+        <View collapsable={!syncContentTransform} style={intrinsicLayout ? styles.inlineBackdropIntrinsicSurface : styles.inlineBackdropSurface}>
             <NativeBackdropSurface
                 renderingEnabled={renderingEnabled}
                 providerId={providerId}
