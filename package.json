@@ -2,7 +2,7 @@
   "name": "react-native-liquid-glass",
   "version": "0.2.0",
   "description": "Liquid Glass React Native UI library: glass components, theme, motion and the Android optical rendering engine.",
-  "license": "UNLICENSED",
+  "license": "GPL-3.0-only",
   "main": "./lib/commonjs/index.js",
   "module": "./lib/module/index.js",
   "types": "./lib/types/index.d.ts",
@@ -27,7 +27,10 @@
     "README.md",
     "patches",
     "licenses",
-    "scripts"
+    "scripts",
+    "LICENSE",
+    "docs/images",
+    "README.zh-CN.md"
   ],
   "scripts": {
     "clean": "node scripts/clean.mjs",

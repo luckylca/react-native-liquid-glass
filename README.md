@@ -1,33 +1,52 @@
 # React Native Liquid Glass
 
-面向 React Native 的独立液态玻璃 UI 组件库，包含主题、控件、交互动效、页面模板，以及 Android 原生背景采样与光学渲染引擎。
+A standalone Liquid Glass UI library for React Native: optical materials, animated controls, theme tokens and page templates, powered by a native Android backdrop renderer.
 
-包名：**`react-native-liquid-glass`** · 当前源码版本：**0.2.0**
+**Package:** `react-native-liquid-glass` · **Version:** 0.2.0
 
-[源代码](https://github.com/luckylca/react-native-liquid-glass) · [问题反馈](https://github.com/luckylca/react-native-liquid-glass/issues) · [Expo 示例](example/README.md) · [原生引擎示例](example/android-native/README.md) · [第三方声明](THIRD_PARTY_NOTICES.md)
+**English** | [简体中文](README.zh-CN.md)
 
-## 能力与平台
+![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue) ![Performance optimized](https://img.shields.io/badge/performance-optimized-22c55e)
 
-- 实际背景采样、模糊、折射、色散、边缘高光、阴影与连续曲率几何。
-- 按住并移动时持续跟随触点的按钮反馈；开关拖动、滑块吸附、标签选择透镜与弹簧回弹。
-- 独立的浅色 / 深色 / 跟随系统主题，以及减少动态效果的偏好。
-- 从文字、图标、按钮到设置页、信息流、弹窗、底部面板的完整公开组件。
-- 原生采样、交互与页面布局策略由库管理。应用使用公开组件，不需要复制渲染器或为单个页面编写玻璃动效。
+[Repository](https://github.com/luckylca/react-native-liquid-glass) · [Issues](https://github.com/luckylca/react-native-liquid-glass/issues) · [Expo example](example/README.md) · [Native example](example/android-native/README.md)
 
-| 环境 | 当前支持边界 |
+## Showcase
+
+Real Android device screenshots from the standalone Expo example.
+
+| Buttons | Tab navigation | More controls |
+| :---: | :---: | :---: |
+| <img src="docs/images/buttons.webp" width="260" alt="Liquid Glass buttons"> | <img src="docs/images/tabs.webp" width="260" alt="Liquid Glass tab navigation"> | <img src="docs/images/controls.webp" width="260" alt="Liquid Glass controls"> |
+
+## Performance optimized
+
+Optimized for high-refresh-rate scrolling and continuous interaction, with refraction, blur, dispersion, highlights and spring motion preserved.
+
+- **Native rendering reuse.** Reuses RenderNodes and recorded scenes, distinguishes paint, structure and geometry changes, and reduces redundant recording and drawing.
+- **Direct touch feedback.** Held-button movement, draggable switches and tab lenses use native interaction and UI-thread animation instead of React updates on every MOVE event.
+- **Coordinated page sampling.** Inactive pages stop publishing and drawing glass while retaining their component trees. Scroll position and lens placement share consistent sampling coordinates.
+- **Ready-to-use components.** These optimizations live inside the library and its page templates. Consumers import and compose controls directly.
+
+## Features and platforms
+
+- Real backdrop sampling, blur, refraction, chromatic dispersion, edge highlights, shadows and continuous-curvature geometry.
+- Touch-following button feedback, draggable switches, magnetic sliders, travelling tab lenses and spring settling.
+- Light, dark and system appearance, plus an explicit reduced-motion preference.
+- A complete component set, from text and icons to settings pages, feeds, dialogs, sheets and notifications.
+- Public APIs for both ready-made controls and custom optical surfaces.
+
+| Platform | Implementation |
 | --- | --- |
-| Android | 本库原生 Core 的主要实现与验证平台；完整 RuntimeShader / AGSL 光学路径需要 Android 13 / API 33 及以上 |
-| 较低 Android 版本 | Core 的 minSdk 为 24；材质走可用的回退路径，不承诺与 AGSL 光学完全相同 |
-| iOS / Web | 不提供 Android Core 等价的实时背景光学；组件中的本地材质与回退效果须在目标平台另行验证 |
-| Expo Go | 不包含本库自定义原生模块；请使用 development build 或原生构建 |
+| Android | Primary native Core implementation; full RuntimeShader / AGSL optics require Android 13 / API 33+ |
+| Earlier Android | Core minSdk is 24; uses available material fallback paths |
+| iOS / Web | Local materials and component fallbacks; the Android Core live-backdrop renderer is Android-specific |
+| Expo | Requires a development build or native build; Expo Go does not include the custom native module |
 
-高刷新率表现取决于设备、场景复杂度、业务负载和构建类型。仓库中的性能报告是特定版本的测量记录，不是对任意应用的 120Hz 保证。
+## Version requirements
 
-## 版本组合
+The development baseline is Expo SDK 54 and the React Native New Architecture.
 
-当前开发与示例基于 Expo SDK 54、新架构和以下依赖组合。升级时应一起核对，避免只升级某一个动画依赖。
-
-| 依赖 | 当前范围 / 示例版本 |
+| Dependency | Supported range / example version |
 | --- | --- |
 | React | `>=19 <20` / `19.1.0` |
 | React Native | `>=0.81 <0.82` / `0.81.5` |
@@ -37,15 +56,13 @@
 | Safe Area Context | `^5.6.0` |
 | React Native Skia | `>=2.2 <2.10` / `2.2.12` |
 | Expo Modules Core / Haptics | `^3.0.0` / `~15.0.8` |
-| liquid-glass-kit | `1.0.0`，需要随包提供的兼容补丁 |
+| liquid-glass-kit | `1.0.0`, with the compatibility patches included in this package |
 
-还使用 `@expo/config-plugins`、`@expo/vector-icons`、`@shopify/flash-list` 和 `react-native-svg`。完整范围以 [package.json](package.json) 为准。FlashList 与 SVG 在 manifest 中标记为可选 peer；下方完整示例安装它们，以覆盖根入口和所有展示控件。
+The library also uses Expo config plugins, Expo vector icons, FlashList and SVG. See [package.json](package.json) for exact ranges. FlashList and SVG are marked as optional peers; the full installation below includes them to cover the root entry point and all controls. Keep Reanimated 4.1, Worklets 0.5 and Skia below 2.10 together when using this version.
 
-Reanimated 4.2+、Worklets 0.7+ 或 Skia 2.10+ 不属于本版本已验证的组合。
+## Install from source
 
-## 安装源码版本
-
-当前仓库保留 `private: true` 和 `UNLICENSED`，尚未以本项目名义发布 npm 版本。请从本仓库构建 tarball，再安装到自己的项目；不要假设 npm registry 上同名包就是此仓库。
+Build an archive from this repository, then install it in your project:
 
 ```sh
 git clone https://github.com/luckylca/react-native-liquid-glass.git
@@ -56,7 +73,7 @@ npm test
 npm pack
 ```
 
-`npm pack` 会先构建 CommonJS、ESM 和类型声明，输出 `react-native-liquid-glass-0.2.0.tgz`。在消费项目根目录执行：
+`npm pack` builds CommonJS, ESM and TypeScript declarations and creates `react-native-liquid-glass-0.2.0.tgz`. In an existing Expo SDK 54 project:
 
 ```sh
 npm install /absolute/path/react-native-liquid-glass-0.2.0.tgz
@@ -64,11 +81,11 @@ npx expo install react-native-gesture-handler react-native-safe-area-context exp
 npm install react-native-reanimated@~4.1.1 react-native-worklets@0.5.1 @shopify/react-native-skia@2.2.12 @shopify/flash-list@2.3.2 liquid-glass-kit@1.0.0 expo-modules-core@^3.0.0 @expo/config-plugins@^54.0.0
 ```
 
-以上命令面向已有 Expo SDK 54 项目。非 Expo 项目须先接入 Expo Modules，并按对应库说明配置新架构、Gesture Handler 与 Worklets。Android 构建需要 JDK 17、Android SDK 36 和可用的原生工具链。
+For a non-Expo application, install Expo Modules first and configure the native peers. Android builds use JDK 17 and Android SDK 36.
 
-### Expo 与兼容补丁
+### Expo plugin and compatibility patches
 
-在消费项目的 `app.json` 中合并插件配置：
+Merge this into the consuming project's `app.json`:
 
 ```json
 {
@@ -79,18 +96,18 @@ npm install react-native-reanimated@~4.1.1 react-native-worklets@0.5.1 @shopify/
 }
 ```
 
-插件将包内 `android-core` 链接为 `:liquidglass-core`；Expo Modules 自动链接负责 React Native 原生适配层。
+The config plugin links the bundled `android-core` as `:liquidglass-core`; Expo Modules autolinking handles the React Native adapter.
 
-本包**没有自动执行的 postinstall**。在首次安装及依赖重装后，从消费项目根目录执行：
+The package does not run its own postinstall. After installation, run from the consuming project root:
 
 ```sh
 npx --no-install liquid-glass-patch .
 npx expo run:android
 ```
 
-建议将补丁命令合并进消费项目已有的 `postinstall`，例如 `"postinstall": "liquid-glass-patch ."`。它要求 Git 可用、`liquid-glass-kit` 版本为 `1.0.0`，会检测已应用的补丁并跳过重复执行；遇到版本漂移会报错。更改插件或原生源码后需要重新构建原生应用，仅刷新 Metro 不足以更新原生模块。
+You can merge `"postinstall": "liquid-glass-patch ."` into the project's existing scripts. The patch runner requires Git and `liquid-glass-kit@1.0.0`, detects already-applied patches and reports version drift. Rebuild the native app after changing native code or plugin configuration.
 
-## 最小完整页面
+## Quick start
 
 ```tsx
 import React, { useState } from 'react';
@@ -117,14 +134,14 @@ export default function App() {
     <GestureHandlerRootView style={{ flex: 1 }}>
       <SafeAreaProvider>
         <LiquidGlassProvider mode="system" backdrop={<Backdrop />} themeBackdropRevision="palette-1">
-          <PageScaffold topBar={<TopAppBar title="偏好设置" />}>
+          <PageScaffold topBar={<TopAppBar title="Preferences" />}>
             <PageScrollView contentContainerStyle={{ paddingHorizontal: 20, gap: 16 }}>
-              <Text type="body1">滚动内容会从顶部的玻璃气泡下方经过。</Text>
-              <PreferenceGroup title="显示">
-                <ListRow title="启用通知" trailing={<Switch value={enabled} onValueChange={setEnabled} />} />
+              <Text type="body1">Content scrolls behind the floating glass title.</Text>
+              <PreferenceGroup title="Appearance">
+                <ListRow title="Notifications" trailing={<Switch value={enabled} onValueChange={setEnabled} />} />
               </PreferenceGroup>
               <GlassButton appearance="tinted" onPress={() => setEnabled(value => !value)}>
-                切换通知
+                Toggle notifications
               </GlassButton>
             </PageScrollView>
           </PageScaffold>
@@ -135,81 +152,80 @@ export default function App() {
 }
 ```
 
-`GestureHandlerRootView` 与 `SafeAreaProvider` 由应用提供。`LiquidGlassProvider` 组合主题、动效偏好与玻璃材质环境；原生引擎默认使用 `core`，应在 Provider 挂载前固定引擎，不要在切换明暗主题时更换底层 Surface 树。
+The application supplies `GestureHandlerRootView` and `SafeAreaProvider`. `LiquidGlassProvider` combines theme, motion preference and material configuration. The default native engine is `core`; keep the engine fixed before mounting providers rather than replacing the underlying Surface tree on appearance changes.
 
-### 背景采样语义
+### Backdrop sampling
 
-| 配置 | 用途 |
+| Property / mode | Purpose |
 | --- | --- |
-| `backdrop` | 实际绘制且可供采样的背景层，例如照片、渐变或色块 |
-| `themeBackdrop` | 可选的独立稳定背景，供需要该来源的控件使用 |
-| `themeBackdropRevision` | 仅在背景内容本身改变时更新，例如换图或换调色板 |
-| `samplingSource="routeScene"` | 在页面模板创建的捕获范围内动态采样正文；用于浮动顶栏等 |
-| `samplingSource="themeBackdrop"` | 采样稳定背景，适合背景上的行内控件 |
-| `reducedMotion` | 请求减少动态效果，不改变业务状态 |
+| `backdrop` | A visible scene layer to sample, such as a photo, gradient or color composition |
+| `themeBackdrop` | An optional separate stable source for controls that request it |
+| `themeBackdropRevision` | Change only when the background content itself changes |
+| `samplingSource="routeScene"` | Sample live page content inside the capture scope provided by page templates |
+| `samplingSource="themeBackdrop"` | Sample the stable background, useful for inline controls |
+| `reducedMotion` | Request reduced motion without changing business state |
 
-不传 `backdrop` 与 `themeBackdrop` 时，Provider 仍提供主题与材质外观，但不会启动原生背景录制，也不能凭空折射页面背后的内容。需要真实光学时提供场景，并使用页面模板建立捕获范围。不要用逐帧变更 revision 驱动滚动，不要让玻璃采样自身，也不要用静态背景替代需要动态取样的正文。
+With neither `backdrop` nor `themeBackdrop`, the provider supplies appearance without starting a native backdrop recorder. For live optics, provide a scene and use page templates to establish capture scopes. Keep sampling sources separate from their consumers; do not advance the backdrop revision on every scroll frame.
 
-## 组件目录
+## Components
 
-| 类别 | 公开组件 |
+| Category | Public components |
 | --- | --- |
-| 基础元素 | `Text`、`Icon`、`Divider`、`Surface`、`Pressable`、`PressableScale`、`PressIndication` |
-| 常用输入 | `Button`、`Checkbox`、`Switch`、`Slider`、`SegmentedControl`、`Input`、`SearchBar` |
-| 玻璃控件 | `GlassButton`、`GlassSwitch`、`GlassSlider`、`GlassFab`、`ReferenceSlider` |
-| 导航 | `TopAppBar`、`NavigationBar`、`GlassTabBar`、`ReferenceTabBar`、`GlassReferenceTabBar` |
-| 分组与内容 | `Card`、`ListRow`、`PreferenceGroup`、`SurfaceGroup`、`SettingsSection` |
-| 弹层与提示 | `Dialog`、`DialogContent`、`DialogAction`、`BottomSheet`、`Menu`、`Snackbar`、`Toast` |
-| 更多控件 | `NumberWheel`、`ProgressIndicator`、`GlassMagnifier`、`ProgressiveBlur`、`AdaptiveLuminance`、`GlassPlayground` |
-| 页面与列表 | `PageScaffold`、`PageContent`、`PageScrollView`、`PageFlatList`、`PageFlashList`、`PageFeedList`、`PageSettingsList`、`SettingsPage`、`StaticSettingsPage`、`FeedPage` |
+| Primitives | `Text`, `Icon`, `Divider`, `Surface`, `Pressable`, `PressableScale`, `PressIndication` |
+| Inputs | `Button`, `Checkbox`, `Switch`, `Slider`, `SegmentedControl`, `Input`, `SearchBar` |
+| Glass controls | `GlassButton`, `GlassSwitch`, `GlassSlider`, `GlassFab`, `ReferenceSlider` |
+| Navigation | `TopAppBar`, `NavigationBar`, `GlassTabBar`, `ReferenceTabBar`, `GlassReferenceTabBar` |
+| Content | `Card`, `ListRow`, `PreferenceGroup`, `SurfaceGroup`, `SettingsSection` |
+| Overlays | `Dialog`, `DialogContent`, `DialogAction`, `BottomSheet`, `Menu`, `Snackbar`, `Toast` |
+| Additional controls | `NumberWheel`, `ProgressIndicator`, `GlassMagnifier`, `ProgressiveBlur`, `AdaptiveLuminance`, `GlassPlayground` |
+| Pages and lists | `PageScaffold`, `PageContent`, `PageScrollView`, `PageFlatList`, `PageFlashList`, `PageFeedList`, `PageSettingsList`, `SettingsPage`, `StaticSettingsPage`, `FeedPage` |
 
-`GlassButton` 支持 `transparent / surface / tinted` 外观、`small / medium / large` 尺寸，以及 `capsule / rounded / circle` 形状。常用输入均采用受控值与回调，不隐式持久化业务设置。
+`GlassButton` supports `transparent / surface / tinted` appearances, `small / medium / large` sizes and `capsule / rounded / circle` shapes. Input components use controlled values and callbacks; the library does not persist application settings.
 
-`TopAppBar` 提供独立的圆形返回按钮、居中标题气泡及可选操作气泡。`GlassTabBar` 是浮动导航栏，`ReferenceTabBar` 是参考样式的标签组件；`GlassReferenceTabBar` 是接受自带图标 item 的包装接口。具体 props 可通过包内类型声明查看，避免混用不同标签 API。
+`TopAppBar` provides an independent round back button, a centered title bubble and optional action bubbles. `GlassTabBar` is the floating navigation API; `ReferenceTabBar` is the reference-style selector. `GlassReferenceTabBar` accepts self-contained item icons. Refer to the exported types for each API.
 
-`AdaptiveLuminance` 接收调用者提供的归一化亮度值，不自动增加一套场景采样引擎。`ProgressiveBlur` 通过多个材质区域呈现逐级模糊。`GlassPlayground` 可直接嵌入 Provider，包含变换手势、参数面板与重置行为。
+`AdaptiveLuminance` takes a normalized luminance value from the caller. `ProgressiveBlur` composes regions with increasing blur. `GlassPlayground` includes transform gestures, optical parameter controls and reset behavior inside a provider.
 
-## 弹窗与短提示
+## Dialogs and notifications
 
 ```tsx
 import { Button, Dialog, DialogAction, Toast } from 'react-native-liquid-glass';
 
-// visible / onClose 由应用状态控制；取消和确认的业务操作由应用提供。
-<Dialog visible={dialogOpen} onClose={closeDialog} title="保存更改" summary="是否保存当前配置？">
-  <DialogAction onPress={closeDialog}>取消</DialogAction>
-  <Button type="primary" onPress={saveChanges}>保存</Button>
+<Dialog visible={dialogOpen} onClose={closeDialog} title="Save changes" summary="Save this configuration?">
+  <DialogAction onPress={closeDialog}>Cancel</DialogAction>
+  <Button type="primary" onPress={saveChanges}>Save</Button>
 </Dialog>;
 
-<Toast visible={toastVisible} message="已保存" tone="success" onDismiss={hideToast} withDismissAction />;
+<Toast visible={toastVisible} message="Saved" tone="success" onDismiss={hideToast} withDismissAction />;
 ```
 
-`Dialog` 内的普通 `Button` 会使用对话框动作实现，保留按住拖动与回弹；不需要应用另写手势。`Toast` 提供出入场、玻璃、安全区和可选操作，显示时长及队列由应用控制。示例片段中的状态与回调需由页面定义。
+Define the state and callbacks in your screen. A regular `Button` inside `Dialog` delegates to dialog action behavior, including held movement and spring settling. `Toast` handles the glass surface, transitions, safe-area placement and optional actions; the consumer owns visibility, timing and queueing.
 
-## 页面、主题与动效
+## Pages, themes and motion
 
-优先用 `SettingsPage`（分组列表）、`StaticSettingsPage`（静态设置内容）或 `FeedPage`（信息流）组合页面。自定义布局使用 `PageScaffold` 配合 `PageScrollView / PageFlatList / PageFlashList`，由库处理顶栏留位、滚动上下文和背景捕获。`usePageContentInset` 可用于需要手动接入的内容视图，避免再叠加一份相同顶部 padding。
+Use `SettingsPage` for section-based settings, `StaticSettingsPage` for short static content and `FeedPage` for feeds. For custom layouts, combine `PageScaffold` with `PageScrollView`, `PageFlatList` or `PageFlashList`; the library manages top-bar clearance, scrolling context and backdrop capture. `usePageContentInset` supports custom content hosts.
 
-- `useLiquidGlassTheme()` 读取当前配色、字体、间距、圆角、组件与光学 tokens。
-- `LiquidGlassThemeProvider` 只提供主题与动效，不创建材质录制器；完整场景优先使用 `LiquidGlassProvider`。
-- 预置主题可通过 `resolveLiquidGlassTheme`、`liquidGlassLightTheme`、`liquidGlassDarkTheme` 取得。
-- `buildLiquidGlassTheme` 从 `react-native-liquid-glass/theme` 导出，用于构造主题；不从根入口导出。
-- `motion` 子入口公开弹簧预设、缓动与 `MotionProvider`。通用控件已经内置交互，无须手动驱动每一帧。
+- `useLiquidGlassTheme()` reads palette, typography, spacing, geometry, component and optical tokens.
+- `LiquidGlassThemeProvider` supplies theme and motion only. Use `LiquidGlassProvider` for a complete material scene.
+- `resolveLiquidGlassTheme`, `liquidGlassLightTheme` and `liquidGlassDarkTheme` expose preset themes.
+- `buildLiquidGlassTheme` is exported from `react-native-liquid-glass/theme`, rather than the root barrel.
+- The `motion` entry point exposes spring presets, easing functions and `MotionProvider`. Standard components already own their interaction animations.
 
-## 包入口
+## Entry points
 
-| 入口 | 内容 |
+| Import | Contents |
 | --- | --- |
-| `react-native-liquid-glass` | Provider、主题、完整 UI 与渲染 API |
-| `react-native-liquid-glass/theme` | 主题构造、tokens、类型 |
-| `react-native-liquid-glass/motion` | 弹簧、缓动、减少动态效果上下文 |
-| `react-native-liquid-glass/renderer` | 原生表面、捕获、运行时与渲染器 API |
+| `react-native-liquid-glass` | Provider, themes, complete UI and rendering APIs |
+| `react-native-liquid-glass/theme` | Theme builders, tokens and types |
+| `react-native-liquid-glass/motion` | Springs, easing and motion context |
+| `react-native-liquid-glass/renderer` | Surfaces, capture scopes and renderer runtime |
 | `react-native-liquid-glass/app.plugin.js` | Expo config plugin |
 
-包提供 React Native 源码条件、CommonJS、ESM 和 TypeScript 声明。请使用公开入口，不要深层导入 `src/*` 或依赖仓库在消费项目中的目录位置。
+Exports provide React Native source conditions, CommonJS, ESM and TypeScript declarations. Use public entry points instead of deep-importing `src/*`.
 
-## 运行示例与开发
+## Example and development
 
-从仓库根目录执行：
+From the repository root:
 
 ```sh
 npm ci
@@ -222,28 +238,30 @@ npm run typecheck
 npx expo run:android
 ```
 
-示例通过 tarball 消费公开 API，覆盖组件画廊、系统场景、设置和固定参考舞台。修改组件后重新打包，并在示例中执行 `npm install ./vendor/react-native-liquid-glass-0.2.0.tgz`。完整操作与 Release bundle 更新要求见 [示例说明](example/README.md)。
+The standalone example consumes the archive through the public API. After changing the library, repack it and run `npm install ./vendor/react-native-liquid-glass-0.2.0.tgz` inside `example`. See the [example guide](example/README.md) for release bundle updates.
 
 ```sh
-# 组件库根目录
+# Library checks
 npm run typecheck
 npm test
 npm run build
 npm pack
 
-# 不依赖 React Native 的 Android 原生示例
+# Native-only Android example
 cd example/android-native
 ./gradlew :liquidglass-core:testDebugUnitTest :app:assembleDebug
 ```
 
-Windows 使用 `gradlew.bat`。性能采集和交互验收脚本在 `scripts/performance/` 与 `scripts/qa/`；应显式指定目标设备与输出目录。Release 验证要核对实际安装 APK、真实滚动位移与呈现帧，不能用开发包 FPS 或单一回调次数代替。
+Use `gradlew.bat` on Windows. Performance and interaction verification scripts live in `scripts/performance/` and `scripts/qa/`; pass an explicit device and output directory.
 
-## 目录与许可
+## Repository layout
 
-- `src/`：公开 UI、主题、动效与 React Native 适配。
-- `android-core/`：Android 光学、几何、背景录制和原生交互。
-- `android/`：Expo Modules 原生适配层。
-- `example/`：独立 Expo 消费示例与原生示例。
-- `tests/`、`scripts/`、`docs/`：回归、验证工具与工程记录。
+- `src/`: controls, theme, motion and React Native APIs.
+- `android-core/`: optical rendering, geometry, recording and native interaction.
+- `android/`: Expo Modules adapter.
+- `example/`: standalone Expo and native examples.
+- `tests/`, `scripts/`, `docs/`: regression tests, tooling and engineering documentation.
 
-本仓库当前声明为 **UNLICENSED**，未授予通用开源许可证。第三方引用、许可证和固定参考版本见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) 与 `licenses/`。公开托管不等于已经完成 npm 发布或许可证授权。
+## License
+
+Licensed under the **GNU General Public License v3.0 only (GPL-3.0-only)**. See [LICENSE](LICENSE). Third-party materials retain their own licenses and notices; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) and `licenses/`.

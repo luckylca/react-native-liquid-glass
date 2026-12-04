@@ -1,5 +1,8 @@
 # Third-party notices
 
+The project itself is licensed under GPL-3.0-only; see [LICENSE](LICENSE).
+The third-party materials below retain their respective licenses and notices.
+
 ## martin65536 — liquid-glass-webgl (visual and animation spec of record)
 
 The v3 renderer's optics, geometry and interaction motion are derived from the
@@ -44,8 +47,8 @@ License: Apache-2.0
 `liquid-glass-webgl` is AGPL-3.0 while `AndroidLiquidGlass` and `Shapes` are
 Apache-2.0. The distinction is load-bearing: mathematical behaviour and constants
 are not copyrightable subject matter, but source code is, so the AGPL reference is
-consulted for the spec and never for code. Nothing in this repository's licence is
-changed by that consultation.
+consulted for the spec and never for code. The project license is GPL-3.0-only; the reference projects retain their own
+license terms.
 
 ## Shu Ding — Liquid Glass reference model
 
