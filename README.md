@@ -20,8 +20,6 @@ Real Android device screenshots from the Expo example.
 
 ## Demo videos
 
-Three real-device clips with English UI, fast held movement and release springs. Interactions play at their recorded speed.
-
 ### 1. Touch and Motion / 38s
 
 Buttons, switches, sliders, tab lenses and dialog actions.
@@ -30,17 +28,17 @@ https://github.com/user-attachments/assets/10f43425-1b92-4396-a42b-f646a903f134
 
 ### 2. Everyday Controls / 106s
 
-Switch and slider dragging, segmented selection, toast actions, text entry, search, menus, sheets and number-wheel inertia.
+Selection controls, notifications, text fields, search, menus, sheets and number wheels.
 
 https://github.com/user-attachments/assets/bdba629b-ffcd-4a2e-aaa4-93202340ab76
 
 ### 3. Optics and Performance / 42s
 
-Live magnifier, adaptive luminance, progressive blur, glass playground and fast scrolling with 24 modules / 40 cards.
+Live magnifier, adaptive luminance, progressive blur, glass playground and scrolling performance.
 
 https://github.com/user-attachments/assets/191aea13-1908-41a0-993b-d4ce5f7d5b1c
 
-[Recording details and measurements](docs/demo.md)
+[Performance measurements](docs/demo.md)
 
 ## Performance
 
