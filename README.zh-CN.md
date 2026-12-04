@@ -4,7 +4,7 @@
 
 包名：**`@luckylca/react-native-liquid-glass`** · 当前源码版本：**0.2.0**
 
-[源代码](https://github.com/luckylca/react-native-liquid-glass) · [问题反馈](https://github.com/luckylca/react-native-liquid-glass/issues) · [Expo 示例](example/README.md) · [原生引擎示例](example/android-native/README.md) · [第三方声明](THIRD_PARTY_NOTICES.md)
+[源代码](https://github.com/luckylca/react-native-liquid-glass) · [问题反馈](https://github.com/luckylca/react-native-liquid-glass/issues) · [Showcase APK](https://github.com/luckylca/react-native-liquid-glass/releases/latest) · [Expo 示例](example/README.md) · [原生引擎示例](example/android-native/README.md) · [第三方声明](THIRD_PARTY_NOTICES.md)
 
 
 [English](README.md) | **简体中文**

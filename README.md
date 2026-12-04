@@ -8,7 +8,7 @@ A Liquid Glass UI library for React Native: optical materials, animated controls
 
 [![npm version](https://img.shields.io/npm/v/%40luckylca%2Freact-native-liquid-glass)](https://www.npmjs.com/package/@luckylca/react-native-liquid-glass) [![CI](https://github.com/luckylca/react-native-liquid-glass/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/luckylca/react-native-liquid-glass/actions/workflows/ci.yml) ![License: MIT](https://img.shields.io/badge/license-MIT-blue) ![Performance optimized](https://img.shields.io/badge/performance-optimized-22c55e)
 
-[Repository](https://github.com/luckylca/react-native-liquid-glass) · [Issues](https://github.com/luckylca/react-native-liquid-glass/issues) · [Expo example](example/README.md) · [Native example](example/android-native/README.md)
+[Repository](https://github.com/luckylca/react-native-liquid-glass) · [Issues](https://github.com/luckylca/react-native-liquid-glass/issues) · [Showcase APK](https://github.com/luckylca/react-native-liquid-glass/releases/latest) · [Expo example](example/README.md) · [Native example](example/android-native/README.md)
 
 ## Showcase
 

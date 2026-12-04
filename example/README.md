@@ -2,6 +2,10 @@
 
 独立 Expo SDK 54 消费项目，通过 npm tarball 安装 `@luckylca/react-native-liquid-glass`，只使用公开包入口。
 
+## 安装 Showcase
+
+在 [GitHub Releases](https://github.com/luckylca/react-native-liquid-glass/releases/latest) 下载 Showcase APK，即可体验演示视频中的组件、交互与光学效果，无需 Metro 或开发环境。APK 面向 arm64 Android 设备，最低 Android 7.0；完整实时玻璃光学效果需要 Android 13 及以上。
+
 ## 首次运行
 
 先在组件仓库根目录生成示例依赖的 archive，再进入示例安装。以下步骤适用于 PowerShell 和 POSIX shell：
