@@ -46,9 +46,9 @@ The input sequences are verified against real component state. The first video k
 
 此脚本可重复验收标签栏与开关，通过无障碍状态断言和截图核对结果，运行前需安装独立示例 APK。
 
-For GitHub README players, upload each MP4 with a GitHub Markdown attachment picker, then place its returned `https://github.com/user-attachments/assets/...` address alone in a paragraph, separated from other video addresses by a blank line. GitHub generates the player and resolves its media source. Git-owned MP4s under `docs/media/` remain the downloadable source files.
+For GitHub README players, upload each MP4 with a GitHub Markdown attachment picker, then place its returned `https://github.com/user-attachments/assets/...` address alone in a paragraph, separated from other video addresses by a blank line. GitHub generates the player and resolves its media source. The attachment links above provide playback and downloads.
 
-通过 GitHub Markdown 附件选择器上传 MP4，把返回的 `user-attachments` 地址单独放在一个段落中，不同视频之间空一行；GitHub 会生成播放器并解析媒体源。仓库 `docs/media/` 中的 MP4 保留为可下载源文件。
+通过 GitHub Markdown 附件选择器上传 MP4，把返回的 `user-attachments` 地址单独放在一个段落中，不同视频之间空一行；GitHub 会生成播放器并解析媒体源。上方附件链接可用于播放和下载。
 
 ## Magnifier measurements / 放大镜测量
 
@@ -98,9 +98,9 @@ APK SHA-256 (also matched against installed base.apk):
 
 `f92701cb4a5e1e9d5aed86b8b0791c02f23ecc130c2a53d4ee4a5030bf58a38e`
 
-The captures used synthetic input. Raw traces and intermediate recordings are local artifacts, excluded from Git and npm. The three edited videos and curated posters are maintained under `docs/media/` and `docs/images/`. The npm archive excludes the video.
+The captures used synthetic input. Raw traces and local video copies are excluded from Git and npm. Demo videos are hosted as GitHub attachments; component screenshots are maintained under `docs/images/`.
 
-本次使用合成输入。原始 trace 与中间录屏不进入 Git 或 npm；三段展示成片和封面位于 `docs/media/` 与 `docs/images/`。npm 安装包不包含视频。
+本次使用合成输入。原始 trace 与本地视频副本不进入 Git 或 npm；演示视频托管于 GitHub 附件，组件截图保留在 `docs/images/`。
 
 ## Reproduce / 复现
 
