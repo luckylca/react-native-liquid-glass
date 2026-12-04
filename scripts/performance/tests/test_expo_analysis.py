@@ -15,9 +15,9 @@ class MotionEvidenceTest(unittest.TestCase):
         self.addCleanup(db.close)
         db.execute("CREATE TABLE actual_frame_timeline_slice (ts,dur,surface_frame_token,display_frame_token,present_type,jank_type,layer_name)")
         db.executemany("INSERT INTO actual_frame_timeline_slice VALUES (?,?,?,?,?,?,?)", [
-            (10, 5, 1, 42, 'Late Present', 'Buffer Stuffing', 'com.newhu.liquidglassdemo.MainActivity'),
+            (10, 5, 1, 42, 'Late Present', 'Buffer Stuffing', 'io.github.luckylca.liquidglass.showcase.MainActivity'),
             (20, 4, None, 42, 'On-time Present', 'None', None),
-            (30, 5, 2, 999, 'On-time Present', 'None', 'com.newhu.liquidglassdemo.MainActivity'),
+            (30, 5, 2, 999, 'On-time Present', 'None', 'io.github.luckylca.liquidglass.showcase.MainActivity'),
         ])
         cursor = db.execute(analysis.FRAME_PRESENTATIONS_SQL)
         rows = [dict(zip([c[0] for c in cursor.description], row)) for row in cursor]

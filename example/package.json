@@ -1,6 +1,6 @@
 {
   "name": "liquid-glass-demo",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "main": "index.js",
   "scripts": {
@@ -11,7 +11,7 @@
   },
   "dependencies": {
     "@expo/vector-icons": "^15.0.3",
-    "@luckylca/react-native-liquid-glass": "file:vendor/luckylca-react-native-liquid-glass-0.2.0.tgz",
+    "@luckylca/react-native-liquid-glass": "file:vendor/luckylca-react-native-liquid-glass-0.3.0.tgz",
     "@shopify/flash-list": "^2.3.2",
     "@shopify/react-native-skia": "2.2.12",
     "expo": "~54.0.37",
@@ -19,7 +19,6 @@
     "expo-haptics": "~15.0.8",
     "expo-image-picker": "~17.0.11",
     "expo-modules-core": "^3.0.0",
-    "liquid-glass-kit": "1.0.0",
     "react": "19.1.0",
     "react-native": "0.81.5",
     "react-native-gesture-handler": "~2.28.0",

@@ -4,11 +4,11 @@ plugins {
 }
 
 android {
-    namespace "com.newhu.liquidglass.nativebenchmark"
+    namespace "io.github.luckylca.liquidglass.nativebenchmark"
     compileSdk 36
 
     defaultConfig {
-        applicationId "com.newhu.liquidglass.nativebenchmark"
+        applicationId "io.github.luckylca.liquidglass.nativebenchmark"
         minSdk 24
         targetSdk 35
         versionCode 1

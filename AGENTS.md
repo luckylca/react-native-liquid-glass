@@ -1,14 +1,12 @@
-# Liquid Glass repository guide
+# Liquid Glass contributor guide
 
-This repository owns the generic Android optical renderer, React Native API, Expo adapter, native demo and renderer tests. It does not own NewHu routes, feeds, data or Hyper UI theme-role presets.
+This repository owns the React Native components, theme, motion, Android renderer, Expo adapter and standalone examples.
 
-- main is the current app-compatible V1 API. feature/renderer-v2 preserves paused research and the former compatibility API; do not promote it without visual and performance acceptance.
-- For a renderer change create a branch here, not a copy of the consuming app. Use the standalone native demo and a small integration host if needed. The demo has its own Gradle wrapper.
-- Source is authoritative. Generated lib/, build/, node_modules/ and .perf-runs/ stay ignored; npm build recreates JS exports.
-- Preserve real background sampling, G2 geometry, optical insets, color/refraction/highlights and interaction fidelity. Never change live scene sampling to wallpaper, lower refresh rate or drop effects merely to improve metrics.
-- Keep source and consumer coordinate spaces consistent (window, provider, recorded origin, crop, scroll offset, shape transform). Prevent recursive RenderNode sampling. Window-level scroll callbacks do not prove this provider moved. Keep explicit capture mode on resume; source paint alone must not cause unconditional full-tree re-recording.
-- RenderNode/display-list reuse is not proof of GPU image reuse. Isolate UI/RenderThread/GPU costs. Verify same build, installed APK, content, device, refresh rate, actual scroll motion and thermal state. Preserve static and dynamic visual parity separately.
-- Native-only build: cd example/android-native; set ANDROID_HOME and JAVA_HOME; ./gradlew :liquidglass-core:assembleDebug :app:assembleDebug. Use ADB_SERIAL explicitly for benchmarks. NewHu integration builds/tests live in the consuming app, not this core.
-- JS checks: npm run build, npm run typecheck, npm test, with peers installed in an independent checkout or the NewHu host. The legacy patch script accepts the consumer root.
-- Keep licenses and pinned reference commits in THIRD_PARTY_NOTICES.md. Do not copy restricted upstream implementation.
-- Commit component changes here first, then the app may update its pinned gitlink. No separate local origin is needed. If a hosted remote is configured, publish the referenced commit before sharing the app pin.
+- The production Android path is the bundled native engine. `docs/architecture.md` maps its entry points and platform fallbacks. Do not add alternate production backends or external patch steps.
+- Develop on a `codex/` branch. Keep generated `lib/`, `node_modules/`, APKs, recordings and `.perf-runs/` out of Git. The example consumes an npm archive through public imports.
+- Preserve live background sampling, continuous-curvature geometry, optical insets, refraction, dispersion, blur, highlights and interaction motion. Do not replace a sampled scene with wallpaper or reduce refresh rate to improve measurements.
+- Keep provider, recording, crop, scrolling and consumer coordinates consistent. A window scroll callback does not prove this provider moved. Preserve explicit capture modes and stable native view trees.
+- Run `npm ci`, `npm run typecheck`, `npm test`, `npm run build` and `npm pack`. Install the archive in `example/` and run its typecheck. Native tests use the wrapper in `example/android-native`: `./gradlew :liquidglass-core:testDebugUnitTest :app:assembleDebug` with JDK 17 and Android SDK 36.
+- For rendering or motion changes, validate on a named device with matching APK hashes, real content movement, screenshots and FrameTimeline presentation. Raw captures belong in `.perf-runs/`; summarize findings in documentation.
+- Keep the MIT license, third-party notices and pinned reference sources. Do not copy restricted reference implementations.
+- Commit and publish library changes before consumers update their submodule pins. Other UI libraries must not be imported or depended on.

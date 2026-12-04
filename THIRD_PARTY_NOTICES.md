@@ -5,7 +5,7 @@ The third-party materials below retain their respective licenses and notices.
 
 ## martin65536 — liquid-glass-webgl (visual and animation spec of record)
 
-The v3 renderer's optics, geometry and interaction motion are derived from the
+The native renderer's optics, geometry and interaction motion are derived from the
 pinned commit below. **This project is licensed AGPL-3.0**, which is why no code
 from it is included here: the G2 corner construction, the circle-map refraction,
 the dispersion tap weights, the highlight and shadow falloff and the spring

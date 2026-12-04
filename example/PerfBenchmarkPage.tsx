@@ -419,7 +419,7 @@ export function PerfBenchmarkPage() {
                         </Text>
                         {!metricsSummary.enabled ? (
                             <Text size={10} color="#FF9500">
-                                Telemetry is disabled. Run adb shell settings put global newhu_glass_telemetry 1
+                                Telemetry is disabled. Run adb shell settings put global liquid_glass_telemetry 1
                             </Text>
                         ) : null}
                     </View>

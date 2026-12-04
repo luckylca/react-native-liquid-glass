@@ -12,7 +12,7 @@ from pathlib import Path
 import subprocess
 import time
 
-PACKAGE = "com.newhu.liquidglass.nativebenchmark"
+PACKAGE = "io.github.luckylca.liquidglass.nativebenchmark"
 ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -117,7 +117,7 @@ def main():
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--counts", default="0,1,4,8,16")
     parser.add_argument("--repeats", type=int, default=3)
-    parser.add_argument("--engine", choices=("both", "v3", "legacy"), default="both")
+    parser.add_argument("--engine", choices=("core",), default="core")
     parser.add_argument("--optics", choices=("referenceParity", "heightField"), default="referenceParity")
     parser.add_argument("--trace-processor", default=os.environ.get("TRACE_PROCESSOR"))
     args = parser.parse_args()

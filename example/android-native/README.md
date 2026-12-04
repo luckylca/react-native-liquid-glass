@@ -1,6 +1,6 @@
 # Liquid Glass Native Benchmark
 
-This Android-only sample consumes the package's standalone `android-core` Android library. It does not start React Native, Expo, or `liquid-glass-kit`.
+This Android-only sample consumes the package's standalone `android-core` Android library. It does not start React Native or Expo.
 
 It presents a native `RecyclerView` with comment-like rows and package `LocalGlassView` cells, plus a backdrop `LiquidGlassView` title bar. `mode=live` samples the current route source. `mode=frozen` creates one RenderNode-backed frozen source with a 32 dp RenderEffect blur before the measured scroll.
 

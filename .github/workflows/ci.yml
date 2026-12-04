@@ -56,3 +56,41 @@ jobs:
             android-core/build/test-results/testDebugUnitTest/
           if-no-files-found: ignore
           retention-days: 14
+
+  packed-expo:
+    name: Packed Expo integration
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      CI: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-36 build-tools;36.0.0'
+          log-accepted-android-sdk-licenses: false
+      - uses: gradle/actions/setup-gradle@v4
+      - run: npm ci
+      - name: Pack the library
+        run: |
+          mkdir -p example/vendor
+          npm pack --pack-destination example/vendor
+      - name: Install the packed consumer
+        working-directory: example
+        run: npm install --no-audit --no-fund
+      - name: Check consumer types and generate native project
+        working-directory: example
+        run: |
+          npm run typecheck
+          npx expo prebuild --platform android --no-install
+      - name: Compile the Expo adapter and native engine
+        working-directory: example/android
+        run: ./gradlew :luckylca-react-native-liquid-glass:compileReleaseKotlin --no-daemon --stacktrace

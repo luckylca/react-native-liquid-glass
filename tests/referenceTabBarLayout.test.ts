@@ -1,3 +1,4 @@
+import { surfaceSource } from './readSurfaceSource';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -36,7 +37,7 @@ test('an in-flow tab source cannot capture the enclosing route that contains it'
 });
 
 test('inline selector records its icon row without recursively recording itself', () => {
-    const floating = readFileSync(join(import.meta.dirname, '../src/GlassTabBar.tsx'), 'utf8');
+    const floating = readFileSync(join(import.meta.dirname, '../src/tabs/InlineTabBar.tsx'), 'utf8');
     const captured = floating.match(/<RouteGlassCaptureSource[\s\S]*?<\/RouteGlassCaptureSource>/)?.[0];
     assert.ok(captured);
     assert.match(captured, /renderTabItems\(true\)/);
@@ -60,9 +61,9 @@ test('public floating navigation uses the same reference renderer as the catalog
 });
 
 test('inactive pager scopes cannot replace the active route scene', () => {
-    const surface = readFileSync(join(import.meta.dirname, '../src/GlassSurface.tsx'), 'utf8');
+    const surface = surfaceSource;
     assert.match(surface, /value=\{active && parentActive\}/);
     assert.match(surface, /\$\{scopedProviderId\}:inactive:\$\{inactiveId\}/);
-    assert.match(surface, /const resolvedCaptureMode = !scopeActive \? 'frozen'/);
-    assert.match(surface, /if \(measureOnly \|\| !scopeActive \|\| !runtime\?\.tokens\.enabled/);
+    assert.match(surface, /const resolvedCaptureMode =\s*!scopeActive\s*\?\s*'frozen'/);
+    assert.match(surface, /if\s*\(\s*measureOnly\s*\|\|\s*!scopeActive\s*\|\|\s*!runtime\?\.tokens\.enabled/);
 });

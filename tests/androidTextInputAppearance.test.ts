@@ -1,3 +1,4 @@
+import { surfaceSource as allSurfaceSource } from './readSurfaceSource';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -5,7 +6,7 @@ import test from 'node:test';
 
 const inputSource = readFileSync(join(import.meta.dirname, '../src/components/Input.tsx'), 'utf8');
 const searchSource = readFileSync(join(import.meta.dirname, '../src/components/SearchBar.tsx'), 'utf8');
-const surfaceSource = readFileSync(join(import.meta.dirname, '../src/GlassSurface.tsx'), 'utf8');
+const surfaceSource = allSurfaceSource;
 
 test('glass text fields keep Android-native decorations opt-in and honor explicit underline overrides', () => {
     assert.match(inputSource, /underlineColorAndroid=\{restInputProps\.underlineColorAndroid \?\? 'transparent'\}/);

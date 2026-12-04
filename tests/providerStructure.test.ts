@@ -14,15 +14,12 @@ import test from 'node:test';
  * observable in the tree structure alone.
  */
 
-const source = readFileSync(
-    path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'src', 'GlassSurface.tsx'),
-    'utf8',
-);
+import { surfaceSource as source } from './readSurfaceSource';
 
 function providerBody(): string {
     const start = source.indexOf('export function GlassMaterialProvider');
     assert.ok(start > 0, 'GlassMaterialProvider not found');
-    const end = source.indexOf('\nfunction GlassSurfacePortalLayer', start);
+    const end = source.indexOf('\nexport function GlassSurfacePortalLayer', start);
     assert.ok(end > start, 'end of GlassMaterialProvider not found');
     return source.slice(start, end);
 }
@@ -99,7 +96,7 @@ test('inline backdrop surfaces attach the direct pointer event sink to the nativ
     assert.match(inlineUse, /<InlineBackdropSurface[\s\S]*?pointerEventSink=\{pointerEventSink\}/);
 
     const inlineStart = source.indexOf('const InlineBackdropSurface = React.memo');
-    const inlineEnd = source.indexOf('\nfunction LocalGlassSurface', inlineStart);
+    const inlineEnd = source.indexOf('\nexport function LocalGlassSurface', inlineStart);
     assert.ok(inlineStart > 0 && inlineEnd > inlineStart, 'inline backdrop implementation not found');
     const inlineBody = source.slice(inlineStart, inlineEnd);
     assert.match(inlineBody, /pointerEventSink\?: GlassPointerEventSink/);
@@ -115,7 +112,7 @@ test('inactive inline lenses preserve the foreground subtree and disable native 
     const inline = source.slice(source.indexOf('const InlineBackdropSurface = React.memo'));
     assert.match(inline, /<NativeBackdropSurface\s+renderingEnabled=\{renderingEnabled\}/);
     const native = readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)),
-        '../android/src/main/java/expo/modules/newhuliquidglass/ExpoGlassSurfaceCoreView.kt'), 'utf8');
+        '../android/src/main/java/expo/modules/liquidglass/GlassSurfaceView.kt'), 'utf8');
     assert.match(native, /if \(enabled\) View.VISIBLE else View.INVISIBLE/);
 });
 
@@ -123,5 +120,5 @@ test('a native press can only transform the foreground in its own retained conta
     const portal = source.slice(source.indexOf('const PortalGlassSurface = React.memo'), source.indexOf('const PortalFallbackSurface = React.memo'));
     assert.equal((portal.match(/collapsable=\{!entry\.syncContentTransform\}/g) ?? []).length, 2);
     const inline = source.slice(source.indexOf('const InlineBackdropSurface = React.memo'));
-    assert.match(inline, /<View collapsable=\{!syncContentTransform\}/);
+    assert.match(inline, /<View\s+collapsable=\{!syncContentTransform\}/);
 });

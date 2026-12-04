@@ -2,7 +2,7 @@
 
 面向 React Native 的液态玻璃 UI 组件库，包含主题、控件、交互动效、页面模板，以及 Android 原生背景采样与光学渲染引擎。
 
-包名：**`@luckylca/react-native-liquid-glass`** · 当前源码版本：**0.2.0**
+包名：**`@luckylca/react-native-liquid-glass`** · 当前源码版本：**0.3.0**
 
 [源代码](https://github.com/luckylca/react-native-liquid-glass) · [问题反馈](https://github.com/luckylca/react-native-liquid-glass/issues) · [Showcase APK](https://github.com/luckylca/react-native-liquid-glass/releases/latest) · [Expo 示例](example/README.md) · [原生引擎示例](example/android-native/README.md) · [第三方声明](THIRD_PARTY_NOTICES.md)
 
@@ -74,7 +74,6 @@ https://github.com/user-attachments/assets/191aea13-1908-41a0-993b-d4ce5f7d5b1c
 | Safe Area Context | `^5.6.0` |
 | React Native Skia | `>=2.2 <3` / `2.2.12` |
 | Expo Modules Core / Haptics | `^3.0.0` / `^15.0.8` |
-| liquid-glass-kit | `1.0.0`，需要随包提供的兼容补丁 |
 
 还使用 `@expo/config-plugins`、`@expo/vector-icons`、`@shopify/flash-list` 和 `react-native-svg`。完整范围以 [package.json](package.json) 为准。FlashList 和 SVG 是公开组件入口使用的必需 peer 依赖。
 
@@ -88,7 +87,7 @@ https://github.com/user-attachments/assets/191aea13-1908-41a0-993b-d4ce5f7d5b1c
 | 4.2.x | 0.7.x 或 0.8.x | 2.x |
 | 4.3.x | 0.8.x | 2.x |
 
-Peer 范围允许 React Native 0.81–0.85。真机演示与性能测量使用固定的 Expo 54 / React Native 0.81.5 基线，并非每种宿主版本的原生验收矩阵。请同时遵循 Expo SDK 和动画库的版本组合要求。Skia 2.10+ 需要 Worklets 0.7+；`liquid-glass-kit` 保持 1.0.0，因为兼容补丁针对该版本源码。
+Peer 范围允许 React Native 0.81–0.85。真机演示与性能测量使用固定的 Expo 54 / React Native 0.81.5 基线，并非每种宿主版本的原生验收矩阵。请同时遵循 Expo SDK 和动画库的版本组合要求。Skia 2.10+ 需要 Worklets 0.7+。
 
 ## 安装
 
@@ -96,32 +95,20 @@ Peer 范围允许 React Native 0.81–0.85。真机演示与性能测量使用�
 npm install @luckylca/react-native-liquid-glass
 ```
 
-安装后按下文配置原生依赖、Expo 插件与兼容补丁。
+安装后按下文配置原生依赖与 Expo 插件。
 
-### 从源码构建
+### 原生依赖
 
-从本仓库构建 tarball，再安装到自己的项目：
-
-```sh
-git clone https://github.com/luckylca/react-native-liquid-glass.git
-cd react-native-liquid-glass
-npm ci
-npm run typecheck
-npm test
-npm pack
-```
-
-`npm pack` 会先构建 CommonJS、ESM 和类型声明，输出 `luckylca-react-native-liquid-glass-0.2.0.tgz`。在消费项目根目录执行：
+以下命令适用于 Expo SDK 54 项目：
 
 ```sh
-npm install /absolute/path/luckylca-react-native-liquid-glass-0.2.0.tgz
 npx expo install react-native-gesture-handler react-native-safe-area-context expo-haptics expo-font @expo/vector-icons react-native-svg
-npm install react-native-reanimated@~4.1.1 react-native-worklets@0.5.1 @shopify/react-native-skia@2.2.12 @shopify/flash-list@2.3.2 liquid-glass-kit@1.0.0 expo-modules-core@^3.0.0 @expo/config-plugins@^54.0.0
+npm install react-native-reanimated@~4.1.1 react-native-worklets@0.5.1 @shopify/react-native-skia@2.2.12 @shopify/flash-list@2.3.2 expo-modules-core@^3.0.0 @expo/config-plugins@^54.0.0
 ```
 
 以上命令面向已有 Expo SDK 54 项目。非 Expo 项目须先接入 Expo Modules，并按对应库说明配置新架构、Gesture Handler 与 Worklets。Android 构建需要 JDK 17、Android SDK 36 和可用的原生工具链。
 
-### Expo 与兼容补丁
+### Expo 插件
 
 在消费项目的 `app.json` 中合并插件配置：
 
@@ -136,14 +123,11 @@ npm install react-native-reanimated@~4.1.1 react-native-worklets@0.5.1 @shopify/
 
 插件将包内 `android-core` 链接为 `:liquidglass-core`；Expo Modules 自动链接负责 React Native 原生适配层。
 
-本包**没有自动执行的 postinstall**。在首次安装及依赖重装后，从消费项目根目录执行：
+安装并配置插件后重新构建原生应用：
 
 ```sh
-npx --no-install liquid-glass-patch .
 npx expo run:android
 ```
-
-建议将补丁命令合并进消费项目已有的 `postinstall`，例如 `"postinstall": "liquid-glass-patch ."`。它要求 Git 可用、`liquid-glass-kit` 版本为 `1.0.0`，会检测已应用的补丁并跳过重复执行；遇到版本漂移会报错。更改插件或原生源码后需要重新构建原生应用，仅刷新 Metro 不足以更新原生模块。
 
 ## 最小完整页面
 
@@ -272,12 +256,11 @@ node -e "require('fs').mkdirSync('example/vendor',{recursive:true})"
 npm pack --pack-destination example/vendor
 cd example
 npm install
-npx --no-install liquid-glass-patch .
 npm run typecheck
 npx expo run:android
 ```
 
-示例通过 tarball 消费公开 API，覆盖组件画廊、系统场景、设置和固定参考舞台。修改组件后重新打包，并在示例中执行 `npm install ./vendor/luckylca-react-native-liquid-glass-0.2.0.tgz`。完整操作与 Release bundle 更新要求见 [示例说明](example/README.md)。
+示例通过 tarball 消费公开 API，覆盖组件画廊、系统场景、设置和固定参考舞台。修改组件后重新打包，并在示例中执行 `npm install ./vendor/luckylca-react-native-liquid-glass-0.3.0.tgz`。完整操作与 Release bundle 更新要求见 [示例说明](example/README.md)。
 
 ```sh
 # 组件库根目录
@@ -294,6 +277,10 @@ cd example/android-native
 Windows 使用 `gradlew.bat`。性能采集和交互验收脚本在 `scripts/performance/` 与 `scripts/qa/`；应显式指定目标设备与输出目录。Release 验证要核对实际安装 APK、真实滚动位移与呈现帧，不能用开发包 FPS 或单一回调次数代替。
 
 GitHub Actions 在 pull request 和推送到 `main` 时自动运行 TypeScript 检查、JS 测试和 Android Core 单测，单测报告保存为工作流产物。配置见 [CI 工作流](.github/workflows/ci.yml)。
+
+## 架构与源码
+
+Android 使用随包提供的原生引擎，统一由一个 Expo 模块接入；本地材质与平台回退由组件自动选择。入口与职责见[渲染架构](docs/architecture.md)，旧版本接入见[0.3 升级说明](docs/migration-0.3.md)。
 
 ## 发布到 npm
 

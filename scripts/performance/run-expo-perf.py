@@ -13,7 +13,7 @@ import time
 import xml.etree.ElementTree as ET
 import zipfile
 
-PACKAGE = "com.newhu.liquidglassdemo"
+PACKAGE = "io.github.luckylca.liquidglass.showcase"
 ROOT = Path(__file__).resolve().parents[2]
 SCENARIOS = {"mixed": "Mixed Controls (24)", "cards": "Optical Cards (40)", "animated": "Animated Lenses (8)"}
 
@@ -108,22 +108,22 @@ def main():
     actual = shell("sha256sum", installed).split()[0]
     if expected != actual:
         raise RuntimeError("APK hash mismatch")
-    previous_detailed = shell("settings", "get", "global", "newhu_glass_detailed_trace")
-    previous_telemetry = shell("settings", "get", "global", "newhu_glass_telemetry")
-    shell("settings", "put", "global", "newhu_glass_telemetry", "1")
-    shell("settings", "put", "global", "newhu_glass_detailed_trace", "0" if args.minimal_optics_trace else "1")
+    previous_detailed = shell("settings", "get", "global", "liquid_glass_detailed_trace")
+    previous_telemetry = shell("settings", "get", "global", "liquid_glass_telemetry")
+    shell("settings", "put", "global", "liquid_glass_telemetry", "1")
+    shell("settings", "put", "global", "liquid_glass_detailed_trace", "0" if args.minimal_optics_trace else "1")
     # Register cleanup before navigation; failed/cancelled runs must restore the
     # diagnostic preference too. The rendering/animation settings never change.
     import atexit
     def restore_detailed():
         if previous_detailed == "null":
-            shell("settings", "delete", "global", "newhu_glass_detailed_trace")
+            shell("settings", "delete", "global", "liquid_glass_detailed_trace")
         else:
-            shell("settings", "put", "global", "newhu_glass_detailed_trace", previous_detailed)
+            shell("settings", "put", "global", "liquid_glass_detailed_trace", previous_detailed)
         if previous_telemetry == "null":
-            shell("settings", "delete", "global", "newhu_glass_telemetry")
+            shell("settings", "delete", "global", "liquid_glass_telemetry")
         else:
-            shell("settings", "put", "global", "newhu_glass_telemetry", previous_telemetry)
+            shell("settings", "put", "global", "liquid_glass_telemetry", previous_telemetry)
     atexit.register(restore_detailed)
     pkg = ROOT / "example/node_modules/@luckylca/react-native-liquid-glass"
     bundle_verification = (None if args.source_manifest else
@@ -147,7 +147,7 @@ def main():
         "package_source_sha256": source_hashes,
         "bundle_verification": bundle_verification,
         "page_sha256": digest(ROOT / "example/PerfBenchmarkPage.tsx"),
-        "global_telemetry": shell("settings", "get", "global", "newhu_glass_telemetry"),
+        "global_telemetry": shell("settings", "get", "global", "liquid_glass_telemetry"),
         "detailed_optics_trace": not args.minimal_optics_trace,
         "input": "ADB synthetic fling; no physical-finger claim", "scenarios": scenarios,
     }, indent=2), encoding="utf-8")

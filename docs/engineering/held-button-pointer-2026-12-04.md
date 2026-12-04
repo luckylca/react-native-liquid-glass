@@ -32,7 +32,7 @@ share the native button transform rather than a generic shader-only press.
 
 Default-size rest appearances are preserved; no blur, refraction, optical
 insets or spring constants change. The FAB radius follows its requested size.
-NewHu consumes the updated package pin without application code changes.
+Consumers import the updated components without application-side touch workarounds.
 
 ## Regression checks
 

@@ -42,7 +42,7 @@ test('the package source contains no HyperOS or ColorOS theme implementation', (
     assert.deepEqual(offenders, []);
 });
 
-test('the package source has no NewHu business imports', () => {
+test('the package source has no consumer application imports', () => {
     const banned = [/@\/src\//, /from ['"]\.\.\/\.\.\/\.\.\//];
     const offenders: string[] = [];
     for (const file of files) {

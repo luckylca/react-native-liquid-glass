@@ -2,7 +2,6 @@ import { requireNativeViewManager } from 'expo-modules-core';
 import React from 'react';
 import { Platform, processColor } from 'react-native';
 import type { ColorValue, View, ViewProps } from 'react-native';
-import { LiquidGlassProvider, LiquidGlassView } from 'liquid-glass-kit';
 import type { GlassOpticsModel } from './types';
 
 export interface GlassCaptureSourceProps extends ViewProps {
@@ -123,17 +122,15 @@ type NativeGlassManagerProps = Omit<NativeGlassSurfaceProps, 'tint' | 'surfaceCo
     toggleSolidBackdropColor?: ReturnType<typeof processColor>;
 };
 
-export const LegacyGlassSurfaceView = LiquidGlassView as React.ComponentType<NativeGlassSurfaceProps>;
-export const LegacyGlassCaptureSource = LiquidGlassProvider as React.ComponentType<GlassCaptureSourceProps>;
-export const CoreGlassCaptureSource: React.ComponentType<GlassCaptureSourceProps> | null = Platform.OS === 'android'
-    ? requireNativeViewManager<GlassCaptureSourceProps>('NewHuLiquidGlassCore', 'GlassCaptureSource')
+export const NativeGlassCaptureSource: React.ComponentType<GlassCaptureSourceProps> | null = Platform.OS === 'android'
+    ? requireNativeViewManager<GlassCaptureSourceProps>('LiquidGlass', 'GlassCaptureSource')
     : null;
-const CoreGlassSurfaceManager: React.ComponentType<NativeGlassManagerProps & React.RefAttributes<View>> | null = Platform.OS === 'android'
-    ? requireNativeViewManager<NativeGlassManagerProps & React.RefAttributes<View>>('NewHuLiquidGlassCore', 'GlassSurface')
+const NativeGlassSurfaceManager: React.ComponentType<NativeGlassManagerProps & React.RefAttributes<View>> | null = Platform.OS === 'android'
+    ? requireNativeViewManager<NativeGlassManagerProps & React.RefAttributes<View>>('LiquidGlass', 'GlassSurface')
     : null;
-export const CoreGlassSurfaceView = CoreGlassSurfaceManager
-    ? React.forwardRef<View, NativeGlassSurfaceProps>(function CoreGlassSurfaceView({ tint, highlightColor, ...props }, ref) {
-    return React.createElement(CoreGlassSurfaceManager, {
+export const NativeGlassSurfaceView = NativeGlassSurfaceManager
+    ? React.forwardRef<View, NativeGlassSurfaceProps>(function NativeGlassSurfaceView({ tint, highlightColor, ...props }, ref) {
+    return React.createElement(NativeGlassSurfaceManager, {
         ref,
         ...props,
         tint: tint != null ? processColor(tint) ?? undefined : undefined,

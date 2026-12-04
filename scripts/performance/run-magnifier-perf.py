@@ -15,7 +15,7 @@ import xml.etree.ElementTree as ET
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--device', required=True)
-    parser.add_argument('--package', default='com.newhu.liquidglassdemo')
+    parser.add_argument('--package', default='io.github.luckylca.liquidglass.showcase')
     parser.add_argument('--route-label', default='Magnifier')
     parser.add_argument('--output', required=True, type=Path)
     parser.add_argument('--trace-processor', required=True)

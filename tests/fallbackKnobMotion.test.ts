@@ -1,3 +1,4 @@
+import { surfaceSource } from './readSurfaceSource';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -39,7 +40,7 @@ test('value-driven controls wire the local renderer animation without replacing 
 });
 
 test('GlassSurface applies fallback transforms on the local path only', () => {
-    const source = readFileSync(path.join(sourceRoot, 'GlassSurface.tsx'), 'utf8');
+    const source = surfaceSource;
     const localBranch = source.match(/if \(resolvedRenderMode === 'local' \|\| !host \|\| !scopeActive\) \{[\s\S]*?\n    \}/u)?.[0];
     assert.ok(localBranch, 'local GlassSurface branch should be present');
     assert.match(localBranch, /fallbackAnimatedStyle=\{fallbackAnimatedStyle\}/u);

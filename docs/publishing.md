@@ -4,7 +4,7 @@
 
 The npm package name is `@luckylca/react-native-liquid-glass`; the GitHub repository is `luckylca/react-native-liquid-glass`. Publish it from the npm account that owns the `@luckylca` scope.
 
-The source version is `0.2.0`, the license is `MIT`, and `publishConfig` targets `https://registry.npmjs.org/` with public access. Check the registry for existing versions before each release.
+The source version is `0.3.0`, the license is `MIT`, and `publishConfig` targets `https://registry.npmjs.org/` with public access. Check the registry for existing versions before each release.
 
 ## 1. Validate and create the archive
 
@@ -16,7 +16,7 @@ npm run check:release
 npm pack
 ```
 
-`check:release` runs TypeScript, unit tests and an archive preview. `prepack` builds CommonJS, ESM and declarations; `npm pack` then produces `luckylca-react-native-liquid-glass-0.2.0.tgz` using the final package name and version.
+`check:release` runs TypeScript, unit tests and an archive preview. `prepack` builds CommonJS, ESM and declarations; `npm pack` then produces `luckylca-react-native-liquid-glass-0.3.0.tgz` using the final package name and version.
 
 Inspect the archive before publishing: it should contain source, generated entry points, declarations, LICENSE and documentation. It must exclude node_modules, native build output, APKs and local captures. For this package, the `files` allowlist defines the published contents.
 
@@ -44,8 +44,8 @@ Use your own npm account and complete its browser / two-factor prompts. Do not p
 After confirming the final npm name, choose a version that has not been published under that name, rebuild the archive and publish it:
 
 ```sh
-npm publish ./luckylca-react-native-liquid-glass-0.2.0.tgz --access public --registry=https://registry.npmjs.org/
-npm view @luckylca/react-native-liquid-glass@0.2.0 version license dist.integrity --registry=https://registry.npmjs.org/
+npm publish ./luckylca-react-native-liquid-glass-0.3.0.tgz --access public --registry=https://registry.npmjs.org/
+npm view @luckylca/react-native-liquid-glass@0.3.0 version license dist.integrity --registry=https://registry.npmjs.org/
 ```
 
 Replace the archive and package names if the npm name changes. A registry name and version identify one immutable release; subsequent releases need a new version. Commit version and lockfile changes, and publish only an archive built from the intended release commit.
@@ -54,7 +54,7 @@ Replace the archive and package names if the npm name changes. A registry name a
 
 npm 包名为 `@luckylca/react-native-liquid-glass`，GitHub 仓库为 `luckylca/react-native-liquid-glass`。使用拥有 `@luckylca` scope 的 npm 账号发布，每次发布前先查询 registry 中的现有版本。
 
-当前版本为 `0.2.0`，采用 MIT。已移除阻止发布的 `private` 配置，并指定官方 npm registry 和 public 访问方式。
+当前版本为 `0.3.0`，采用 MIT。已移除阻止发布的 `private` 配置，并指定官方 npm registry 和 public 访问方式。
 
 1. 在组件仓库运行 `npm ci`、`npm run check:release`、`npm pack`，生成 `.tgz` 安装包。
 2. 将安装包安装到示例项目，运行示例类型检查；原生改动还需构建验证。
@@ -66,11 +66,11 @@ npm 包名为 `@luckylca/react-native-liquid-glass`，GitHub 仓库为 `luckylca
 
 ## Liquid Glass package contents
 
-The archive also includes `android/`, `android-core/`, the Expo config plugin, `expo-module.config.json`, compatibility patches and the `liquid-glass-patch` CLI. Consumers must apply the patches from their own project root and rebuild the native application. Performance and QA tooling stays in the repository and is not shipped in the npm archive.
+The archive includes the Android adapter, native engine, Expo config plugin and module registration. Install the package and its native peers, add the Expo plugin and rebuild the application. Performance and QA tools stay in the repository.
 
 ## Dependency validation / 依赖验证
 
-The peer ranges accept React Native 0.81–0.85, Reanimated 4.1–4.3, Worklets 0.5–0.8 and Skia 2.x. These ranges must still be combined according to the animation packages' compatibility requirements; see the README table. The legacy patch target remains `liquid-glass-kit@1.0.0`.
+The peer ranges accept React Native 0.81–0.85, Reanimated 4.1–4.3, Worklets 0.5–0.8 and Skia 2.x. These ranges must still be combined according to the animation packages' compatibility requirements; see the README table.
 
 Release preparation checked two combinations:
 

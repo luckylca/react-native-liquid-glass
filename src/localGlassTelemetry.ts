@@ -23,19 +23,16 @@ export type LocalGlassTelemetrySnapshot = {
 };
 
 interface NativeLocalGlassTelemetryModule {
-    setPerformanceTelemetryEnabled(enabled: boolean): Promise<void>;
+    setLocalPerformanceTelemetryEnabled(enabled: boolean): Promise<void>;
     setHardwareLayerExperimentEnabled(enabled: boolean): Promise<void>;
-    getPerformanceTelemetry(): Promise<Pick<LocalGlassTelemetrySnapshot,
+    getLocalPerformanceTelemetry(): Promise<Pick<LocalGlassTelemetrySnapshot,
         'mountedNativeViewCount' | 'nativeOnDrawCount' | 'nativeInvalidateCount' | 'materialApplyCount' |
         'runtimeShaderCreateCount' | 'runtimeShaderReuseCount' | 'uniformUpdateCount' |
         'sizeUniformUpdateCount' | 'materialUniformUpdateCount'>>;
 }
 
 const nativeTelemetryModule = Platform.OS === 'android'
-    ? requireNativeModule<NativeLocalGlassTelemetryModule>('ExpoLocalGlass')
-    : null;
-const coreNativeTelemetryModule = Platform.OS === 'android'
-    ? requireNativeModule<NativeLocalGlassTelemetryModule>('ExpoLocalGlassEngine')
+    ? requireNativeModule<NativeLocalGlassTelemetryModule>('LiquidGlass')
     : null;
 
 export function getLocalGlassNativeEngine() {
@@ -88,11 +85,8 @@ export function setLocalGlassTelemetryEnabled(next: boolean) {
             materialUniformUpdateCount: 0,
         };
     }
-    void nativeTelemetryModule?.setPerformanceTelemetryEnabled(next).catch((error) => {
+    void nativeTelemetryModule?.setLocalPerformanceTelemetryEnabled(next).catch((error) => {
         console.warn('[LiquidGlass] Native Local Glass telemetry unavailable.', error);
-    });
-    void coreNativeTelemetryModule?.setPerformanceTelemetryEnabled(next).catch((error) => {
-        console.warn('[LiquidGlass] Core Local Glass telemetry unavailable.', error);
     });
 }
 
@@ -100,9 +94,6 @@ export function setLocalGlassTelemetryEnabled(next: boolean) {
 export function setLocalGlassHardwareLayerExperimentEnabled(next: boolean) {
     void nativeTelemetryModule?.setHardwareLayerExperimentEnabled(next).catch((error) => {
         console.warn('[LiquidGlass] Local Glass hardware layer experiment unavailable.', error);
-    });
-    void coreNativeTelemetryModule?.setHardwareLayerExperimentEnabled(next).catch((error) => {
-        console.warn('[LiquidGlass] Core Local Glass hardware layer experiment unavailable.', error);
     });
 }
 
@@ -132,7 +123,7 @@ export function setLocalGlassVisibleItemCount(count: number) {
 
 export async function getLocalGlassTelemetry(): Promise<LocalGlassTelemetrySnapshot | null> {
     if (!enabled) return null;
-    const nativeModule = getGlassRuntime().engine === 'core' ? coreNativeTelemetryModule : nativeTelemetryModule;
-    const native = await nativeModule?.getPerformanceTelemetry();
+    const nativeModule = nativeTelemetryModule;
+    const native = await nativeModule?.getLocalPerformanceTelemetry();
     return { ...snapshot, ...native };
 }

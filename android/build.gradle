@@ -3,17 +3,17 @@ plugins {
   id 'expo-module-gradle-plugin'
 }
 
-group = 'expo.modules.localglass'
-version = '1.0.0'
+group = 'expo.modules.liquidglass'
+version = '0.3.0'
 
 dependencies {
   implementation project(':liquidglass-core')
 }
 
 android {
-  namespace "expo.modules.localglass"
+  namespace "expo.modules.liquidglass"
   defaultConfig {
     versionCode 1
-    versionName "1.0.0"
+    versionName "0.3.0"
   }
 }

@@ -4,7 +4,7 @@ plugins {
 }
 
 android {
-    namespace "com.newhu.liquidglass.coremodule"
+    namespace "io.github.luckylca.liquidglass.coremodule"
     compileSdk 36
 
     defaultConfig {

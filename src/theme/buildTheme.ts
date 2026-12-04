@@ -38,7 +38,7 @@ const glass: GlassTokens = {
         noiseStrength: 0.014,
     },
     materials: {
-        // Reference-Parity profiles map each NewHu role to the closest upstream component.
+        // Reference-Parity profiles map each semantic role to the closest upstream component.
         // Their signed refraction values use the WebGL shader's screenCoord + amount * outwardNormal convention.
         surface: { opticsModel: 'referenceParity', referenceHighlightStyle: 'default', radius: 20, opacity: 0.86, blurRadius: 2, refractionHeight: 12, refractionAmount: -24, saturation: 1.5, chromaticAberration: 0, highlightAlpha: 0.5, highlightWidth: 0.5, shadowOpacity: 0.1, shadowRadius: 24, shadowOffsetY: 4 },
         card: { opticsModel: 'referenceParity', referenceHighlightStyle: 'default', radius: 20, opacity: 1, blurRadius: 2, refractionHeight: 12, refractionAmount: -24, saturation: 1.5, chromaticAberration: 1, highlightAlpha: 0.5, highlightWidth: 0.5, highlightAngle: 45, highlightFalloff: 1, tintAlpha: 0, surfaceColor: { light: 'rgba(0,0,0,0)', dark: 'rgba(0,0,0,0)' }, innerShadowStrength: 0, shadowOpacity: 0.1, shadowRadius: 24, shadowOffsetY: 4 },

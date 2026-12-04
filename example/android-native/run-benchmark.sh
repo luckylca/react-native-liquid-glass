@@ -78,12 +78,12 @@ run=1
 while [ "$run" -le "$runs" ]; do
     output="$run_root/run-$run"
     mkdir -p "$output"
-    "$adb" -s "$serial" shell am force-stop com.newhu.liquidglass.nativebenchmark
+    "$adb" -s "$serial" shell am force-stop io.github.luckylca.liquidglass.nativebenchmark
     "$adb" -s "$serial" shell dumpsys thermalservice > "$output/thermal-before.txt"
-    "$adb" -s "$serial" shell dumpsys gfxinfo com.newhu.liquidglass.nativebenchmark reset > "$output/gfxinfo-reset.txt"
+    "$adb" -s "$serial" shell dumpsys gfxinfo io.github.luckylca.liquidglass.nativebenchmark reset > "$output/gfxinfo-reset.txt"
     "$adb" -s "$serial" logcat -c
     "$adb" -s "$serial" shell am start \
-        -n com.newhu.liquidglass.nativebenchmark/.MainActivity \
+        -n io.github.luckylca.liquidglass.nativebenchmark/.MainActivity \
         --ei count "$count" \
         --es backdrop "$backdrop" \
         --ez local "$local_enabled" \
@@ -102,8 +102,8 @@ while [ "$run" -le "$runs" ]; do
         sleep "$wait_seconds"
     fi
     "$adb" -s "$serial" logcat -d -s LiquidGlassNative:I LiquidGlassPerf:I > "$output/logcat.txt"
-    "$adb" -s "$serial" shell dumpsys gfxinfo com.newhu.liquidglass.nativebenchmark > "$output/gfxinfo.txt"
-    "$adb" -s "$serial" shell dumpsys gfxinfo com.newhu.liquidglass.nativebenchmark framestats > "$output/framestats.txt"
+    "$adb" -s "$serial" shell dumpsys gfxinfo io.github.luckylca.liquidglass.nativebenchmark > "$output/gfxinfo.txt"
+    "$adb" -s "$serial" shell dumpsys gfxinfo io.github.luckylca.liquidglass.nativebenchmark framestats > "$output/framestats.txt"
     "$adb" -s "$serial" shell dumpsys thermalservice > "$output/thermal-after.txt"
     if ! rg -q '\[GLASS_NATIVE_FINISH\]' "$output/logcat.txt"; then
         printf 'benchmark did not finish: %s\n' "$output" >&2

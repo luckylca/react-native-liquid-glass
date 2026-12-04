@@ -1,6 +1,5 @@
 import { requireNativeModule } from 'expo-modules-core';
 import { Platform } from 'react-native';
-import { getGlassNativeEngine } from './glassNativeEngine';
 
 export interface LiquidGlassPerformanceStats {
     [key: string]: number;
@@ -70,15 +69,12 @@ interface LiquidGlassPerformanceNativeModule {
     getPerformanceStats(): Promise<LiquidGlassPerformanceStats>;
 }
 
-const nativeModule = Platform.OS === 'android'
-    ? requireNativeModule<LiquidGlassPerformanceNativeModule>('ExpoLiquidGlassProvider')
-    : null;
 const coreNativeModule = Platform.OS === 'android'
-    ? requireNativeModule<LiquidGlassPerformanceNativeModule>('NewHuLiquidGlassCore')
+    ? requireNativeModule<LiquidGlassPerformanceNativeModule>('LiquidGlass')
     : null;
 
 function activeModule() {
-    return getGlassNativeEngine() === 'core' ? coreNativeModule : nativeModule;
+    return coreNativeModule;
 }
 
 export function setLiquidGlassPerformanceTelemetryEnabled(enabled: boolean) {

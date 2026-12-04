@@ -1,6 +1,5 @@
 import { requireNativeModule } from 'expo-modules-core';
 import { Platform } from 'react-native';
-import { getGlassNativeEngine } from './glassNativeEngine';
 
 type CaptureMode = 'oneShot' | 'frozen' | 'live';
 
@@ -13,16 +12,13 @@ interface LiquidGlassControllerNativeModule {
     setSharedPassProbe?(enabled: boolean): void;
 }
 
-const nativeModule = Platform.OS === 'android'
-    ? requireNativeModule<LiquidGlassControllerNativeModule>('ExpoLiquidGlassProvider')
-    : null;
 const coreNativeModule = Platform.OS === 'android'
-    ? requireNativeModule<LiquidGlassControllerNativeModule>('NewHuLiquidGlassCore')
+    ? requireNativeModule<LiquidGlassControllerNativeModule>('LiquidGlass')
     : null;
 
 function setCaptureMode(providerId: string | null, mode: CaptureMode) {
     if (!providerId) return;
-    const module = getGlassNativeEngine() === 'core' ? coreNativeModule : nativeModule;
+    const module = coreNativeModule;
     module?.setCaptureMode(providerId, mode);
 }
 
@@ -54,7 +50,7 @@ export function setSharedPassProbe(enabled: boolean) {
 
 function prepareFrozenBackdrop(providerId: string | null, blurRadiusDp: number) {
     if (!providerId) return;
-    const module = getGlassNativeEngine() === 'core' ? coreNativeModule : nativeModule;
+    const module = coreNativeModule;
     module?.prepareFrozenBackdrop(providerId, blurRadiusDp);
 }
 

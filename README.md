@@ -2,7 +2,7 @@
 
 A Liquid Glass UI library for React Native: optical materials, animated controls, theme tokens and page templates, powered by a native Android backdrop renderer.
 
-**Package:** `@luckylca/react-native-liquid-glass` · **Version:** 0.2.0
+**Package:** `@luckylca/react-native-liquid-glass` · **Version:** 0.3.0
 
 **English** | [简体中文](README.zh-CN.md)
 
@@ -73,7 +73,6 @@ The development baseline is Expo SDK 54 and the React Native New Architecture.
 | Safe Area Context | `^5.6.0` |
 | React Native Skia | `>=2.2 <3` / `2.2.12` |
 | Expo Modules Core / Haptics | `^3.0.0` / `^15.0.8` |
-| liquid-glass-kit | `1.0.0`, with the compatibility patches included in this package |
 
 The library also uses Expo config plugins, Expo vector icons, FlashList and SVG. See [package.json](package.json) for exact ranges. FlashList and SVG are required peers used by the public component entry points. Choose matching animation peers using the combinations below.
 
@@ -85,7 +84,7 @@ The library also uses Expo config plugins, Expo vector icons, FlashList and SVG.
 | 4.2.x | 0.7.x or 0.8.x | 2.x |
 | 4.3.x | 0.8.x | 2.x |
 
-Peer ranges allow React Native 0.81–0.85. The device demo and performance measurements use the pinned Expo 54 / React Native 0.81.5 baseline; the range is not a native test matrix for every host. Choose versions supported by your Expo SDK and by the animation packages together. Skia 2.10+ requires Worklets 0.7+. `liquid-glass-kit` stays at 1.0.0 because its compatibility patches target that source version.
+Peer ranges allow React Native 0.81–0.85. The device demo and performance measurements use the pinned Expo 54 / React Native 0.81.5 baseline; the range is not a native test matrix for every host. Choose versions supported by your Expo SDK and by the animation packages together. Skia 2.10+ requires Worklets 0.7+.
 
 ## Install
 
@@ -93,32 +92,20 @@ Peer ranges allow React Native 0.81–0.85. The device demo and performance meas
 npm install @luckylca/react-native-liquid-glass
 ```
 
-Install the native peers and configure the Expo plugin and compatibility patches below.
+Install the native peers and configure the Expo plugin below.
 
-### Build from source
+### Native dependencies
 
-Build an archive from this repository, then install it in your project:
-
-```sh
-git clone https://github.com/luckylca/react-native-liquid-glass.git
-cd react-native-liquid-glass
-npm ci
-npm run typecheck
-npm test
-npm pack
-```
-
-`npm pack` builds CommonJS, ESM and TypeScript declarations and creates `luckylca-react-native-liquid-glass-0.2.0.tgz`. In an existing Expo SDK 54 project:
+For an Expo SDK 54 project:
 
 ```sh
-npm install /absolute/path/luckylca-react-native-liquid-glass-0.2.0.tgz
 npx expo install react-native-gesture-handler react-native-safe-area-context expo-haptics expo-font @expo/vector-icons react-native-svg
-npm install react-native-reanimated@~4.1.1 react-native-worklets@0.5.1 @shopify/react-native-skia@2.2.12 @shopify/flash-list@2.3.2 liquid-glass-kit@1.0.0 expo-modules-core@^3.0.0 @expo/config-plugins@^54.0.0
+npm install react-native-reanimated@~4.1.1 react-native-worklets@0.5.1 @shopify/react-native-skia@2.2.12 @shopify/flash-list@2.3.2 expo-modules-core@^3.0.0 @expo/config-plugins@^54.0.0
 ```
 
 For a non-Expo application, install Expo Modules first and configure the native peers. Android builds use JDK 17 and Android SDK 36.
 
-### Expo plugin and compatibility patches
+### Expo plugin
 
 Merge this into the consuming project's `app.json`:
 
@@ -133,14 +120,11 @@ Merge this into the consuming project's `app.json`:
 
 The config plugin links the bundled `android-core` as `:liquidglass-core`; Expo Modules autolinking handles the React Native adapter.
 
-The package does not run its own postinstall. After installation, run from the consuming project root:
+Rebuild the native application after installing the package:
 
 ```sh
-npx --no-install liquid-glass-patch .
 npx expo run:android
 ```
-
-You can merge `"postinstall": "liquid-glass-patch ."` into the project's existing scripts. The patch runner requires Git and `liquid-glass-kit@1.0.0`, detects already-applied patches and reports version drift. Rebuild the native app after changing native code or plugin configuration.
 
 ## Quick start
 
@@ -268,12 +252,11 @@ node -e "require('fs').mkdirSync('example/vendor',{recursive:true})"
 npm pack --pack-destination example/vendor
 cd example
 npm install
-npx --no-install liquid-glass-patch .
 npm run typecheck
 npx expo run:android
 ```
 
-The example consumes the archive through the public API. After changing the library, repack it and run `npm install ./vendor/luckylca-react-native-liquid-glass-0.2.0.tgz` inside `example`. See the [example guide](example/README.md) for release bundle updates.
+The example consumes the archive through the public API. After changing the library, repack it and run `npm install ./vendor/luckylca-react-native-liquid-glass-0.3.0.tgz` inside `example`. See the [example guide](example/README.md) for release bundle updates.
 
 ```sh
 # Library checks
@@ -298,6 +281,10 @@ Use `gradlew.bat` on Windows. Performance and interaction verification scripts l
 - `android/`: Expo Modules adapter.
 - `example/`: Expo and native examples.
 - `tests/`, `scripts/`, `docs/`: regression tests, tooling and engineering documentation.
+
+## Architecture
+
+Android uses the bundled native renderer through one Expo module. Components select local materials and platform fallbacks automatically. See the [renderer architecture](docs/architecture.md) for the source map and [0.3 migration guide](docs/migration-0.3.md) for existing installations.
 
 ## Publishing
 

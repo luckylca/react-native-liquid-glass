@@ -1,10 +1,10 @@
 import { Canvas, Fill, Shader, Skia } from '@shopify/react-native-skia';
 import { requireNativeViewManager } from 'expo-modules-core';
-import React, { memo, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import React, { memo, useEffect, useMemo, useState } from 'react';
 import { Platform, StyleSheet, View } from 'react-native';
 import type { LayoutChangeEvent, ViewProps } from 'react-native';
 import type { GlassMaterialTokens, GlassTokens } from './types';
-import { getLocalGlassNativeEngine, registerLocalGlassMaterial, subscribeLocalGlassNativeEngine } from './localGlassTelemetry';
+import { registerLocalGlassMaterial,  } from './localGlassTelemetry';
 import { getSurfaceRendererPolicy } from './surfaceRendererPolicy';
 import type { GlassSurfaceRole } from './surfaceRendererPolicy';
 
@@ -86,10 +86,7 @@ export type ResolvedLocalGlassMaterial = {
 type NativeLocalGlassMaterialProps = ViewProps & ResolvedLocalGlassMaterial;
 
 const NativeLocalGlassView: React.ComponentType<NativeLocalGlassMaterialProps> | null = Platform.OS === 'android'
-    ? requireNativeViewManager<NativeLocalGlassMaterialProps>('ExpoLocalGlass', 'LocalGlassMaterial')
-    : null;
-const NativeLocalGlassEngineView: React.ComponentType<NativeLocalGlassMaterialProps> | null = Platform.OS === 'android'
-    ? requireNativeViewManager<NativeLocalGlassMaterialProps>('ExpoLocalGlassEngine', 'LocalGlassMaterial')
+    ? requireNativeViewManager<NativeLocalGlassMaterialProps>('LiquidGlass', 'LocalGlassMaterial')
     : null;
 
 const resolvedMaterialCache = new Map<string, ResolvedLocalGlassMaterial>();
@@ -182,10 +179,7 @@ function NativeLocalGlassRenderer({
     dark: boolean;
     resolved: ResolvedLocalGlassMaterial;
 }) {
-    const engine = useSyncExternalStore(subscribeLocalGlassNativeEngine, getLocalGlassNativeEngine, getLocalGlassNativeEngine);
-    const NativeView = engine === 'core'
-        ? NativeLocalGlassEngineView ?? NativeLocalGlassView
-        : NativeLocalGlassView;
+    const NativeView = NativeLocalGlassView;
     useEffect(() => NativeView ? registerLocalGlassMaterial('native') : undefined, [NativeView]);
     if (!NativeView) {
         return <SkiaLocalGlassRenderer tokens={tokens} material={material} dark={dark} resolved={resolved} />;
@@ -253,7 +247,7 @@ export const LocalGlassMaterial = memo(function LocalGlassMaterial({
     const renderer = getSurfaceRendererPolicy(surfaceRole);
     const supportsNativeRenderer = Platform.OS === 'android'
         && Number(Platform.Version) >= 33
-        && (NativeLocalGlassView !== null || NativeLocalGlassEngineView !== null);
+        && NativeLocalGlassView !== null;
 
     if (supportsNativeRenderer && renderer === 'native') {
         return <NativeLocalGlassRenderer tokens={tokens} material={material} dark={dark} resolved={resolved} />;

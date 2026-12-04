@@ -17,7 +17,7 @@ FRAME_PRESENTATIONS_SQL = """
     FROM actual_frame_timeline_slice a
     LEFT JOIN actual_frame_timeline_slice d
       ON d.display_frame_token=a.display_frame_token AND d.layer_name IS NULL
-    WHERE a.layer_name LIKE '%com.newhu.liquidglassdemo.MainActivity%' ORDER BY a.ts;
+    WHERE a.layer_name LIKE '%io.github.luckylca.liquidglass.showcase.MainActivity%' ORDER BY a.ts;
 """
 
 
@@ -85,7 +85,7 @@ def analyze(processor, case):
     gesture = json.loads((case / "gesture.json").read_text(encoding="utf-8"))
     offsets = query(processor, case, "offsets", """
         SELECT t.name,c.ts,c.value FROM counter c JOIN counter_track t ON t.id=c.track_id
-        WHERE t.name LIKE 'NewHu.EffectiveScroll.%.nativeOffsetY' ORDER BY c.ts;
+        WHERE t.name LIKE 'LiquidGlass.EffectiveScroll.%.nativeOffsetY' ORDER BY c.ts;
     """)
     # An app SurfaceFrame ends when its buffer is ready, which can precede the
     # display's presentation by several VSyncs (especially Buffer Stuffing).
