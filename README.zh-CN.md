@@ -27,19 +27,19 @@
 
 按钮、开关、滑块、标签透镜与对话框选项。
 
-<video src="https://github.com/user-attachments/assets/10f43425-1b92-4396-a42b-f646a903f134" controls width="360"></video>
+https://github.com/user-attachments/assets/10f43425-1b92-4396-a42b-f646a903f134
 
 ### 2. 常用控件 · 106 秒
 
 开关和滑块拖动、分段切换、提示操作、实际输入、搜索、菜单、面板与数字滚轮惯性。
 
-<video src="https://github.com/user-attachments/assets/bdba629b-ffcd-4a2e-aaa4-93202340ab76" controls width="360"></video>
+https://github.com/user-attachments/assets/bdba629b-ffcd-4a2e-aaa4-93202340ab76
 
 ### 3. 光学与性能 · 42 秒
 
 实时放大镜、自适应亮度、渐变模糊、玻璃游乐场，以及 24 个混合模块 / 40 张光学卡片的快速滚动。
 
-<video src="https://github.com/user-attachments/assets/191aea13-1908-41a0-993b-d4ce5f7d5b1c" controls width="360"></video>
+https://github.com/user-attachments/assets/191aea13-1908-41a0-993b-d4ce5f7d5b1c
 
 [录制说明与性能测量](docs/demo.md)
 

@@ -26,19 +26,19 @@ Three real-device clips with English UI, fast held movement and release springs.
 
 Buttons, switches, sliders, tab lenses and dialog actions.
 
-<video src="https://github.com/user-attachments/assets/10f43425-1b92-4396-a42b-f646a903f134" controls width="360"></video>
+https://github.com/user-attachments/assets/10f43425-1b92-4396-a42b-f646a903f134
 
 ### 2. Everyday Controls / 106s
 
 Switch and slider dragging, segmented selection, toast actions, text entry, search, menus, sheets and number-wheel inertia.
 
-<video src="https://github.com/user-attachments/assets/bdba629b-ffcd-4a2e-aaa4-93202340ab76" controls width="360"></video>
+https://github.com/user-attachments/assets/bdba629b-ffcd-4a2e-aaa4-93202340ab76
 
 ### 3. Optics and Performance / 42s
 
 Live magnifier, adaptive luminance, progressive blur, glass playground and fast scrolling with 24 modules / 40 cards.
 
-<video src="https://github.com/user-attachments/assets/191aea13-1908-41a0-993b-d4ce5f7d5b1c" controls width="360"></video>
+https://github.com/user-attachments/assets/191aea13-1908-41a0-993b-d4ce5f7d5b1c
 
 [Recording details and measurements](docs/demo.md)
 
