@@ -2,9 +2,9 @@
 
 ## Current package status
 
-The npm package name is `@luckylca/react-native-liquid-glass`; the GitHub repository remains `luckylca/react-native-liquid-glass`. This scoped name returned 404 from the official registry on 2026-12-04. Publish it from the npm account that owns the `@luckylca` scope.
+The npm package name is `@luckylca/react-native-liquid-glass`; the GitHub repository is `luckylca/react-native-liquid-glass`. Publish it from the npm account that owns the `@luckylca` scope.
 
-The source version is `0.2.0`, the license is `MIT`, and `publishConfig` targets `https://registry.npmjs.org/` with public access. Registry publication has not been performed as part of this preparation.
+The source version is `0.2.0`, the license is `MIT`, and `publishConfig` targets `https://registry.npmjs.org/` with public access. Check the registry for existing versions before each release.
 
 ## 1. Validate and create the archive
 
@@ -52,7 +52,7 @@ Replace the archive and package names if the npm name changes. A registry name a
 
 ## 中文操作说明
 
-npm 包名为 `@luckylca/react-native-liquid-glass`，GitHub 仓库名称保持不变。该包名在 2026-12-04 的查询中返回 404，需要使用拥有 `@luckylca` scope 的 npm 账号发布。
+npm 包名为 `@luckylca/react-native-liquid-glass`，GitHub 仓库为 `luckylca/react-native-liquid-glass`。使用拥有 `@luckylca` scope 的 npm 账号发布，每次发布前先查询 registry 中的现有版本。
 
 当前版本为 `0.2.0`，采用 MIT。已移除阻止发布的 `private` 配置，并指定官方 npm registry 和 public 访问方式。
 

@@ -87,7 +87,15 @@ The library also uses Expo config plugins, Expo vector icons, FlashList and SVG.
 
 Peer ranges allow React Native 0.81–0.85. The device demo and performance measurements use the pinned Expo 54 / React Native 0.81.5 baseline; the range is not a native test matrix for every host. Choose versions supported by your Expo SDK and by the animation packages together. Skia 2.10+ requires Worklets 0.7+. `liquid-glass-kit` stays at 1.0.0 because its compatibility patches target that source version.
 
-## Install from source
+## Install
+
+```sh
+npm install @luckylca/react-native-liquid-glass
+```
+
+Install the native peers and configure the Expo plugin and compatibility patches below.
+
+### Build from source
 
 Build an archive from this repository, then install it in your project:
 

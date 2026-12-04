@@ -90,7 +90,15 @@ https://github.com/user-attachments/assets/191aea13-1908-41a0-993b-d4ce5f7d5b1c
 
 Peer 范围允许 React Native 0.81–0.85。真机演示与性能测量使用固定的 Expo 54 / React Native 0.81.5 基线，并非每种宿主版本的原生验收矩阵。请同时遵循 Expo SDK 和动画库的版本组合要求。Skia 2.10+ 需要 Worklets 0.7+；`liquid-glass-kit` 保持 1.0.0，因为兼容补丁针对该版本源码。
 
-## 安装源码版本
+## 安装
+
+```sh
+npm install @luckylca/react-native-liquid-glass
+```
+
+安装后按下文配置原生依赖、Expo 插件与兼容补丁。
+
+### 从源码构建
 
 从本仓库构建 tarball，再安装到自己的项目：
 
