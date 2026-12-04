@@ -25,8 +25,8 @@ import {
     getLiquidGlassPerformanceStats,
     setLiquidGlassPerformanceTelemetryEnabled,
     useLiquidGlassTheme,
-} from '@newhu/react-native-liquid-glass';
-import type { LiquidGlassPerformanceStats } from '@newhu/react-native-liquid-glass';
+} from 'react-native-liquid-glass';
+import type { LiquidGlassPerformanceStats } from 'react-native-liquid-glass';
 
 type ScenarioId = 'mixed' | 'cards' | 'animated';
 

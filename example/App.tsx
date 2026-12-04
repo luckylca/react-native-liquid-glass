@@ -32,8 +32,8 @@ import {
     Text,
     TopAppBar,
     useLiquidGlassTheme,
-} from '@newhu/react-native-liquid-glass';
-import type { ThemeMode } from '@newhu/react-native-liquid-glass';
+} from 'react-native-liquid-glass';
+import type { ThemeMode } from 'react-native-liquid-glass';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { ShowcaseApp } from './ShowcaseApp';
@@ -391,7 +391,7 @@ function Demo({ onExit }: { onExit?: () => void } = {}) {
 
             <Dialog
                 visible={dialog}
-                title="@newhu/react-native-liquid-glass"
+                title="react-native-liquid-glass"
                 summary="Liquid Glass 控件、主题、动效与原生渲染引擎，同一个包独立发布。"
                 closeOnClickModal
                 onClose={() => setDialog(false)}

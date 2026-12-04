@@ -62,7 +62,7 @@ test('package metadata is self-contained and every export points at a real file'
         ...manifest.devDependencies,
     };
     assert.equal('react-native-hyper-ui' in all, false);
-    assert.match(manifest.name, /^@newhu\/react-native-liquid-glass$/);
+    assert.equal(manifest.name, 'react-native-liquid-glass');
 
     for (const [key, target] of Object.entries(manifest.exports ?? {})) {
         assert.equal(/hyperos|coloros/i.test(key), false, `export ${key}`);

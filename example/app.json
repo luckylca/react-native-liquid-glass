@@ -13,7 +13,7 @@
       "bundleIdentifier": "com.newhu.liquidglassdemo"
     },
     "plugins": [
-      "@newhu/react-native-liquid-glass",
+      "react-native-liquid-glass",
       "./plugins/withShowcaseWallpaper"
     ]
   }

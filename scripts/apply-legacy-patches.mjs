@@ -6,7 +6,7 @@
  *
  *   npx --no-install liquid-glass-patch            # cwd is the consumer root
  *   npx --no-install liquid-glass-patch /path/app  # explicit consumer root
- *   node node_modules/@newhu/react-native-liquid-glass/scripts/apply-legacy-patches.mjs .
+ *   node node_modules/react-native-liquid-glass/scripts/apply-legacy-patches.mjs .
  *
  * Both the consumer root and this package's own location are resolved
  * independently: the patch files ship inside this package, while
@@ -14,7 +14,7 @@
  * Nothing here assumes the library sits under a particular host source tree,
  * so an npm tarball install works the same as a local file: dependency.
  *
- * The patches are ordered: the first carries the NewHu base integration on top
+ * The patches are ordered: the first carries the base integration on top
  * of the published package, the next two build on it, so they only apply in
  * this order and only once.
  *

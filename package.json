@@ -1,5 +1,5 @@
 {
-  "name": "@newhu/react-native-liquid-glass",
+  "name": "react-native-liquid-glass",
   "version": "0.2.0",
   "description": "Liquid Glass React Native UI library: glass components, theme, motion and the Android optical rendering engine.",
   "license": "UNLICENSED",
@@ -124,5 +124,13 @@
   },
   "overrides": {
     "expo": "~54.0.37"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/luckylca/react-native-liquid-glass.git"
+  },
+  "homepage": "https://github.com/luckylca/react-native-liquid-glass#readme",
+  "bugs": {
+    "url": "https://github.com/luckylca/react-native-liquid-glass/issues"
   }
 }

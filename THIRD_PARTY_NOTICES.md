@@ -8,7 +8,7 @@ from it is included here: the G2 corner construction, the circle-map refraction,
 the dispersion tap weights, the highlight and shadow falloff and the spring
 constants are reimplemented from the published mathematical behaviour in Kotlin,
 and no TypeScript, GLSL or AGSL source from that repository appears in this
-package or in `newhu-react-native-liquid-glass-*.tgz`.
+package or in `react-native-liquid-glass-*.tgz`.
 
 Pinned: `0b90f9fc1cea8c7e59825f9aff1cbb96674b5b80`
 Source: https://github.com/martin65536/liquid-glass-webgl

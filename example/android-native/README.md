@@ -1,16 +1,16 @@
 # Liquid Glass Native Benchmark
 
-This Android-only sample consumes the package's standalone `android-core` Android library. It does not start React Native, Expo, NewHu, or `liquid-glass-kit`.
+This Android-only sample consumes the package's standalone `android-core` Android library. It does not start React Native, Expo, or `liquid-glass-kit`.
 
 It presents a native `RecyclerView` with comment-like rows and package `LocalGlassView` cells, plus a backdrop `LiquidGlassView` title bar. `mode=live` samples the current route source. `mode=frozen` creates one RenderNode-backed frozen source with a 32 dp RenderEffect blur before the measured scroll.
 
 ## Build and run
 
 ```bash
-cd project/react-native-liquid-glass/example/android-native
+cd example/android-native
 ANDROID_HOME="$HOME/Library/Android/sdk" ./gradlew :app:assembleDebug
 adb install -r app/build/outputs/apk/debug/app-debug.apk
-adb shell am start -n com.newhu.liquidglass.nativebenchmark/.MainActivity --ei count 80 --es mode live
+# Launch the installed Liquid Glass Native Benchmark activity on the target device.
 ```
 
 The activity waits for initial layout, then performs one 12-second native scroll. The ViewHolder creates each row hierarchy once; binding only updates its text and avatar color. The scroll driver uses its own last target rather than querying the RecyclerView's current offset every frame. No `adb input swipe` or `adb input tap` is used. Save the `LiquidGlassNative` logcat output with the corresponding device `gfxinfo`, framestats, and Perfetto trace.
@@ -40,4 +40,4 @@ The activity reports P50/P90/P95/P99/worst FrameMetrics total, UI, RenderThread,
 
 ## Source boundary
 
-`android-core/build.gradle` builds only the package-owned `com.newhu.liquidglass` engine sources and AndroidX annotations. The Expo module and its React Native dependencies are not on the app compile classpath. Build the standalone library target with `./gradlew :liquidglass-core:assembleDebug` from this sample project.
+`android-core/build.gradle` builds only the package-owned engine sources and AndroidX annotations. The Expo module and its React Native dependencies are not on the app compile classpath. Build the standalone library target with `./gradlew :liquidglass-core:assembleDebug` from this sample project.

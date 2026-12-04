@@ -85,7 +85,7 @@ with every reference interaction frame.
 ```powershell
 npm pack --pack-destination example/vendor
 cd example
-npm install --offline --ignore-scripts --no-audit --no-fund ./vendor/newhu-react-native-liquid-glass-0.2.0.tgz
+npm install --offline --ignore-scripts --no-audit --no-fund ./vendor/react-native-liquid-glass-0.2.0.tgz
 cd android
 # Replacing a tarball does not invalidate Gradle's JS task automatically.
 .\gradlew.bat :app:createBundleReleaseJsAndAssets --rerun-tasks '-PreactNativeArchitectures=arm64-v8a'

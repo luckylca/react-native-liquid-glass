@@ -47,8 +47,8 @@ import {
     GlassOverlay,
     useGlassInsideCaptureScope,
     useLiquidGlassTheme,
-} from '@newhu/react-native-liquid-glass';
-import type { GlassPlaygroundValues, ThemeMode } from '@newhu/react-native-liquid-glass';
+} from 'react-native-liquid-glass';
+import type { GlassPlaygroundValues, ThemeMode } from 'react-native-liquid-glass';
 import { BackHandler, Linking, PixelRatio, Pressable, Share, StyleSheet, TextInput, View, useWindowDimensions } from 'react-native';
 import type { ImageSourcePropType, LayoutChangeEvent, StyleProp, ViewStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';

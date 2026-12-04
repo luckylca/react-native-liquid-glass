@@ -36,7 +36,7 @@ def verify_demo_bundle(apk, package, android):
     if digest(bundle) != apk_bundle_hash:
         raise RuntimeError("APK JS does not match the current build; use its original --source-manifest")
     data = json.loads(sourcemap.read_text(encoding="utf-8"))
-    marker = "/node_modules/@newhu/react-native-liquid-glass/"
+    marker = "/node_modules/react-native-liquid-glass/"
     checked = 0
     for name, content in zip(data["sources"], data["sourcesContent"]):
         if marker not in name.replace("\\", "/") or content is None:
@@ -123,7 +123,7 @@ def main():
         else:
             shell("settings", "put", "global", "newhu_glass_telemetry", previous_telemetry)
     atexit.register(restore_detailed)
-    pkg = ROOT / "example/node_modules/@newhu/react-native-liquid-glass"
+    pkg = ROOT / "example/node_modules/react-native-liquid-glass"
     bundle_verification = (None if args.source_manifest else
                            verify_demo_bundle(args.apk, pkg, ROOT / "example/android"))
     source_hashes = {}

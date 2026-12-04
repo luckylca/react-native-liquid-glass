@@ -5,7 +5,7 @@ This follow-up owns component appearance and motion; NewHu routes remain unchang
 
 ## Package consumption
 
-`example/package.json` installs `file:vendor/newhu-react-native-liquid-glass-0.2.0.tgz`.
+`example/package.json` installs `file:vendor/react-native-liquid-glass-0.2.0.tgz`.
 Resolution from `example/package.json` reaches its own real node_modules directory,
 not a symlink. Metro uses `getDefaultConfig(__dirname)` and the example tsconfig
 has no source aliases. Controls, page templates, theme and native optics are all

@@ -23,7 +23,7 @@
 - Liquid Glass：独立分支 `codex/liquid-glass-visual-audit`，审计时基线 `768acb77237e149cf1250ffd43c15e767573bce6`。Hyper UI 未修改，gitlink 起始于 `7790f1aecb7cb6e6a4307dfebf4752fc462af95b`。
 - Release APK：`android/app/build/outputs/apk/release/app-release.apk`，SHA-256 `88689f69fd139dc235a8aeb182fc1986969dcc1b6e4da71cbc287ce46535b695`。安装后从设备拉取的 `base.apk` 与本地 APK 已核对为同一哈希。
 - JS bundle 为本次完整冷构建（约 2,950 个模块）；画面、原生遥测和 stage 调试结果都来自上述安装构建。没有把 Metro 热缓存的 `(1 module)` 行当作旧包证据。
-- NewHu 的 `node_modules/@newhu/react-native-liquid-glass` 解析到当前本地 Glass 子仓库。此前 `npm pack` 已确认 tarball 带有 `src/`、`android/src/`、`android-core/src/`、生成的 `lib/`、Expo 插件和 notices；原生变更仍由子仓库源码构建。
+- NewHu 的 `node_modules/react-native-liquid-glass` 解析到当前本地 Glass 子仓库。此前 `npm pack` 已确认 tarball 带有 `src/`、`android/src/`、`android-core/src/`、生成的 `lib/`、Expo 插件和 notices；原生变更仍由子仓库源码构建。
 - 审计前子仓库仅有 `ShapeMatrixActivity.kt` 的小型场景校准/诊断改动：修正玻璃 consumer 与背景图的窗口坐标，并增加可选 displacement/debug stage 参数。没有修改生产渲染算法。
 
 ## 固定场景与比较方法

@@ -110,5 +110,5 @@ rm -rf "$TMPDIR"/metro-file-map-*
 ```
 
 `npm pack` packages `lib/` only. `android-core/` and `android/` sources have to be
-copied into `node_modules/@newhu/react-native-liquid-glass/` for the demo build to see
+copied into `node_modules/react-native-liquid-glass/` for the demo build to see
 native changes.

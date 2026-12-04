@@ -10,7 +10,7 @@ import {
     PageScrollView,
     ReferenceSlider,
     Text,
-} from '@newhu/react-native-liquid-glass';
+} from 'react-native-liquid-glass';
 
 type SettingsState = {
     dpr: number;

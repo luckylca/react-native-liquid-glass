@@ -32,7 +32,7 @@ Tab 的蓝色文字行另设 `captureOnly`：只录制到它自己的 provider�
 新公开 `Toast`，包含真正的背景取样、柔焦玻璃胶囊、状态图标、长文换行、可选操作和关闭、屏幕宽度/安全区布局，以及一次性进出场动画。退出期间保留原文和按钮，避免 store 清空后出现空胶囊。旧 `Snackbar` 委托同一实现，继续兼容旧 API。
 
 ```tsx
-import { Toast } from '@newhu/react-native-liquid-glass';
+import { Toast } from 'react-native-liquid-glass';
 
 <Toast visible={visible} message="壁纸已应用" tone="success" />
 ```

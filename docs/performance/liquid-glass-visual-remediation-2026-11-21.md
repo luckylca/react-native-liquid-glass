@@ -78,7 +78,7 @@ NewHu Release 和固定 WebGL 提交 `martin65536/liquid-glass-webgl@0b90f9fc1ce
 
 ## 验证
 
-- Glass 独立包：`npm run typecheck`、`npm test`（20/20）、`npm run build`、`npm pack` 均通过。新 tarball 共 567 个文件、583.9 kB；包含更新后的 Android Core、Expo Android 模块、JS source 和 `lib`。归档位于 `.perf-runs/liquid-glass-visual-audit-20261120/phase-b/overlap-probe/package-final-v2/newhu-react-native-liquid-glass-0.2.0.tgz`，SHA-256 `eea206bcf00e82624ecf112fbdd3b002679645a47343d5734784f205a49f7547`。
+- Glass 独立包：`npm run typecheck`、`npm test`（20/20）、`npm run build`、`npm pack` 均通过。新 tarball 共 567 个文件、583.9 kB；包含更新后的 Android Core、Expo Android 模块、JS source 和 `lib`。归档位于 `.perf-runs/liquid-glass-visual-audit-20261120/phase-b/overlap-probe/package-final-v2/react-native-liquid-glass-0.2.0.tgz`，SHA-256 `eea206bcf00e82624ecf112fbdd3b002679645a47343d5734784f205a49f7547`。
 - 原生 Core：`./gradlew :liquidglass-core:testDebugUnitTest` 通过，89 项测试、0 failures，新增 slot SrcOver 回归检查。
 - NewHu：完整 `npm run check` 通过，包含 Glass 20 项测试、Hyper UI 19 项测试、157 项应用测试、10 项性能 gate，以及 TypeScript 和 lint。
 - Release：`npm run android:release:arm64` 已成功。交叠场景截图使用的临时诊断 APK 与当时设备 `base.apk` SHA-256 均为 `bdd0781512da840b74b7f8dfe81853defb8fd81a9415575a4e0c891f6a6a6047`；阶段 B 恢复诊断页后构建并安装的 APK 与设备 `base.apk` SHA-256 均为 `cca1c327bbdc273de365c07f2abd21d2cf5a3035b7bbc98fddf880b77cda284d`。静态 parity fixture 后续重建的 APK 哈希见下条。
