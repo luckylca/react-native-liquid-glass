@@ -21,6 +21,17 @@ internal class ExpoGlassSurfaceCoreView(
     appContext: AppContext,
 ) : ExpoView(context, appContext), BackdropConsumerView {
     val glass = GlassViewController(this)
+    // INVISIBLE preserves geometry and the renderer/display-list allocation. It
+    // also makes isShown false, so dirty notifications and pre-draw sampling
+    // stop without replacing the page's foreground subtree on every tab press.
+    fun setRenderingEnabled(enabled: Boolean) {
+        val next = if (enabled) View.VISIBLE else View.INVISIBLE
+        if (visibility == next) return
+        dirtyWhileOffscreen = true
+        visibility = next
+        if (enabled) invalidate()
+    }
+
     var providerId: String = "default"
         set(value) {
             if (field == value && glass.provider != null) return
@@ -282,6 +293,7 @@ internal class ExpoGlassSurfaceCoreView(
 
     fun sharedPassEntry(): com.newhu.liquidglass.core.SharedGlassEntry? {
         if (!com.newhu.liquidglass.core.SharedGlassPass.ENABLED) return null
+        if (!isShown) return null
         // The multi-shape shader currently composites only each lens body. It does
         // not draw the reference highlight, inner/outer shadows, or interaction
         // overlays. Keep any surface that needs those layers on its own renderer;

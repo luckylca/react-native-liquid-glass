@@ -350,7 +350,10 @@ export const ReferenceTabBar = memo(function ReferenceTabBar({
         triggerTapPulseMotion(index);
     }, [beginCaptureWindow, commit, fraction, pressProgress, triggerTapPulseMotion]);
 
-    const sceneRevision = `${selectedIndex}:${width}:${height}:${dark ? 'd' : 'l'}:${items.map((item) => item.label).join('|')}`;
+    // Every cell in the private scene is always accented; selection only moves
+    // its consumer lens. A selection is not a source revision and must not
+    // force a fresh full recording on the same frame as the page switch.
+    const sceneRevision = `${width}:${height}:${dark ? 'd' : 'l'}:${items.map((item) => item.label).join('|')}`;
     const tabPressStyle = useAnimatedStyle(() => ({
         transform: [{ scale: 1 + 0.2 * pressProgress.value }],
     }), [pressProgress]);

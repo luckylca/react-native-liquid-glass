@@ -127,6 +127,9 @@ internal class ExpoGlassCoreModule : Module() {
 
         View(ExpoGlassSurfaceCoreView::class) {
             Name("GlassSurface")
+            Prop("renderingEnabled") { view: ExpoGlassSurfaceCoreView, value: Boolean? ->
+                view.setRenderingEnabled(value ?: true)
+            }
             Prop("providerId") { view: ExpoGlassSurfaceCoreView, id: String -> view.providerId = id }
             Prop("sharedPassOrder") { view: ExpoGlassSurfaceCoreView, value: Int? -> view.sharedPassOrder = value ?: 0 }
             Prop("sharedPassZIndex") { view: ExpoGlassSurfaceCoreView, value: Float? -> view.sharedPassZIndex = kotlin.math.round(value ?: 1f).toInt() }

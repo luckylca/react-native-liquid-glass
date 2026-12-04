@@ -350,6 +350,7 @@ function NativeBackdropSurface({
     pointerEventSink,
     valueEventSink,
     syncContentTransform,
+    renderingEnabled = true,
     ...props
 }: NativeBackdropSurfaceProps) {
     const nativeEngine = useContext(GlassNativeEngineContext);
@@ -382,6 +383,7 @@ function NativeBackdropSurface({
             return (
                 <CoreGlassSurfaceView
                     ref={nativeViewRef}
+                    renderingEnabled={renderingEnabled}
                     {...staticProps}
                     sharedPassOrder={sharedPassOrder}
                     sharedPassZIndex={sharedPassZIndex}
@@ -406,6 +408,7 @@ function NativeBackdropSurface({
             return (
                 <AnimatedCoreGlassSurfaceView
                     ref={nativeViewRef}
+                    renderingEnabled={renderingEnabled}
                     {...props}
                     sharedPassOrder={sharedPassOrder}
                     sharedPassZIndex={sharedPassZIndex}
@@ -427,7 +430,7 @@ function NativeBackdropSurface({
             );
         }
     }
-    return <AnimatedLegacyGlassSurfaceView {...props} />;
+    return <AnimatedLegacyGlassSurfaceView {...props} style={[props.style, !renderingEnabled ? { opacity: 0 } : undefined]} />;
 }
 
 function GlassCaptureSourceView({ children, ...props }: GlassCaptureSourceProps) {
@@ -1426,20 +1429,21 @@ export const GlassSurface = React.memo(function GlassSurface({
         return <Animated.View style={[style, animatedStyle, hasPortalMotion ? portalOffsetStyle : undefined, fallbackAnimatedStyle]}><View style={contentStyle}>{children}</View></Animated.View>;
     }
 
-    // An inactive page scope must not paint glass at all. Suppressing only the
-    // registry entry was not enough: the surface's own native view still drew a
-    // backdrop-sampling panel in place, which is what left an empty 344x55dp
-    // pill on Home belonging to the User page. Fall back to the local material so
-    // layout and content are untouched while the page is off-screen.
+    // Keep inline renderers and their foreground subtrees mounted across page
+    // activation. Replacing this branch with LocalGlassSurface rebuilt text,
+    // gestures and native renderers on every tab selection. Hidden native
+    // lenses are INVISIBLE; portaled surfaces still unpublish below so another
+    // page can never paint a hidden page's pill.
     // The inline path samples a provider id directly and needs no host, so it must
     // be checked before the host guard. Ordered the other way, a provider that
     // supplies no backdrop recorder could never reach its own inline material:
     // every surface fell through to the local renderer and no native view, no
     // motion driver and no press animation was ever created.
-    if (resolvedInlineBackdrop && scopeActive) {
+    if (resolvedInlineBackdrop) {
         return (
             <Animated.View pointerEvents={pointerEvents} onLayout={onLayoutProp} style={[style, animatedStyle, hasPortalMotion ? portalOffsetStyle : undefined]}>
                 <InlineBackdropSurface
+                    renderingEnabled={scopeActive}
                     providerId={resolvedSamplingProviderId ?? ''}
                     variant={variant}
                     tintColor={tintColor}
@@ -1521,6 +1525,7 @@ export const GlassSurface = React.memo(function GlassSurface({
 });
 
 const InlineBackdropSurface = React.memo(function InlineBackdropSurface({
+    renderingEnabled,
     providerId,
     variant,
     tintColor,
@@ -1549,6 +1554,7 @@ const InlineBackdropSurface = React.memo(function InlineBackdropSurface({
     placement,
     children,
 }: {
+    renderingEnabled: boolean;
     providerId: string;
     variant: GlassVariant;
     tintColor?: ColorValue;
@@ -1608,6 +1614,7 @@ const InlineBackdropSurface = React.memo(function InlineBackdropSurface({
     return (
         <View style={intrinsicLayout ? styles.inlineBackdropIntrinsicSurface : styles.inlineBackdropSurface}>
             <NativeBackdropSurface
+                renderingEnabled={renderingEnabled}
                 providerId={providerId}
                 opticsModel={material.opticsModel}
                 depthEffect={material.referenceDepthEffect ?? false}

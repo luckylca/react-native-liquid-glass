@@ -92,7 +92,7 @@ test('separate-backdrop mode records the backdrop, not the page', () => {
 });
 
 test('inline backdrop surfaces attach the direct pointer event sink to the native glass view', () => {
-    const inlineUseStart = source.indexOf('if (resolvedInlineBackdrop && scopeActive)');
+    const inlineUseStart = source.indexOf('if (resolvedInlineBackdrop)');
     const inlineUseEnd = source.indexOf("if (resolvedRenderMode === 'local'", inlineUseStart);
     assert.ok(inlineUseStart > 0 && inlineUseEnd > inlineUseStart, 'inline backdrop branch not found');
     const inlineUse = source.slice(inlineUseStart, inlineUseEnd);
@@ -104,4 +104,17 @@ test('inline backdrop surfaces attach the direct pointer event sink to the nativ
     const inlineBody = source.slice(inlineStart, inlineEnd);
     assert.match(inlineBody, /pointerEventSink\?: GlassPointerEventSink/);
     assert.match(inlineBody, /<NativeBackdropSurface[\s\S]*?pointerEventSink=\{pointerEventSink\}/);
+});
+
+test('inactive inline lenses preserve the foreground subtree and disable native painting', () => {
+    const start = source.indexOf('if (resolvedInlineBackdrop)');
+    const end = source.indexOf("if (resolvedRenderMode === 'local'", start);
+    assert.ok(start > 0 && end > start);
+    assert.match(source.slice(start, end), /renderingEnabled=\{scopeActive\}/);
+    assert.doesNotMatch(source.slice(start, end), /scopeActive\s*\?/);
+    const inline = source.slice(source.indexOf('const InlineBackdropSurface = React.memo'));
+    assert.match(inline, /<NativeBackdropSurface\s+renderingEnabled=\{renderingEnabled\}/);
+    const native = readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)),
+        '../android/src/main/java/expo/modules/newhuliquidglass/ExpoGlassSurfaceCoreView.kt'), 'utf8');
+    assert.match(native, /if \(enabled\) View.VISIBLE else View.INVISIBLE/);
 });

@@ -18,6 +18,8 @@ export interface GlassCaptureSourceProps extends ViewProps {
 
 export interface NativeGlassSurfaceProps extends ViewProps {
     providerId: string;
+    /** Keep the native renderer mounted while its page is hidden (Android Core). */
+    renderingEnabled?: boolean;
     /** Portal paint order used by the Android shared multi-surface composite. */
     sharedPassOrder?: number;
     /** Portal z-index used by the Android shared multi-surface composite. */
