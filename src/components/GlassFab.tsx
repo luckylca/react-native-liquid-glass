@@ -1,6 +1,6 @@
 import { PressIndication } from '../primitives';
 import { useTheme } from '../theme';
-import { GlassSurface } from '../GlassSurface';
+import { GlassSurface, useGlassInsideScroll } from '../GlassSurface';
 import { useGlassButtonGesture, useGlassPressMotion } from '../useGlassPressMotion';
 import React, { type ReactNode } from 'react';
 import type { StyleProp, ViewStyle } from 'react-native';
@@ -37,8 +37,10 @@ export const GlassFab = React.memo(function GlassFab({
     const radius = size / 2;
     const pressMotion = useGlassPressMotion(radius, radius, 0.5);
     const pressed = useSharedValue(0);
-    const { gesture: fabGesture } = useGlassButtonGesture({
+    const insideScroll = useGlassInsideScroll();
+    const { gesture: fabGesture, onLayout } = useGlassButtonGesture({
         disabled: !interactive,
+        insideScroll,
         defaultWidth: size,
         defaultHeight: size,
         hitSlop: 24,
@@ -50,6 +52,7 @@ export const GlassFab = React.memo(function GlassFab({
     const content = (
         <GestureDetector gesture={fabGesture}>
             <View
+                onLayout={onLayout}
                 accessible={interactive}
                 accessibilityRole="button"
                 accessibilityLabel={accessibilityLabel}
@@ -72,6 +75,7 @@ export const GlassFab = React.memo(function GlassFab({
                 sampling="backdrop"
                 contentPlacement="aboveGlass"
                 syncContentTransform
+                materialOverrides={{ referenceInteractionProfile: 'button', radius }}
                 interactive={false}
                 opticalProgress={pressMotion.progress}
                 pointerEvent={pressMotion.pointerEvent}

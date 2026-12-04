@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
-import type { GestureResponderEvent, LayoutChangeEvent } from 'react-native';
-import { Gesture } from 'react-native-gesture-handler';
+import type { GestureResponderEvent } from 'react-native';
+import { useButtonGesture } from './useButtonGesture';
 import { runOnJS, useSharedValue } from 'react-native-reanimated';
 import type { SharedValue } from 'react-native-reanimated';
 import { estimateGlassPointerVelocity } from './pressVelocity';
@@ -167,14 +167,7 @@ export interface GlassButtonGestureOptions {
     pressed?: SharedValue<number>;
 }
 
-/**
- * Shared RNGH Tap + Pan press recognizer for Glass buttons and FABs.
- *
- * `Gesture.Pan().minDistance(0)` alone never transitions to ACTIVE on zero-move
- * taps (`ACTION_DOWN -> ACTION_UP`), which drops `onPress` on synthetic or
- * ultra-crisp clicks. Racing `Tap(maxDuration=60_000)` with `Pan` handles
- * stationary taps, long holds, and vertical/horizontal drags cleanly.
- */
+/** Native glass feedback adapter for the shared button touch lifecycle. */
 export function useGlassButtonGesture({
     disabled = false,
     insideScroll = false,
@@ -185,109 +178,32 @@ export function useGlassButtonGesture({
     onPress,
     pressed,
 }: GlassButtonGestureOptions) {
-    const measuredW = useSharedValue(defaultWidth);
-    const measuredH = useSharedValue(defaultHeight);
-    const downX = useSharedValue(defaultWidth / 2);
-    const downY = useSharedValue(defaultHeight / 2);
-    const gestureFinished = useSharedValue(false);
-    const panActivated = useSharedValue(false);
-    const onPressRef = useRef(onPress);
-    onPressRef.current = onPress;
-    const pressMotionRef = useRef(pressMotion);
-    pressMotionRef.current = pressMotion;
-
-    const onLayout = useCallback((event: LayoutChangeEvent) => {
-        measuredW.value = event.nativeEvent.layout.width;
-        measuredH.value = event.nativeEvent.layout.height;
-    }, [measuredH, measuredW]);
-
-    const handleDown = useCallback((x: number, y: number, ts: number) => {
-        pressMotionRef.current.emitPointerDown(x, y, ts);
-    }, []);
-    const handleMove = useCallback((x: number, y: number, ts: number) => {
-        pressMotionRef.current.emitPointerMove(x, y, ts);
-    }, []);
-    const handleUp = useCallback((x: number, y: number, ts: number, activate: boolean) => {
-        pressMotionRef.current.emitPointerUp(x, y, ts);
-        if (activate) onPressRef.current?.();
-    }, []);
-    const handleCancel = useCallback(() => {
-        pressMotionRef.current.emitPointerCancel();
-    }, []);
-
-    const gesture = useMemo(() => {
-        const configuredPan = Gesture.Pan()
-            .enabled(!disabled)
-            .shouldCancelWhenOutside(false)
-            .maxPointers(1);
-        // `pan` owns gesture start and cancellation across the entire Race.
-        // Putting `onBegin` / `onFinalize` on `tap` too raced `pan.onStart`: when
-        // `tap` exceeded `maxDistance(12)` a few milliseconds before `pan` became
-        // active, `tap.onFinalize` emitted CANCEL and marked `gestureFinished =
-        // true`, so `pan.onEnd` later returned early and left the button stuck
-        // displaced after a drag.
-        const pan = (insideScroll
-            ? configuredPan.activeOffsetX([-8, 8]).failOffsetY([-12, 12])
-            : configuredPan.minDistance(4))
-            .onBegin((event) => {
-                gestureFinished.value = false;
-                panActivated.value = false;
-                if (pressed) pressed.value = 1;
-                const bw = measuredW.value || defaultWidth;
-                const bh = measuredH.value || defaultHeight;
-                const lx = Math.max(0, Math.min(bw, event.x));
-                const ly = Math.max(0, Math.min(bh, event.y));
-                downX.value = lx;
-                downY.value = ly;
-                runOnJS(handleDown)(lx, ly, Date.now());
-            })
-            .onStart(() => {
-                panActivated.value = true;
-            })
-            .onUpdate((event) => {
-                runOnJS(handleMove)(downX.value + event.translationX, downY.value + event.translationY, Date.now());
-            })
-            .onEnd((event, success) => {
-                gestureFinished.value = true;
-                if (pressed) pressed.value = 0;
-                const x = downX.value + event.translationX;
-                const y = downY.value + event.translationY;
-                const bw = measuredW.value || defaultWidth;
-                const bh = measuredH.value || defaultHeight;
-                const within = success && x >= -hitSlop && x <= bw + hitSlop && y >= -hitSlop && y <= bh + hitSlop;
-                runOnJS(handleUp)(x, y, Date.now(), within);
-            })
-            .onFinalize(() => {
-                // Only finalize when Pan actually took ownership (`onStart`).
-                // On a quick tap RNGH fails `pan` before firing `tap.onEnd`, so
-                // setting `gestureFinished` here would drop `tap.onEnd`.
-                if (panActivated.value && !gestureFinished.value) {
-                    gestureFinished.value = true;
-                    if (pressed) pressed.value = 0;
-                    runOnJS(handleCancel)();
-                }
-            });
-
-        const tap = Gesture.Tap()
-            .enabled(!disabled)
-            .maxDuration(60_000)
-            .maxDistance(12)
-            .onEnd((_event, success) => {
-                if (!success || gestureFinished.value) return;
-                gestureFinished.value = true;
-                if (pressed) pressed.value = 0;
-                runOnJS(handleUp)(downX.value, downY.value, Date.now(), true);
-            })
-            .onFinalize((_event, success) => {
-                if (!success && !panActivated.value && !gestureFinished.value) {
-                    gestureFinished.value = true;
-                    if (pressed) pressed.value = 0;
-                    runOnJS(handleCancel)();
-                }
-            });
-
-        return Gesture.Race(pan, tap);
-    }, [defaultHeight, defaultWidth, disabled, downX, downY, gestureFinished, handleCancel, handleDown, handleMove, handleUp, hitSlop, insideScroll, measuredH, measuredW, panActivated, pressed]);
-
-    return { gesture, onLayout };
+    const motionRef = useRef(pressMotion);
+    motionRef.current = pressMotion;
+    const down = useCallback((x: number, y: number, time: number) => motionRef.current.emitPointerDown(x, y, time), []);
+    const move = useCallback((x: number, y: number, time: number) => motionRef.current.emitPointerMove(x, y, time), []);
+    const up = useCallback((x: number, y: number, time: number) => motionRef.current.emitPointerUp(x, y, time), []);
+    const cancel = useCallback(() => motionRef.current.emitPointerCancel(), []);
+    const feedback = useMemo(() => ({
+        down: (x: number, y: number, time: number) => {
+            'worklet';
+            if (pressed) pressed.value = 1;
+            runOnJS(down)(x, y, time);
+        },
+        move: (x: number, y: number, time: number) => {
+            'worklet';
+            runOnJS(move)(x, y, time);
+        },
+        up: (x: number, y: number, time: number) => {
+            'worklet';
+            if (pressed) pressed.value = 0;
+            runOnJS(up)(x, y, time);
+        },
+        cancel: () => {
+            'worklet';
+            if (pressed) pressed.value = 0;
+            runOnJS(cancel)();
+        },
+    }), [cancel, down, move, pressed, up]);
+    return useButtonGesture({ disabled, insideScroll, defaultWidth, defaultHeight, hitSlop, onPress, feedback });
 }

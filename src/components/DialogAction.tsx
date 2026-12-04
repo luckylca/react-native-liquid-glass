@@ -1,7 +1,8 @@
 import React, { memo, useCallback, useMemo } from 'react';
 import { StyleSheet, View } from 'react-native';
-import { Gesture, GestureDetector } from 'react-native-gesture-handler';
-import Animated, { measure, runOnJS, useAnimatedRef, useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
+import { GestureDetector } from 'react-native-gesture-handler';
+import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
+import { useButtonGesture } from '../useButtonGesture';
 import { Text } from '../primitives';
 import { useTheme } from '../theme';
 import { useReducedMotionPreference } from '../motion/MotionProvider';
@@ -19,60 +20,38 @@ export const DialogAction = memo(function DialogAction({
 }: AppButtonProps) {
     const theme = useTheme();
     const reduced = useReducedMotionPreference();
-    const actionRef = useAnimatedRef<View>();
-    const width = useSharedValue(1);
-    const height = useSharedValue(48);
     const progress = useSharedValue(0);
     const dragX = useSharedValue(0);
     const dragY = useSharedValue(0);
-    const finished = useSharedValue(false);
-    const activated = useSharedValue(false);
     const downX = useSharedValue(0);
     const downY = useSharedValue(0);
     const activate = useCallback(() => { if (!disabled) onPress?.(); }, [disabled, onPress]);
-    const gesture = useMemo(() => {
+    const feedback = useMemo(() => {
         const settle = () => {
             'worklet';
             progress.value = withSpring(0, PRESS);
             dragX.value = withSpring(0, POSITION);
             dragY.value = withSpring(0, POSITION);
         };
-        const pan = Gesture.Pan().enabled(!disabled).minDistance(4).shouldCancelWhenOutside(false)
-            .onBegin((event) => {
-                finished.value = false;
-                activated.value = false;
-                const bounds = measure(actionRef);
-                downX.value = bounds ? event.absoluteX - bounds.pageX : event.x;
-                downY.value = bounds ? event.absoluteY - bounds.pageY : event.y;
+        return {
+            down: (x: number, y: number) => {
+                'worklet';
+                downX.value = x;
+                downY.value = y;
                 progress.value = withSpring(1, PRESS);
-            })
-            .onStart(() => { activated.value = true; })
-            .onUpdate((event) => {
-                dragX.value = withSpring(event.translationX, POSITION);
-                dragY.value = withSpring(event.translationY, POSITION);
-            })
-            .onEnd((event, success) => {
-                finished.value = true;
-                const x = downX.value + event.translationX;
-                const y = downY.value + event.translationY;
-                settle();
-                if (success && x >= 0 && x <= width.value && y >= 0 && y <= height.value) runOnJS(activate)();
-            })
-            .onFinalize(() => {
-                if (activated.value && !finished.value) { finished.value = true; settle(); }
-            });
-        const tap = Gesture.Tap().enabled(!disabled).maxDuration(60_000).maxDistance(12)
-            .onEnd((_event, success) => {
-                if (!success || finished.value) return;
-                finished.value = true;
-                settle();
-                runOnJS(activate)();
-            })
-            .onFinalize((_event, success) => {
-                if (!success && !activated.value && !finished.value) { finished.value = true; settle(); }
-            });
-        return Gesture.Race(pan, tap);
-    }, [actionRef, activate, activated, disabled, downX, downY, dragX, dragY, finished, height, progress, width]);
+            },
+            move: (x: number, y: number) => {
+                'worklet';
+                dragX.value = withSpring(x - downX.value, POSITION);
+                dragY.value = withSpring(y - downY.value, POSITION);
+            },
+            up: settle,
+            cancel: settle,
+        };
+    }, [downX, downY, dragX, dragY, progress]);
+    const { gesture, onLayout, width, height } = useButtonGesture({
+        disabled, defaultWidth: 48, defaultHeight: 48, hitSlop: 0, onPress: activate, feedback,
+    });
     const motionStyle = useAnimatedStyle(() => {
         if (reduced) return { transform: [{ scale: 1 }] };
         const w = Math.max(width.value, 1);
@@ -103,12 +82,8 @@ export const DialogAction = memo(function DialogAction({
     return (
         <GestureDetector gesture={gesture}>
             <Animated.View
-                ref={actionRef}
                 collapsable={false}
-                onLayout={(event) => {
-                    width.value = event.nativeEvent.layout.width;
-                    height.value = event.nativeEvent.layout.height;
-                }}
+                onLayout={onLayout}
                 accessible
                 accessibilityRole="button"
                 accessibilityLabel={accessibilityLabel ?? (typeof children === 'string' ? children : undefined)}
