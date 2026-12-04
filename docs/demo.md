@@ -17,13 +17,38 @@ The encoded video is 60 FPS; the measurements below describe application present
 
 | Part / 分段 | Video / 视频 | Duration / 时长 | Components / 组件 |
 | --- | --- | --- | --- |
-| 1 | [Touch and Motion](media/liquid-glass-01-interactions.mp4) | 24.65s | Buttons, switches, sliders, tabs, dialog actions |
-| 2 | [Everyday Controls](media/liquid-glass-02-controls.mp4) | 19.30s | Preferences, toast, menus, sheets, number wheel, inputs |
-| 3 | [Optics and Performance](media/liquid-glass-03-optics-performance.mp4) | 24.97s | Magnifier, playground, 24 mixed modules, 40 optical cards |
+| 1 | [Touch and Motion](media/liquid-glass-01-interactions.mp4) | 85.10s | Buttons, switches, sliders, tabs, dialog actions |
+| 2 | [Everyday Controls](media/liquid-glass-02-controls.mp4) | 105.80s | Preferences, toast actions, input, search, menus, sheets, number wheel |
+| 3 | [Optics and Performance](media/liquid-glass-03-optics-performance.mp4) | 41.70s | Magnifier, adaptive luminance, progressive blur, playground, 24 mixed modules, 40 optical cards |
 
 All UI shown is English. Held drags move quickly and release immediately, leaving time for the existing spring and inertia animations. Footage plays at its recorded speed.
 
 展示界面均为英文。长按后快速移动并立即松手，保留时间展示已有的弹簧和惯性动画；画面按录制时的实际速度播放。
+
+## Interaction acceptance / 交互验收
+
+The recordings verify the resulting state, rather than treating an injected touch as a successful interaction.
+
+录制时检查操作后的真实状态，不将“已发送触摸指令”等同于“组件已完成交互”。
+
+| Control / 控件 | Recorded interaction / 录制交互 |
+| --- | --- |
+| Three-tab bar / 三标签栏 | Tap tabs 2 and 3; hold and drag 3 → 1 → 3 / 点击第 2、3 项，长按双向拖动 |
+| Four-tab bar / 四标签栏 | Tap tab 4; hold and drag 4 → 1 → 4 / 点击第 4 项，长按双向拖动 |
+| Switches / 开关 | Drag off and on on both wallpaper and card; verify `checked` / 两种背景下均拖动关闭、开启并核对状态 |
+| Buttons and dialog actions / 按钮与弹窗选项 | Held movement, following highlights and release springs / 长按移动、光效跟随与松手回弹 |
+| More controls / 更多控件 | Slider dragging, segmented selection, toast action callback, menu selection, dialog and sheet dismissal / 滑块、分段切换、提示操作回调、菜单选择、弹窗与面板关闭 |
+| Inputs / 输入 | Enter project name and notes; verify the search result text / 实际输入名称、备注并检查搜索文本 |
+| Number wheel and checkbox / 滚轮与复选框 | Fling both ways and verify value changes; toggle off and on / 双向惯性滚动并核对数值，复选框关闭和开启 |
+| Optical controls / 光学控件 | Move lens and cursor, tune the playground, drag adaptive luminance and switch progressive blur appearance / 拖动透镜和光标、调整光学参数、拖动自适应亮度、切换渐变模糊明暗外观 |
+
+`scripts/qa/verify-catalog-interactions.py --device DEVICE_ID --output .perf-runs/catalog-check` repeats the tab and switch acceptance with accessibility-state assertions and screenshots. It requires the independent catalog APK to be installed.
+
+此脚本可重复验收标签栏与开关，通过无障碍状态断言和截图核对结果，运行前需安装独立示例 APK。
+
+For GitHub README players, upload each MP4 through the README editor's attachment control and use the returned `https://github.com/user-attachments/assets/...` address in `<video src="..." controls width="360"></video>`. Git-owned MP4s under `docs/media/` remain the downloadable source files; their raw URLs do not produce the same embedded player.
+
+GitHub README 播放器使用编辑器上传后返回的 `user-attachments` 地址，写入 `<video>`。仓库 `docs/media/` 中的 MP4 保留为可下载源文件，其 raw 地址不会生成相同的内嵌播放器。
 
 ## Magnifier measurements / 放大镜测量
 
