@@ -58,9 +58,29 @@ There were still Buffer Stuffing classifications; the third theme-selection run 
 
 ## Device acceptance boundaries
 
-The new Showcase application identifier is `io.github.luckylca.liquidglass.showcase`. Installation on the named device was rejected by the phone with `INSTALL_FAILED_USER_RESTRICTED`; no standalone 0.3 Showcase interaction/performance run is counted as passed. The compiled artifact and its source provenance were checked separately from device execution. The earlier 0.2 magnifier baseline must not be presented as 0.3 results.
+The public Showcase identifier is `io.github.luckylca.liquidglass.showcase`. Its installation was initially rejected by the phone with `INSTALL_FAILED_USER_RESTRICTED`. At the maintainer's request, a local acceptance APK used the previous application identifier for an in-place update. Only the ignored generated Android `applicationId` was changed and then restored; public package configuration and library namespaces retain their generic identifiers.
 
-The installed consumer uses the same public library and unified native module. Its component stages passed three-tab and four-tab tap selection and bidirectional held dragging (six assertions), and wallpaper/card switch held on/off dragging (four assertions). The button pixel-mask check passed pressed-state continuity, horizontal/vertical following, outside-held feedback and return after release.
+Local acceptance APK SHA-256:
+
+`cee373c9c3476e941969c490eb4d171b8c8595ab1d2cac3784fdbfb0278b5dd2`
+
+This hash matched the installed base.apk. The embedded JavaScript bundle and all 19 native shared objects are byte-identical to the public Showcase APK. The same ten catalog assertions passed: three/four-tab tap selection, bidirectional held tab dragging, and wallpaper/card switch dragging off/on. All ten settled screenshots were pixel-identical to the corresponding 0.2 Release screenshots (full-image MAE and maximum channel difference both zero).
+
+### Magnifier regression
+
+The previous 0.2 Release and local 0.3 acceptance Release were measured on the same device with seven alternating 600 ms diagonal ADB drags per run. Groups were collected in A/B/A2/B2 order, three valid repeats each; the first baseline group predates the later acceptance groups. Each run confirmed lens movement, more than 100 resolved Activity presents and zero unresolved presentation timestamps. Raw thermal snapshots and original source manifests were retained. This comparison checks for regression rather than claiming a speed improvement.
+
+| Group | Activity present FPS | P95 present interval (ms) | App deadline misses |
+| --- | --- | --- | --- |
+| A: 0.2 | 107.277 / 106.688 / 110.341 | 8.330 / 8.327 / 8.330 | 7 / 1 / 50 |
+| B: 0.3 | 107.919 / 106.518 / 107.433 | 8.330 / 8.330 / 8.333 | 0 / 0 / 0 |
+| A2: 0.2 | 106.788 / 107.094 / 107.582 | 8.330 / 8.330 / 8.329 | 0 / 4 / 2 |
+| B2: 0.3 | 108.663 / 107.725 / 107.181 | 8.326 / 8.331 / 8.331 | 1 / 2 / 2 |
+
+The FPS window includes gaps between injected gestures; P95 is a presentation interval statistic, not a claim of zero missed deadlines or physical-finger latency. The device was left with the 0.3 acceptance build installed.
+
+
+The installed consumer uses the same public library and unified native module. Its component stages passed three-tab and four-tab tap selection and bidirectional held dragging (six assertions), and wallpaper/card switch held on/off dragging (four assertions). The button and dialog-action pixel-mask checks passed pressed-state continuity, horizontal/vertical following, outside-held feedback and return after release.
 
 The first cold tap attempt was not accepted after only two seconds of startup; it passed after a five-second settling period. An initial switch-stage attempt hit the developer overlay instead of the second switch; acceptance was repeated with that overlay hidden and real checked states inspected. These diagnostic attempts remain recorded locally and are not passed runs.
 
