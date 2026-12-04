@@ -60,6 +60,10 @@ There were still Buffer Stuffing classifications; the third theme-selection run 
 
 The new Showcase application identifier is `io.github.luckylca.liquidglass.showcase`. Installation on the named device was rejected by the phone with `INSTALL_FAILED_USER_RESTRICTED`; no standalone 0.3 Showcase interaction/performance run is counted as passed. The compiled artifact and its source provenance were checked separately from device execution. The earlier 0.2 magnifier baseline must not be presented as 0.3 results.
 
-The installed consumer uses the same public library and unified native module. Its component stages are used for the additional interaction smoke checks. The storage scene contained no offline records, so a real offline-delete confirmation could not be opened safely; no data was deleted.
+The installed consumer uses the same public library and unified native module. Its component stages passed three-tab and four-tab tap selection and bidirectional held dragging (six assertions), and wallpaper/card switch held on/off dragging (four assertions). The button pixel-mask check passed pressed-state continuity, horizontal/vertical following, outside-held feedback and return after release.
+
+The first cold tap attempt was not accepted after only two seconds of startup; it passed after a five-second settling period. An initial switch-stage attempt hit the developer overlay instead of the second switch; acceptance was repeated with that overlay hidden and real checked states inspected. These diagnostic attempts remain recorded locally and are not passed runs.
+
+All three GitHub CI jobs passed for implementation commit `7937abf`: TypeScript/JS tests, Android Core tests and packed Expo integration. The storage scene contained no offline records, so a real offline-delete confirmation could not be opened safely; no data was deleted.
 
 Raw APKs, package archives, screenshots, XML, traces and logs are retained only in the ignored local run directory.

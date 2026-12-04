@@ -55,9 +55,9 @@ https://github.com/user-attachments/assets/191aea13-1908-41a0-993b-d4ce5f7d5b1c
 
 | 环境 | 当前支持边界 |
 | --- | --- |
-| Android | 本库原生 Core 的主要实现与验证平台；完整 RuntimeShader / AGSL 光学路径需要 Android 13 / API 33 及以上 |
-| 较低 Android 版本 | Core 的 minSdk 为 24；材质走可用的回退路径，不承诺与 AGSL 光学完全相同 |
-| iOS / Web | 不提供 Android Core 等价的实时背景光学；组件中的本地材质与回退效果须在目标平台另行验证 |
+| Android | 使用包内原生渲染器；完整 RuntimeShader / AGSL 光学路径需要 Android 13 / API 33 及以上 |
+| 较低 Android 版本 | 最低 API 为 24；材质走可用的回退路径，不承诺与 AGSL 光学完全相同 |
+| iOS / Web | 实时背景光学由 Android 原生渲染器提供；组件中的本地材质与回退效果须在目标平台另行验证 |
 | Expo Go | 不包含本库自定义原生模块；请使用 development build 或原生构建 |
 
 ## 版本组合
@@ -174,7 +174,7 @@ export default function App() {
 }
 ```
 
-`GestureHandlerRootView` 与 `SafeAreaProvider` 由应用提供。`LiquidGlassProvider` 组合主题、动效偏好与玻璃材质环境；原生引擎默认使用 `core`，应在 Provider 挂载前固定引擎，不要在切换明暗主题时更换底层 Surface 树。
+`GestureHandlerRootView` 与 `SafeAreaProvider` 由应用提供。`LiquidGlassProvider` 组合主题、动效偏好与玻璃材质环境；组件自动使用包内渲染器，应用无需选择或切换引擎。
 
 ### 背景采样语义
 
@@ -276,7 +276,7 @@ cd example/android-native
 
 Windows 使用 `gradlew.bat`。性能采集和交互验收脚本在 `scripts/performance/` 与 `scripts/qa/`；应显式指定目标设备与输出目录。Release 验证要核对实际安装 APK、真实滚动位移与呈现帧，不能用开发包 FPS 或单一回调次数代替。
 
-GitHub Actions 在 pull request 和推送到 `main` 时自动运行 TypeScript 检查、JS 测试和 Android Core 单测，单测报告保存为工作流产物。配置见 [CI 工作流](.github/workflows/ci.yml)。
+GitHub Actions 在 pull request 和推送到 `main` 时自动运行 TypeScript 检查、JS 测试、Android Core 单测及 npm 打包后的 Expo 示例原生编译，单测报告保存为工作流产物。配置见 [CI 工作流](.github/workflows/ci.yml)。
 
 ## 架构与源码
 

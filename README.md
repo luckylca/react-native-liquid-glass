@@ -54,9 +54,9 @@ Reuses native RenderNodes and backdrop recordings, uses direct touch feedback an
 
 | Platform | Implementation |
 | --- | --- |
-| Android | Primary native Core implementation; full RuntimeShader / AGSL optics require Android 13 / API 33+ |
-| Earlier Android | Core minSdk is 24; uses available material fallback paths |
-| iOS / Web | Local materials and component fallbacks; the Android Core live-backdrop renderer is Android-specific |
+| Android | Bundled native renderer; full RuntimeShader / AGSL optics require Android 13 / API 33+ |
+| Earlier Android | Minimum API 24; uses available material fallback paths |
+| iOS / Web | Local materials and component fallbacks; live backdrop optics use the Android native renderer |
 | Expo | Requires a development build or native build; Expo Go does not include the custom native module |
 
 ## Version requirements
@@ -171,7 +171,7 @@ export default function App() {
 }
 ```
 
-The application supplies `GestureHandlerRootView` and `SafeAreaProvider`. `LiquidGlassProvider` combines theme, motion preference and material configuration. The default native engine is `core`; keep the engine fixed before mounting providers rather than replacing the underlying Surface tree on appearance changes.
+The application supplies `GestureHandlerRootView` and `SafeAreaProvider`. `LiquidGlassProvider` combines theme, motion preference and material configuration. Components use the bundled renderer automatically; applications do not select an engine.
 
 ### Backdrop sampling
 
@@ -272,7 +272,7 @@ cd example/android-native
 
 Use `gradlew.bat` on Windows. Performance and interaction verification scripts live in `scripts/performance/` and `scripts/qa/`; pass an explicit device and output directory.
 
-[GitHub Actions](.github/workflows/ci.yml) runs TypeScript checks, JS tests and Android Core unit tests on pull requests and pushes to `main`. Core test reports are available as workflow artifacts.
+[GitHub Actions](.github/workflows/ci.yml) runs TypeScript checks, JS tests, Android Core unit tests and packed Expo consumer compilation on pull requests and pushes to `main`. Core test reports are available as workflow artifacts.
 
 ## Repository layout
 
