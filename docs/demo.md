@@ -27,9 +27,9 @@ All UI shown is English. Held drags move quickly and release immediately, leavin
 
 ## Interaction acceptance / 交互验收
 
-The input sequences are verified against real component state. Recording keeps state queries outside the interaction footage so diagnostic waits do not interrupt the walkthrough.
+The input sequences are verified against real component state. The first video keeps state queries outside the interaction footage so diagnostic waits do not interrupt the walkthrough.
 
-手势序列通过组件真实状态验收。状态查询安排在交互录制之外，避免诊断等待打断演示节奏。
+手势序列通过组件真实状态验收。第一段的状态查询安排在交互录制之外，避免诊断等待打断演示节奏。
 
 | Control / 控件 | Recorded interaction / 录制交互 |
 | --- | --- |
