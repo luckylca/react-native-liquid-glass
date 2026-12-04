@@ -22,29 +22,23 @@ Real Android device screenshots from the Expo example.
 
 Three real-device clips with English UI, fast held movement and release springs. Interactions play at their recorded speed.
 
-### 1. Touch and Motion / 85s
+### 1. Touch and Motion / 38s
 
 Buttons, switches, sliders, tab lenses and dialog actions.
 
-[<img src="https://raw.githubusercontent.com/luckylca/react-native-liquid-glass/main/docs/images/demo-01.webp" width="260" alt="1. Touch and Motion / 25s">](https://github.com/luckylca/react-native-liquid-glass/raw/refs/heads/main/docs/media/liquid-glass-01-interactions.mp4)
-
-[▶ Watch MP4](https://github.com/luckylca/react-native-liquid-glass/raw/refs/heads/main/docs/media/liquid-glass-01-interactions.mp4)
+<video src="https://github.com/user-attachments/assets/10f43425-1b92-4396-a42b-f646a903f134" controls width="360"></video>
 
 ### 2. Everyday Controls / 106s
 
 Switch and slider dragging, segmented selection, toast actions, text entry, search, menus, sheets and number-wheel inertia.
 
-[<img src="https://raw.githubusercontent.com/luckylca/react-native-liquid-glass/main/docs/images/demo-02.webp" width="260" alt="2. Everyday Controls / 19s">](https://github.com/luckylca/react-native-liquid-glass/raw/refs/heads/main/docs/media/liquid-glass-02-controls.mp4)
-
-[▶ Watch MP4](https://github.com/luckylca/react-native-liquid-glass/raw/refs/heads/main/docs/media/liquid-glass-02-controls.mp4)
+<video src="https://github.com/user-attachments/assets/bdba629b-ffcd-4a2e-aaa4-93202340ab76" controls width="360"></video>
 
 ### 3. Optics and Performance / 42s
 
 Live magnifier, adaptive luminance, progressive blur, glass playground and fast scrolling with 24 modules / 40 cards.
 
-[<img src="https://raw.githubusercontent.com/luckylca/react-native-liquid-glass/main/docs/images/demo-03.webp" width="260" alt="3. Optics and Performance / 25s">](https://github.com/luckylca/react-native-liquid-glass/raw/refs/heads/main/docs/media/liquid-glass-03-optics-performance.mp4)
-
-[▶ Watch MP4](https://github.com/luckylca/react-native-liquid-glass/raw/refs/heads/main/docs/media/liquid-glass-03-optics-performance.mp4)
+<video src="https://github.com/user-attachments/assets/191aea13-1908-41a0-993b-d4ce5f7d5b1c" controls width="360"></video>
 
 [Recording details and measurements](docs/demo.md)
 

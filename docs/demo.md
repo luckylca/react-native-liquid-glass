@@ -17,9 +17,9 @@ The encoded video is 60 FPS; the measurements below describe application present
 
 | Part / 分段 | Video / 视频 | Duration / 时长 | Components / 组件 |
 | --- | --- | --- | --- |
-| 1 | [Touch and Motion](media/liquid-glass-01-interactions.mp4) | 85.10s | Buttons, switches, sliders, tabs, dialog actions |
-| 2 | [Everyday Controls](media/liquid-glass-02-controls.mp4) | 105.80s | Preferences, toast actions, input, search, menus, sheets, number wheel |
-| 3 | [Optics and Performance](media/liquid-glass-03-optics-performance.mp4) | 41.70s | Magnifier, adaptive luminance, progressive blur, playground, 24 mixed modules, 40 optical cards |
+| 1 | [Touch and Motion](https://github.com/user-attachments/assets/10f43425-1b92-4396-a42b-f646a903f134) | 37.85s | Buttons, switches, sliders, tabs, dialog actions |
+| 2 | [Everyday Controls](https://github.com/user-attachments/assets/bdba629b-ffcd-4a2e-aaa4-93202340ab76) | 105.80s | Preferences, toast actions, input, search, menus, sheets, number wheel |
+| 3 | [Optics and Performance](https://github.com/user-attachments/assets/191aea13-1908-41a0-993b-d4ce5f7d5b1c) | 41.70s | Magnifier, adaptive luminance, progressive blur, playground, 24 mixed modules, 40 optical cards |
 
 All UI shown is English. Held drags move quickly and release immediately, leaving time for the existing spring and inertia animations. Footage plays at its recorded speed.
 
@@ -27,9 +27,9 @@ All UI shown is English. Held drags move quickly and release immediately, leavin
 
 ## Interaction acceptance / 交互验收
 
-The recordings verify the resulting state, rather than treating an injected touch as a successful interaction.
+The input sequences are verified against real component state. Recording keeps state queries outside the interaction footage so diagnostic waits do not interrupt the walkthrough.
 
-录制时检查操作后的真实状态，不将“已发送触摸指令”等同于“组件已完成交互”。
+手势序列通过组件真实状态验收。状态查询安排在交互录制之外，避免诊断等待打断演示节奏。
 
 | Control / 控件 | Recorded interaction / 录制交互 |
 | --- | --- |
