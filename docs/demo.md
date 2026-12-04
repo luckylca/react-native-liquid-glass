@@ -1,6 +1,6 @@
 # Liquid Glass demo / 液态玻璃演示
 
-The three videos use the independent Expo example in a Release build. Touch interactions play at their recorded speed. It covers controls and scrolling, with measurements collected separately before screen recording.
+The three videos use the independent Expo example in a Release build. Touch interactions play at their recorded speed. They cover controls and scrolling, with measurements collected separately before screen recording.
 
 三段视频来自独立 Expo 示例的 Release 构建，交互保持录制时的速度。视频展示组件操作和滚动，性能数据在录屏前单独采集。
 

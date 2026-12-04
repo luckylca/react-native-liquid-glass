@@ -27,25 +27,25 @@
 
 按钮、开关、滑块、标签透镜与对话框选项。
 
-<video src="https://github.com/luckylca/react-native-liquid-glass/raw/refs/heads/main/docs/media/liquid-glass-01-interactions.mp4" controls width="320" poster="https://raw.githubusercontent.com/luckylca/react-native-liquid-glass/main/docs/images/demo-01.webp">
-  <a href="https://github.com/luckylca/react-native-liquid-glass/raw/refs/heads/main/docs/media/liquid-glass-01-interactions.mp4"><img src="https://raw.githubusercontent.com/luckylca/react-native-liquid-glass/main/docs/images/demo-01.webp" width="260" alt="1. 触摸与动效 · 25 秒"></a>
-</video>
+[<img src="https://raw.githubusercontent.com/luckylca/react-native-liquid-glass/main/docs/images/demo-01.webp" width="260" alt="1. 触摸与动效 · 25 秒">](https://github.com/luckylca/react-native-liquid-glass/raw/refs/heads/main/docs/media/liquid-glass-01-interactions.mp4)
+
+[▶ 打开 MP4 视频](https://github.com/luckylca/react-native-liquid-glass/raw/refs/heads/main/docs/media/liquid-glass-01-interactions.mp4)
 
 ### 2. 常用控件 · 19 秒
 
 菜单、底部面板、短提示、输入控件与数字滚轮惯性。
 
-<video src="https://github.com/luckylca/react-native-liquid-glass/raw/refs/heads/main/docs/media/liquid-glass-02-controls.mp4" controls width="320" poster="https://raw.githubusercontent.com/luckylca/react-native-liquid-glass/main/docs/images/demo-02.webp">
-  <a href="https://github.com/luckylca/react-native-liquid-glass/raw/refs/heads/main/docs/media/liquid-glass-02-controls.mp4"><img src="https://raw.githubusercontent.com/luckylca/react-native-liquid-glass/main/docs/images/demo-02.webp" width="260" alt="2. 常用控件 · 19 秒"></a>
-</video>
+[<img src="https://raw.githubusercontent.com/luckylca/react-native-liquid-glass/main/docs/images/demo-02.webp" width="260" alt="2. 常用控件 · 19 秒">](https://github.com/luckylca/react-native-liquid-glass/raw/refs/heads/main/docs/media/liquid-glass-02-controls.mp4)
+
+[▶ 打开 MP4 视频](https://github.com/luckylca/react-native-liquid-glass/raw/refs/heads/main/docs/media/liquid-glass-02-controls.mp4)
 
 ### 3. 光学与性能 · 25 秒
 
 实时放大镜、玻璃游乐场，以及 24 个混合模块 / 40 张光学卡片的快速滚动。
 
-<video src="https://github.com/luckylca/react-native-liquid-glass/raw/refs/heads/main/docs/media/liquid-glass-03-optics-performance.mp4" controls width="320" poster="https://raw.githubusercontent.com/luckylca/react-native-liquid-glass/main/docs/images/demo-03.webp">
-  <a href="https://github.com/luckylca/react-native-liquid-glass/raw/refs/heads/main/docs/media/liquid-glass-03-optics-performance.mp4"><img src="https://raw.githubusercontent.com/luckylca/react-native-liquid-glass/main/docs/images/demo-03.webp" width="260" alt="3. 光学与性能 · 25 秒"></a>
-</video>
+[<img src="https://raw.githubusercontent.com/luckylca/react-native-liquid-glass/main/docs/images/demo-03.webp" width="260" alt="3. 光学与性能 · 25 秒">](https://github.com/luckylca/react-native-liquid-glass/raw/refs/heads/main/docs/media/liquid-glass-03-optics-performance.mp4)
+
+[▶ 打开 MP4 视频](https://github.com/luckylca/react-native-liquid-glass/raw/refs/heads/main/docs/media/liquid-glass-03-optics-performance.mp4)
 
 [录制说明与性能测量](docs/demo.md)
 

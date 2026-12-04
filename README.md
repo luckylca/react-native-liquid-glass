@@ -22,29 +22,29 @@ Real Android device screenshots from the Expo example.
 
 Three real-device clips with English UI, fast held movement and release springs. Interactions play at their recorded speed.
 
-### 1. Touch and Motion · 25s
+### 1. Touch and Motion / 25s
 
 Buttons, switches, sliders, tab lenses and dialog actions.
 
-<video src="https://github.com/luckylca/react-native-liquid-glass/raw/refs/heads/main/docs/media/liquid-glass-01-interactions.mp4" controls width="320" poster="https://raw.githubusercontent.com/luckylca/react-native-liquid-glass/main/docs/images/demo-01.webp">
-  <a href="https://github.com/luckylca/react-native-liquid-glass/raw/refs/heads/main/docs/media/liquid-glass-01-interactions.mp4"><img src="https://raw.githubusercontent.com/luckylca/react-native-liquid-glass/main/docs/images/demo-01.webp" width="260" alt="1. Touch and Motion · 25s"></a>
-</video>
+[<img src="https://raw.githubusercontent.com/luckylca/react-native-liquid-glass/main/docs/images/demo-01.webp" width="260" alt="1. Touch and Motion / 25s">](https://github.com/luckylca/react-native-liquid-glass/raw/refs/heads/main/docs/media/liquid-glass-01-interactions.mp4)
 
-### 2. Everyday Controls · 19s
+[▶ Watch MP4](https://github.com/luckylca/react-native-liquid-glass/raw/refs/heads/main/docs/media/liquid-glass-01-interactions.mp4)
+
+### 2. Everyday Controls / 19s
 
 Menus, bottom sheets, toast, inputs and number-wheel inertia.
 
-<video src="https://github.com/luckylca/react-native-liquid-glass/raw/refs/heads/main/docs/media/liquid-glass-02-controls.mp4" controls width="320" poster="https://raw.githubusercontent.com/luckylca/react-native-liquid-glass/main/docs/images/demo-02.webp">
-  <a href="https://github.com/luckylca/react-native-liquid-glass/raw/refs/heads/main/docs/media/liquid-glass-02-controls.mp4"><img src="https://raw.githubusercontent.com/luckylca/react-native-liquid-glass/main/docs/images/demo-02.webp" width="260" alt="2. Everyday Controls · 19s"></a>
-</video>
+[<img src="https://raw.githubusercontent.com/luckylca/react-native-liquid-glass/main/docs/images/demo-02.webp" width="260" alt="2. Everyday Controls / 19s">](https://github.com/luckylca/react-native-liquid-glass/raw/refs/heads/main/docs/media/liquid-glass-02-controls.mp4)
 
-### 3. Optics and Performance · 25s
+[▶ Watch MP4](https://github.com/luckylca/react-native-liquid-glass/raw/refs/heads/main/docs/media/liquid-glass-02-controls.mp4)
+
+### 3. Optics and Performance / 25s
 
 Live magnifier, glass playground and fast scrolling with 24 modules / 40 cards.
 
-<video src="https://github.com/luckylca/react-native-liquid-glass/raw/refs/heads/main/docs/media/liquid-glass-03-optics-performance.mp4" controls width="320" poster="https://raw.githubusercontent.com/luckylca/react-native-liquid-glass/main/docs/images/demo-03.webp">
-  <a href="https://github.com/luckylca/react-native-liquid-glass/raw/refs/heads/main/docs/media/liquid-glass-03-optics-performance.mp4"><img src="https://raw.githubusercontent.com/luckylca/react-native-liquid-glass/main/docs/images/demo-03.webp" width="260" alt="3. Optics and Performance · 25s"></a>
-</video>
+[<img src="https://raw.githubusercontent.com/luckylca/react-native-liquid-glass/main/docs/images/demo-03.webp" width="260" alt="3. Optics and Performance / 25s">](https://github.com/luckylca/react-native-liquid-glass/raw/refs/heads/main/docs/media/liquid-glass-03-optics-performance.mp4)
+
+[▶ Watch MP4](https://github.com/luckylca/react-native-liquid-glass/raw/refs/heads/main/docs/media/liquid-glass-03-optics-performance.mp4)
 
 [Recording details and measurements](docs/demo.md)
 
