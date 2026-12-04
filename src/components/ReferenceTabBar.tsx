@@ -18,6 +18,7 @@ import {
     GlassSurface,
     RouteGlassCaptureScope,
     RouteGlassCaptureSource,
+    useGlassInsideCaptureScope,
     useGlassSamplingProviderId,
 } from '../GlassSurface';
 import { useGlassKnobMotion } from '../useGlassKnobMotion';
@@ -110,7 +111,12 @@ export const ReferenceTabBar = memo(function ReferenceTabBar({
     const theme = useTheme();
     const dark = theme.dark;
     const tabScopeId = useId();
-    const inheritedSceneId = useGlassSamplingProviderId('routeScene');
+    // An inline bar is part of its enclosing route's recorded content. Its
+    // private accented scene must not sample that ancestor RenderNode back
+    // into itself. Floating bars live outside that source and can keep live
+    // route sampling; an explicit override retains that overlay contract.
+    const insideCapture = useGlassInsideCaptureScope();
+    const inheritedSceneId = useGlassSamplingProviderId(insideCapture ? 'themeBackdrop' : 'routeScene');
     const parentSceneId = samplingProviderIdOverride ?? inheritedSceneId;
     const [width, setWidth] = useState(0);
     const [interacting, setInteracting] = useState(false);

@@ -13,6 +13,14 @@ export function menuAnchorWithTopInset(anchor: MenuAnchorRect, topInset: number)
     };
 }
 
+/** Use unconstrained content height; a clipped viewport cannot decide fit. */
+export function resolveMenuPlacement(anchor: MenuAnchorRect, contentHeight: number, windowHeight: number): 'below' | 'above' | 'middle' {
+    const margin = 8;
+    if (windowHeight - anchor.y - anchor.height - margin * 2 >= contentHeight) return 'below';
+    if (anchor.y - margin * 2 >= contentHeight) return 'above';
+    return 'middle';
+}
+
 export function computeMenuPosition({
     anchor,
     placement,

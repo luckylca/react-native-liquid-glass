@@ -25,6 +25,16 @@ test('reference glass selection lens has one owner for tab travel', () => {
     assert.doesNotMatch(lens, /portalTranslateX=\{indicatorOffsetX/);
 });
 
+test('an in-flow tab source cannot capture the enclosing route that contains it', () => {
+    // A -> tab-private-source -> A produces a cyclic RenderNode display list,
+    // which overflows Android's RenderThread stack once the section is drawn.
+    // Overlays may explicitly sample a sibling route; ordinary inline callers
+    // must be safe without knowing provider identities.
+    assert.match(source, /const insideCapture = useGlassInsideCaptureScope\(\)/);
+    assert.match(source, /useGlassSamplingProviderId\(insideCapture \? 'themeBackdrop' : 'routeScene'\)/);
+    assert.match(source, /const parentSceneId = samplingProviderIdOverride \?\? inheritedSceneId/);
+});
+
 test('inline selector records its icon row without recursively recording itself', () => {
     const floating = readFileSync(join(import.meta.dirname, '../src/GlassTabBar.tsx'), 'utf8');
     const captured = floating.match(/<RouteGlassCaptureSource[\s\S]*?<\/RouteGlassCaptureSource>/)?.[0];

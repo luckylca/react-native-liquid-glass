@@ -1,15 +1,14 @@
 import { Icon, PressIndication, Text } from '../primitives';
 import { GlassOverlay, GlassSurface } from '../GlassSurface';
 import { menuAlphaIn, menuAlphaOut, menuDimIn, menuDimOut, menuFraction } from '../motion';
-import { computeMenuPosition, menuAnchorWithTopInset } from './menuPosition';
+import { computeMenuPosition, menuAnchorWithTopInset, resolveMenuPlacement } from './menuPosition';
 import { useTheme } from '../theme';
 import { useGlassPressMotion } from '../useGlassPressMotion';
 import { useReducedMotionPreference } from '../motion/MotionProvider';
 import { glassControlMaterial } from './glassControlMaterial';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { BackHandler, Modal, Platform, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
-import type { LayoutChangeEvent } from 'react-native';
+import { BackHandler, Modal, Platform, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import Animated, { runOnJS, useAnimatedStyle, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
 
 /**
@@ -76,8 +75,8 @@ export const Menu = React.memo(function Menu({ visible = false, onClose, anchor,
     const alpha = useSharedValue(0);
     const dim = useSharedValue(0);
 
-    const onPopupLayout = useCallback((e: LayoutChangeEvent) => {
-        setPopupHeight(e.nativeEvent.layout.height);
+    const onContentSizeChange = useCallback((_width: number, height: number) => {
+        setPopupHeight(height);
     }, []);
 
     // Positioning (miuix dropdownPositionProvider): End-aligned → popup right
@@ -107,12 +106,10 @@ export const Menu = React.memo(function Menu({ visible = false, onClose, anchor,
     // Decide below / above / middle once the popup has been measured.
     useEffect(() => {
         if (!rendered || !anchor) return;
-        const spaceBelow = windowH - (anchor.y + anchor.height);
-        const spaceAbove = anchor.y;
-        if (spaceBelow > popupHeight) setPlacement('below');
-        else if (spaceAbove > popupHeight) setPlacement('above');
-        else setPlacement('middle');
-    }, [rendered, anchor, popupHeight, windowH]);
+        const adjusted = usesGlassMaterial && Platform.OS === 'android'
+            ? menuAnchorWithTopInset(anchor, insets.top) : anchor;
+        setPlacement(resolveMenuPlacement(adjusted, popupHeight, windowH));
+    }, [rendered, anchor, popupHeight, windowH, usesGlassMaterial, insets.top]);
 
     const dimStyle = useAnimatedStyle(() => ({
         opacity: dim.value,
@@ -158,13 +155,22 @@ export const Menu = React.memo(function Menu({ visible = false, onClose, anchor,
             />
         );
     });
+    // A viewport constrained by space below the trigger reports only its
+    // clipped height. Measure scroll CONTENT instead, so near-bottom menus
+    // can move above the trigger and oversized menus keep every item reachable.
+    const popupContent = (
+        <ScrollView style={{ flexGrow: 0, flexShrink: 1 }}
+            onContentSizeChange={onContentSizeChange}
+            keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+            {popupItems}
+        </ScrollView>
+    );
     const menuLayer = (
         <View style={{ flex: 1 }}>
             <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, dimStyle]} />
             <Pressable style={StyleSheet.absoluteFill} onPress={handleClose} />
             {anchor != null && (
                 <Animated.View
-                    onLayout={onPopupLayout}
                     style={[
                         {
                             position: 'absolute',
@@ -201,9 +207,9 @@ export const Menu = React.memo(function Menu({ visible = false, onClose, anchor,
                             // available window space.
                             contentStyle={{ flex: 0, flexShrink: 1 }}
                         >
-                            {popupItems}
+                            {popupContent}
                         </GlassSurface>
-                    ) : popupItems}
+                    ) : popupContent}
                 </Animated.View>
             )}
         </View>
