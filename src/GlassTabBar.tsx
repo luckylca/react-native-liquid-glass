@@ -986,7 +986,7 @@ function InlineGlassTabBar({
                                     captureMode={liveBackdropEnabled ? 'livePassThrough' : 'oneShotPassThrough'}
                                     underlayProviderId={samplingProviderId}
                                     sourceRevision={`${dark}:${barWidth}:${height}:${items.map((item) => item.label).join('|')}`}
-                                    style={StyleSheet.absoluteFillObject}
+                                    style={StyleSheet.absoluteFill}
                                 >
                                     {/* The lens samples this complete active-color row, never
                                         the page alone or its own native surface. The ordinary
@@ -1000,7 +1000,7 @@ function InlineGlassTabBar({
                                             inlineBackdrop
                                             pointerEvents="none"
                                             materialOverrides={shellMaterial}
-                                            style={[StyleSheet.absoluteFillObject, { borderRadius: resolvedShellRadius }]}
+                                            style={[StyleSheet.absoluteFill, { borderRadius: resolvedShellRadius }]}
                                         />
                                         <View pointerEvents="none" style={[styles.row, { paddingHorizontal: horizontalPadding }]}>{renderTabItems(true)}</View>
                                     </View>
@@ -1021,7 +1021,7 @@ function InlineGlassTabBar({
                                         inlineBackdrop
                                         pointerEvents="none"
                                         materialOverrides={shellMaterial}
-                                        style={[StyleSheet.absoluteFillObject, { borderRadius: resolvedShellRadius }]}
+                                        style={[StyleSheet.absoluteFill, { borderRadius: resolvedShellRadius }]}
                                     />
                                     <View pointerEvents="none" style={[styles.row, { paddingHorizontal: horizontalPadding }]}>{tabItems}</View>
                                 </View>
@@ -1068,7 +1068,7 @@ function InlineGlassTabBar({
                         inlineBackdrop
                         pointerEvents="none"
                         materialOverrides={shellMaterial}
-                        style={[StyleSheet.absoluteFillObject, { borderRadius: resolvedShellRadius }]}
+                        style={[StyleSheet.absoluteFill, { borderRadius: resolvedShellRadius }]}
                     />
                     <View pointerEvents="none" style={[styles.row, { paddingHorizontal: horizontalPadding }]}>{tabItems}</View>
                     <GlassSurface
@@ -1216,7 +1216,7 @@ const styles = StyleSheet.create({
         zIndex: 1,
     },
     interactionLayer: {
-        ...StyleSheet.absoluteFillObject,
+        ...StyleSheet.flatten(StyleSheet.absoluteFill),
         flexDirection: 'row',
         zIndex: 100,
         elevation: 100,
@@ -1258,7 +1258,7 @@ const styles = StyleSheet.create({
         borderWidth: StyleSheet.hairlineWidth,
     },
     row: {
-        ...StyleSheet.absoluteFillObject,
+        ...StyleSheet.flatten(StyleSheet.absoluteFill),
         flexDirection: 'row',
         alignItems: 'center',
         paddingHorizontal: TAB_BAR_HORIZONTAL_PADDING,
@@ -1285,7 +1285,7 @@ const styles = StyleSheet.create({
         justifyContent: 'center',
     },
     baseIcon: { alignItems: 'center', justifyContent: 'center' },
-    activeIcon: { ...StyleSheet.absoluteFillObject, alignItems: 'center', justifyContent: 'center' },
+    activeIcon: { ...StyleSheet.flatten(StyleSheet.absoluteFill), alignItems: 'center', justifyContent: 'center' },
     itemContentInline: {
         flex: 1,
         width: '100%',
@@ -1297,7 +1297,7 @@ const styles = StyleSheet.create({
         justifyContent: 'center',
     },
     customActive: {
-        ...StyleSheet.absoluteFillObject,
+        ...StyleSheet.flatten(StyleSheet.absoluteFill),
         alignItems: 'center',
         justifyContent: 'center',
     },

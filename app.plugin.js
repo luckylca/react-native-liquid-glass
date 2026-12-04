@@ -9,9 +9,16 @@ module.exports = function withLiquidGlassCore(config) {
         const include = "include ':liquidglass-core'";
         const projectDirectory = `project(':liquidglass-core').projectDir = file('${groovyPath}')`;
 
-        if (!config.modResults.contents.includes(include)) {
-            config.modResults.contents += `\n${include}\n${projectDirectory}\n`;
-        }
+        let contents = config.modResults.contents;
+        if (!contents.includes(include)) contents += `\n${include}\n`;
+
+        // Package scopes and installation locations can change between prebuilds.
+        // Refresh our existing project path instead of retaining a stale include.
+        const directoryLine = /^[ \t]*project\(['"]:liquidglass-core['"]\)\.projectDir[ \t]*=[ \t]*file\([^\r\n]*\)[ \t]*$/m;
+        contents = directoryLine.test(contents)
+            ? contents.replace(directoryLine, projectDirectory)
+            : `${contents}\n${projectDirectory}\n`;
+        config.modResults.contents = contents;
 
         return config;
     });

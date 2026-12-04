@@ -1,6 +1,6 @@
 # Liquid Glass Expo 示例
 
-独立 Expo SDK 54 消费项目，通过 npm tarball 安装 `react-native-liquid-glass`，只使用公开包入口。
+独立 Expo SDK 54 消费项目，通过 npm tarball 安装 `@luckylca/react-native-liquid-glass`，只使用公开包入口。
 
 ## 首次运行
 
@@ -26,7 +26,7 @@ npx expo run:android
 ```sh
 npm pack --pack-destination example/vendor
 cd example
-npm install ./vendor/react-native-liquid-glass-0.2.0.tgz
+npm install ./vendor/luckylca-react-native-liquid-glass-0.2.0.tgz
 npx --no-install liquid-glass-patch .
 npm run typecheck
 ```
@@ -37,7 +37,7 @@ tarball 安装能按真实消费者的方式验证包内容，避免目录 symli
 
 画廊覆盖按钮、开关、滑块、底部标签、对话框、更多控件、玻璃游乐场、放大镜、逐级模糊与亮度适配；另有系统场景、设置、固定光学参考与性能入口。`GlassPlayground` 等均由安装的组件包导入，不在示例复制引擎。
 
-`app.json` 的 `plugins` 使用 `"react-native-liquid-glass"`。包提供 Android Expo module 与 `android-core`，Expo Go 无法加载这些自定义原生模块。兼容补丁须从示例根目录执行，原生改动后重新构建。
+`app.json` 的 `plugins` 使用 `"@luckylca/react-native-liquid-glass"`。包提供 Android Expo module 与 `android-core`，Expo Go 无法加载这些自定义原生模块。兼容补丁须从示例根目录执行，原生改动后重新构建。
 
 Android 是完整实时背景光学的主要平台；iOS / Web 不具备 Android Core 等价效果，见组件根 README 的平台说明。
 

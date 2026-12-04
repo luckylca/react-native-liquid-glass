@@ -1,33 +1,35 @@
 # React Native Liquid Glass
 
-面向 React Native 的独立液态玻璃 UI 组件库，包含主题、控件、交互动效、页面模板，以及 Android 原生背景采样与光学渲染引擎。
+面向 React Native 的液态玻璃 UI 组件库，包含主题、控件、交互动效、页面模板，以及 Android 原生背景采样与光学渲染引擎。
 
-包名：**`react-native-liquid-glass`** · 当前源码版本：**0.2.0**
+包名：**`@luckylca/react-native-liquid-glass`** · 当前源码版本：**0.2.0**
 
 [源代码](https://github.com/luckylca/react-native-liquid-glass) · [问题反馈](https://github.com/luckylca/react-native-liquid-glass/issues) · [Expo 示例](example/README.md) · [原生引擎示例](example/android-native/README.md) · [第三方声明](THIRD_PARTY_NOTICES.md)
 
 
 [English](README.md) | **简体中文**
 
-![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue) ![Performance optimized](https://img.shields.io/badge/performance-optimized-22c55e)
+![License: MIT](https://img.shields.io/badge/license-MIT-blue) ![Performance optimized](https://img.shields.io/badge/performance-optimized-22c55e)
 
 ## 展示
 
-以下图片来自独立 Expo 示例的 Android 真机界面，展示组件实际渲染效果。
+以下图片来自 Expo 示例的 Android 真机界面，展示组件实际渲染效果。
 
 | 按钮 | 标签导航 | 更多控件 |
 | :---: | :---: | :---: |
-| <img src="docs/images/buttons.webp" width="260" alt="液态玻璃按钮"> | <img src="docs/images/tabs.webp" width="260" alt="液态玻璃标签导航"> | <img src="docs/images/controls.webp" width="260" alt="液态玻璃更多控件"> |
+| <img src="https://raw.githubusercontent.com/luckylca/react-native-liquid-glass/main/docs/images/buttons.webp" width="260" alt="液态玻璃按钮"> | <img src="https://raw.githubusercontent.com/luckylca/react-native-liquid-glass/main/docs/images/tabs.webp" width="260" alt="液态玻璃标签导航"> | <img src="https://raw.githubusercontent.com/luckylca/react-native-liquid-glass/main/docs/images/controls.webp" width="260" alt="液态玻璃更多控件"> |
+
+## 演示视频
+
+1 分 44 秒真机演示：按钮长按跟随、开关拖动、滑块、标签透镜、对话框选项、菜单、底部面板、输入控件、玻璃游乐场与滚动。
+
+[<img src="https://raw.githubusercontent.com/luckylca/react-native-liquid-glass/main/docs/images/demo-poster.webp" width="260" alt="Liquid Glass demo video">](https://github.com/luckylca/react-native-liquid-glass/raw/refs/heads/main/docs/media/liquid-glass-demo.mp4)
+
+[观看演示视频](https://github.com/luckylca/react-native-liquid-glass/raw/refs/heads/main/docs/media/liquid-glass-demo.mp4) · [章节与性能测量记录](https://github.com/luckylca/react-native-liquid-glass/blob/main/docs/demo.md)
 
 ## 性能优化
 
-针对高刷新率滚动和连续手势进行了专门优化，保留完整的折射、模糊、色散、高光与弹簧动画。
-
-- **原生渲染复用**：复用 RenderNode 和录制结果，区分内容、结构与坐标变化，减少重复的场景录制与绘制。
-- **连续触摸直达原生**：按钮按住移动、开关拖动和标签透镜由原生交互与 UI 线程动画驱动，避免逐次 MOVE 触发 React 重渲染。
-- **页面与采样协同**：隐藏页面停止玻璃绘制与发布，保留组件树；滚动与透镜位置使用一致的取样坐标。
-- **开箱即用**：优化封装在库组件和页面模板内，消费项目直接导入组件即可使用。
-
+通过原生 RenderNode 与背景录制复用、触摸直达原生、UI 线程动画及隐藏页停绘，优化滚动和交互性能。
 
 ## 能力与平台
 
@@ -51,18 +53,28 @@
 | 依赖 | 当前范围 / 示例版本 |
 | --- | --- |
 | React | `>=19 <20` / `19.1.0` |
-| React Native | `>=0.81 <0.82` / `0.81.5` |
-| Reanimated | `~4.1.1` |
-| Worklets | `^0.5.1` / `0.5.1` |
+| React Native | `>=0.81 <0.86` / `0.81.5` |
+| Reanimated | `>=4.1.1 <4.4` / `4.1.1` |
+| Worklets | `>=0.5.1 <0.9` / `0.5.1` |
 | Gesture Handler | `^2.28.0` |
 | Safe Area Context | `^5.6.0` |
-| React Native Skia | `>=2.2 <2.10` / `2.2.12` |
-| Expo Modules Core / Haptics | `^3.0.0` / `~15.0.8` |
+| React Native Skia | `>=2.2 <3` / `2.2.12` |
+| Expo Modules Core / Haptics | `^3.0.0` / `^15.0.8` |
 | liquid-glass-kit | `1.0.0`，需要随包提供的兼容补丁 |
 
-还使用 `@expo/config-plugins`、`@expo/vector-icons`、`@shopify/flash-list` 和 `react-native-svg`。完整范围以 [package.json](package.json) 为准。FlashList 与 SVG 在 manifest 中标记为可选 peer；下方完整示例安装它们，以覆盖根入口和所有展示控件。
+还使用 `@expo/config-plugins`、`@expo/vector-icons`、`@shopify/flash-list` 和 `react-native-svg`。完整范围以 [package.json](package.json) 为准。FlashList 和 SVG 是公开组件入口使用的必需 peer 依赖。
 
-Reanimated 4.2+、Worklets 0.7+ 或 Skia 2.10+ 不属于本版本已验证的组合。
+动画依赖请按下表成组选择；Skia 2.10 及以上需要 Worklets 0.7 及以上。
+
+### 动画依赖组合
+
+| Reanimated | Worklets | Skia（Liquid Glass） |
+| --- | --- | --- |
+| 4.1.x | 0.5.x 或 0.6.x | 2.2–2.9 |
+| 4.2.x | 0.7.x 或 0.8.x | 2.x |
+| 4.3.x | 0.8.x | 2.x |
+
+Peer 范围允许 React Native 0.81–0.85。真机演示与性能测量使用固定的 Expo 54 / React Native 0.81.5 基线，并非每种宿主版本的原生验收矩阵。请同时遵循 Expo SDK 和动画库的版本组合要求。Skia 2.10+ 需要 Worklets 0.7+；`liquid-glass-kit` 保持 1.0.0，因为兼容补丁针对该版本源码。
 
 ## 安装源码版本
 
@@ -77,10 +89,10 @@ npm test
 npm pack
 ```
 
-`npm pack` 会先构建 CommonJS、ESM 和类型声明，输出 `react-native-liquid-glass-0.2.0.tgz`。在消费项目根目录执行：
+`npm pack` 会先构建 CommonJS、ESM 和类型声明，输出 `luckylca-react-native-liquid-glass-0.2.0.tgz`。在消费项目根目录执行：
 
 ```sh
-npm install /absolute/path/react-native-liquid-glass-0.2.0.tgz
+npm install /absolute/path/luckylca-react-native-liquid-glass-0.2.0.tgz
 npx expo install react-native-gesture-handler react-native-safe-area-context expo-haptics expo-font @expo/vector-icons react-native-svg
 npm install react-native-reanimated@~4.1.1 react-native-worklets@0.5.1 @shopify/react-native-skia@2.2.12 @shopify/flash-list@2.3.2 liquid-glass-kit@1.0.0 expo-modules-core@^3.0.0 @expo/config-plugins@^54.0.0
 ```
@@ -95,7 +107,7 @@ npm install react-native-reanimated@~4.1.1 react-native-worklets@0.5.1 @shopify/
 {
   "expo": {
     "newArchEnabled": true,
-    "plugins": ["react-native-liquid-glass"]
+    "plugins": ["@luckylca/react-native-liquid-glass"]
   }
 }
 ```
@@ -121,7 +133,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import {
   GlassButton, LiquidGlassProvider, ListRow, PageScaffold,
   PageScrollView, PreferenceGroup, Switch, Text, TopAppBar,
-} from 'react-native-liquid-glass';
+} from '@luckylca/react-native-liquid-glass';
 
 function Backdrop() {
   return (
@@ -193,7 +205,7 @@ export default function App() {
 ## 弹窗与短提示
 
 ```tsx
-import { Button, Dialog, DialogAction, Toast } from 'react-native-liquid-glass';
+import { Button, Dialog, DialogAction, Toast } from '@luckylca/react-native-liquid-glass';
 
 // visible / onClose 由应用状态控制；取消和确认的业务操作由应用提供。
 <Dialog visible={dialogOpen} onClose={closeDialog} title="保存更改" summary="是否保存当前配置？">
@@ -213,18 +225,18 @@ import { Button, Dialog, DialogAction, Toast } from 'react-native-liquid-glass';
 - `useLiquidGlassTheme()` 读取当前配色、字体、间距、圆角、组件与光学 tokens。
 - `LiquidGlassThemeProvider` 只提供主题与动效，不创建材质录制器；完整场景优先使用 `LiquidGlassProvider`。
 - 预置主题可通过 `resolveLiquidGlassTheme`、`liquidGlassLightTheme`、`liquidGlassDarkTheme` 取得。
-- `buildLiquidGlassTheme` 从 `react-native-liquid-glass/theme` 导出，用于构造主题；不从根入口导出。
+- `buildLiquidGlassTheme` 从 `@luckylca/react-native-liquid-glass/theme` 导出，用于构造主题；不从根入口导出。
 - `motion` 子入口公开弹簧预设、缓动与 `MotionProvider`。通用控件已经内置交互，无须手动驱动每一帧。
 
 ## 包入口
 
 | 入口 | 内容 |
 | --- | --- |
-| `react-native-liquid-glass` | Provider、主题、完整 UI 与渲染 API |
-| `react-native-liquid-glass/theme` | 主题构造、tokens、类型 |
-| `react-native-liquid-glass/motion` | 弹簧、缓动、减少动态效果上下文 |
-| `react-native-liquid-glass/renderer` | 原生表面、捕获、运行时与渲染器 API |
-| `react-native-liquid-glass/app.plugin.js` | Expo config plugin |
+| `@luckylca/react-native-liquid-glass` | Provider、主题、完整 UI 与渲染 API |
+| `@luckylca/react-native-liquid-glass/theme` | 主题构造、tokens、类型 |
+| `@luckylca/react-native-liquid-glass/motion` | 弹簧、缓动、减少动态效果上下文 |
+| `@luckylca/react-native-liquid-glass/renderer` | 原生表面、捕获、运行时与渲染器 API |
+| `@luckylca/react-native-liquid-glass/app.plugin.js` | Expo config plugin |
 
 包提供 React Native 源码条件、CommonJS、ESM 和 TypeScript 声明。请使用公开入口，不要深层导入 `src/*` 或依赖仓库在消费项目中的目录位置。
 
@@ -243,7 +255,7 @@ npm run typecheck
 npx expo run:android
 ```
 
-示例通过 tarball 消费公开 API，覆盖组件画廊、系统场景、设置和固定参考舞台。修改组件后重新打包，并在示例中执行 `npm install ./vendor/react-native-liquid-glass-0.2.0.tgz`。完整操作与 Release bundle 更新要求见 [示例说明](example/README.md)。
+示例通过 tarball 消费公开 API，覆盖组件画廊、系统场景、设置和固定参考舞台。修改组件后重新打包，并在示例中执行 `npm install ./vendor/luckylca-react-native-liquid-glass-0.2.0.tgz`。完整操作与 Release bundle 更新要求见 [示例说明](example/README.md)。
 
 ```sh
 # 组件库根目录
@@ -259,12 +271,16 @@ cd example/android-native
 
 Windows 使用 `gradlew.bat`。性能采集和交互验收脚本在 `scripts/performance/` 与 `scripts/qa/`；应显式指定目标设备与输出目录。Release 验证要核对实际安装 APK、真实滚动位移与呈现帧，不能用开发包 FPS 或单一回调次数代替。
 
+## 发布到 npm
+
+打包检查、生成安装包、发布预演和正式发布步骤见 [npm 发布说明](docs/publishing.md)。
+
 ## 目录与许可
 
 - `src/`：公开 UI、主题、动效与 React Native 适配。
 - `android-core/`：Android 光学、几何、背景录制和原生交互。
 - `android/`：Expo Modules 原生适配层。
-- `example/`：独立 Expo 消费示例与原生示例。
+- `example/`：Expo 消费示例与原生示例。
 - `tests/`、`scripts/`、`docs/`：回归、验证工具与工程记录。
 
-本项目采用 **GNU General Public License v3.0（GPL-3.0-only）**，完整条款见 [LICENSE](LICENSE)。第三方引用、许可证和固定参考版本见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) 与 `licenses/`；这些第三方材料保留各自的许可证声明。
+本项目采用 **MIT License**，完整条款见 [LICENSE](LICENSE)。第三方引用、许可证和固定参考版本见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) 与 `licenses/`；这些第三方材料保留各自的许可证声明。

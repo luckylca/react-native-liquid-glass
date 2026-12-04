@@ -47,8 +47,8 @@ import {
     GlassOverlay,
     useGlassInsideCaptureScope,
     useLiquidGlassTheme,
-} from 'react-native-liquid-glass';
-import type { GlassPlaygroundValues, ThemeMode } from 'react-native-liquid-glass';
+} from '@luckylca/react-native-liquid-glass';
+import type { GlassPlaygroundValues, ThemeMode } from '@luckylca/react-native-liquid-glass';
 import { BackHandler, Linking, PixelRatio, Pressable, Share, StyleSheet, TextInput, View, useWindowDimensions } from 'react-native';
 import type { ImageSourcePropType, LayoutChangeEvent, StyleProp, ViewStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -669,7 +669,7 @@ function MoreControlsPage({
     const [consumerTab, setConsumerTab] = useState(0);
     return (
         <PageScaffold>
-            <PageTitle title="More Controls" detail="输入、弹出菜单、数字滚轮与偏好分组也来自同一个独立组件库。" />
+            <PageTitle title="More Controls" detail="输入、弹出菜单、数字滚轮与偏好分组。" />
             <Panel>
                 <Text type="body1" color={theme.colors.onGlass}>普通组件入口</Text>
                 <View style={styles.buttonRow}>

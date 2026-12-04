@@ -6,7 +6,7 @@
  *
  *   npx --no-install liquid-glass-patch            # cwd is the consumer root
  *   npx --no-install liquid-glass-patch /path/app  # explicit consumer root
- *   node node_modules/react-native-liquid-glass/scripts/apply-legacy-patches.mjs .
+ *   node node_modules/@luckylca/react-native-liquid-glass/scripts/apply-legacy-patches.mjs .
  *
  * Both the consumer root and this package's own location are resolved
  * independently: the patch files ship inside this package, while

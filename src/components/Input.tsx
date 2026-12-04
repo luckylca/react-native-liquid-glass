@@ -201,7 +201,7 @@ export const Input = React.memo(function Input({
                         radius: theme.radius.component,
                         highlightAlpha: focused ? 0.7 : 0.5,
                     }}
-                    style={StyleSheet.absoluteFillObject}
+                    style={StyleSheet.absoluteFill}
                 />
             ) : null}
             {leading != null && <View style={{ justifyContent: 'center', paddingLeft: theme.spacing.lg }}>{leading}</View>}

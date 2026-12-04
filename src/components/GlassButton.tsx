@@ -159,7 +159,7 @@ export const GlassButton = memo(function GlassButton({
                 accessibilityRole="button"
                 accessibilityLabel={accessibilityLabel ?? label ?? undefined}
                 accessibilityState={{ ...accessibilityState, disabled }}
-                style={StyleSheet.absoluteFillObject}
+                style={StyleSheet.absoluteFill}
             />
         </GestureDetector>
     );

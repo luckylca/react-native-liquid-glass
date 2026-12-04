@@ -1,6 +1,6 @@
 # Third-party notices
 
-The project itself is licensed under GPL-3.0-only; see [LICENSE](LICENSE).
+The project itself is licensed under MIT; see [LICENSE](LICENSE).
 The third-party materials below retain their respective licenses and notices.
 
 ## martin65536 — liquid-glass-webgl (visual and animation spec of record)
@@ -47,7 +47,7 @@ License: Apache-2.0
 `liquid-glass-webgl` is AGPL-3.0 while `AndroidLiquidGlass` and `Shapes` are
 Apache-2.0. The distinction is load-bearing: mathematical behaviour and constants
 are not copyrightable subject matter, but source code is, so the AGPL reference is
-consulted for the spec and never for code. The project license is GPL-3.0-only; the reference projects retain their own
+consulted for the spec and never for code. The project license is MIT; the reference projects retain their own
 license terms.
 
 ## Shu Ding — Liquid Glass reference model
@@ -83,7 +83,7 @@ SOFTWARE.
 `android-core/.../core/geometry/G2RoundedRectangle.kt` uses the Apache-2.0
 continuous-curvature corner control-point construction from Kyant0/Shapes
 1.2.1, commit `ad83e4ad9ca6219cb0091fdc75d9b349865bf12b`. The Android `Path`
-wrapper and the SDF coordinate packing are NewHu adaptations. The complete
+wrapper and the SDF coordinate packing are library adaptations. The complete
 Apache-2.0 license and upstream copyright line are in
 `licenses/Apache-2.0-Kyant0-Shapes.txt`.
 
@@ -92,7 +92,7 @@ Apache-2.0 license and upstream copyright line are in
 The visual and optical reference is martin65536/liquid-glass-webgl commit
 `0b90f9fc1cea8c7e59825f9aff1cbb96674b5b80`. That exact checkout declares
 AGPL-3.0 in its `LICENSE` and package metadata; its README and GitHub repository
-metadata say Apache-2.0. NewHu does not include its source files. The new AGSL
+metadata say Apache-2.0. This library does not include its source files. The new AGSL
 path is an independent Android implementation of the published optical
 operations and is tested against the pinned project as a black-box reference.
 Do not replace this notice based only on the upstream README badge.

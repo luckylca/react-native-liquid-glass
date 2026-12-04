@@ -913,7 +913,7 @@ const PortalGlassSurface = React.memo(function PortalGlassSurface({ providerId, 
             style={[
                 styles.nativeSurface,
                 entry.placement === 'layout'
-                    ? StyleSheet.absoluteFillObject
+                    ? StyleSheet.absoluteFill
                     : { width: entry.frame.width > 0 ? entry.frame.width : undefined },
                 { borderRadius: material.radius },
             ]}
@@ -958,7 +958,7 @@ const PortalGlassSurface = React.memo(function PortalGlassSurface({ providerId, 
             accessible={false}
             accessibilityElementsHidden
             importantForAccessibility="no-hide-descendants"
-            style={[StyleSheet.absoluteFillObject, styles.portalContentOverlay, { borderRadius: material.radius }]}
+            style={[StyleSheet.absoluteFill, styles.portalContentOverlay, { borderRadius: material.radius }]}
         >
             {entry.portalContent}
         </View>
@@ -970,7 +970,7 @@ const PortalGlassSurface = React.memo(function PortalGlassSurface({ providerId, 
             {entry.contentAboveGlass && entry.content ? (
                 <View
                     pointerEvents="box-none"
-                    style={[StyleSheet.absoluteFillObject, { borderRadius: material.radius }, styles.contentAboveGlass]}
+                    style={[StyleSheet.absoluteFill, { borderRadius: material.radius }, styles.contentAboveGlass]}
                 >
                     <View style={entry.contentStyle}>{entry.content}</View>
                 </View>
@@ -1025,7 +1025,7 @@ const PortalFallbackSurface = React.memo(function PortalFallbackSurface({ entry 
             style={[
                 styles.fallbackSurface,
                 entry.placement === 'layout'
-                    ? StyleSheet.absoluteFillObject
+                    ? StyleSheet.absoluteFill
                     : { width: entry.frame.width > 0 ? entry.frame.width : undefined },
                 {
                     backgroundColor: dark ? tokens.fallbackTint.dark : tokens.fallbackTint.light,
@@ -1675,7 +1675,7 @@ const InlineBackdropSurface = React.memo(function InlineBackdropSurface({
                 syncContentTransform={syncContentTransform}
                 animatedProps={hasAnimatedOptics ? animatedOptics : undefined}
                 pointerEvents={interactive ? undefined : 'none'}
-                style={[StyleSheet.absoluteFillObject, { borderRadius: material.radius }]}
+                style={[StyleSheet.absoluteFill, { borderRadius: material.radius }]}
             />
             <View style={[intrinsicLayout ? styles.portalContentIntrinsic : placement === 'layout' ? styles.portalContentLayout : styles.portalContentWrap, contentStyle]}>
                 {children}
@@ -1755,7 +1755,7 @@ export function GlassOverlay({ children, zIndex = 100 }: { children: React.React
 
 const styles = StyleSheet.create({
     root: { flex: 1 },
-    routeContent: { ...StyleSheet.absoluteFillObject },
+    routeContent: { ...StyleSheet.flatten(StyleSheet.absoluteFill) },
     measureOnly: {},
     localSurface: { position: 'relative', overflow: 'hidden' },
     // In-flow local surfaces wrap their content by default. A default flex:1

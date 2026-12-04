@@ -22,7 +22,7 @@ class BundleProvenanceTest(unittest.TestCase):
         sourcemap = android / "app/build/generated/sourcemaps/react/release/index.android.bundle.map"
         sourcemap.parent.mkdir(parents=True)
         sourcemap.write_text(json.dumps({
-            "sources": ["/node_modules/react-native-liquid-glass/src/Button.tsx"],
+            "sources": ["/node_modules/@luckylca/react-native-liquid-glass/src/Button.tsx"],
             "sourcesContent": ["export const version = 2;\n"],
         }), encoding="utf-8")
         apk = root / "fixture.apk"

@@ -9,3 +9,8 @@ lib/
 **/local.properties
 **/__pycache__/
 .DS_Store
+*.apk
+*.pftrace
+*.hprof
+*.log
+docs/performance/evidence/

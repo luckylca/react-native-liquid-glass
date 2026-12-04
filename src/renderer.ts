@@ -1,7 +1,7 @@
 /**
  * Advanced renderer entry point.
  *
- * Import from `react-native-liquid-glass/renderer` when you need the
+ * Import from `@luckylca/react-native-liquid-glass/renderer` when you need the
  * low-level glass surface, native engine controls or telemetry directly
  * instead of the standard control set. Everything here is also exported from
  * the package root; this subpath exists so a renderer-only consumer — a

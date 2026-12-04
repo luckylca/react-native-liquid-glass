@@ -36,7 +36,7 @@ def verify_demo_bundle(apk, package, android):
     if digest(bundle) != apk_bundle_hash:
         raise RuntimeError("APK JS does not match the current build; use its original --source-manifest")
     data = json.loads(sourcemap.read_text(encoding="utf-8"))
-    marker = "/node_modules/react-native-liquid-glass/"
+    marker = "/node_modules/@luckylca/react-native-liquid-glass/"
     checked = 0
     for name, content in zip(data["sources"], data["sourcesContent"]):
         if marker not in name.replace("\\", "/") or content is None:
@@ -97,7 +97,9 @@ def main():
         bounds = [int(v) for v in re.findall(r"\d+", candidates[0].get("bounds", ""))]
         if len(bounds) != 4:
             raise RuntimeError("invalid UI bounds")
-        shell("input", "tap", str((bounds[0] + bounds[2]) // 2), str((bounds[1] + bounds[3]) // 2))
+        width = bounds[2] - bounds[0]
+        tap_x = bounds[0] + (min(100, width // 2) if width > 500 else width // 2)
+        shell("input", "tap", str(tap_x), str((bounds[1] + bounds[3]) // 2))
 
     command(adb + ["install", "-r", str(args.apk.resolve())], timeout=120)
     installed = next(line.split(":", 1)[1] for line in shell("pm", "path", PACKAGE).splitlines()
@@ -123,7 +125,7 @@ def main():
         else:
             shell("settings", "put", "global", "newhu_glass_telemetry", previous_telemetry)
     atexit.register(restore_detailed)
-    pkg = ROOT / "example/node_modules/react-native-liquid-glass"
+    pkg = ROOT / "example/node_modules/@luckylca/react-native-liquid-glass"
     bundle_verification = (None if args.source_manifest else
                            verify_demo_bundle(args.apk, pkg, ROOT / "example/android"))
     source_hashes = {}

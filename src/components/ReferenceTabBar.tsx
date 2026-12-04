@@ -372,7 +372,7 @@ export const ReferenceTabBar = memo(function ReferenceTabBar({
     }), [containerColor, height]);
     const renderTabRow = (tinted: boolean) => (
         <View pointerEvents="none" accessible={false} accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
-            style={[StyleSheet.absoluteFillObject, { padding: indicatorInset, flexDirection: 'row' }]}>
+            style={[StyleSheet.absoluteFill, { padding: indicatorInset, flexDirection: 'row' }]}>
             {items.map((item, index) => (
                 <Animated.View key={`${item.label}-${index}`} style={[styles.tab, tinted ? tabPressStyle : undefined]}>
                     {renderItem ? renderItem(index, tinted) : <>
@@ -491,7 +491,7 @@ export const ReferenceTabBar = memo(function ReferenceTabBar({
                 <View
                     pointerEvents="box-only"
                     collapsable={false}
-                    style={StyleSheet.absoluteFillObject}
+                    style={StyleSheet.absoluteFill}
                 />
             </GestureDetector>
             <View
@@ -554,7 +554,7 @@ const styles = StyleSheet.create({
         includeFontPadding: false,
     },
     accessibilityTabs: {
-        ...StyleSheet.absoluteFillObject,
+        ...StyleSheet.flatten(StyleSheet.absoluteFill),
         flexDirection: 'row',
         opacity: 0.01,
     },

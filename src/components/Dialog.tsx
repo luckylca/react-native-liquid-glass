@@ -97,7 +97,7 @@ export const Dialog = React.memo(function Dialog({ visible = false, onClose, tit
                 <Animated.View
                     style={{ flex: 1, padding: 40, justifyContent: 'center' }}
                 >
-                    <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFillObject, dimStyle]} />
+                    <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, dimStyle]} />
                     <Pressable style={StyleSheet.absoluteFill} onPress={handleBackdrop} />
                     <Animated.View style={[{ width: '100%', maxWidth: c.maxWidth, alignSelf: 'center' }, largeStyle]}>
                         <DialogContent

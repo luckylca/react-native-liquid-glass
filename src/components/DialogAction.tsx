@@ -92,7 +92,7 @@ export const DialogAction = memo(function DialogAction({
                 onAccessibilityAction={(event) => { if (event.nativeEvent.actionName === 'activate') activate(); }}
                 style={[styles.action, { backgroundColor, opacity: disabled ? 0.5 : 1 }, style, motionStyle]}
             >
-                <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFillObject, { backgroundColor: '#FFFFFF' }, pressedStyle]} />
+                <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: '#FFFFFF' }, pressedStyle]} />
                 <View pointerEvents="none" style={[styles.content, contentStyle]}>
                     {typeof children === 'string'
                         ? <Text size={16} weight="normal" color={color} style={{ lineHeight: 20 }}>{children}</Text>
