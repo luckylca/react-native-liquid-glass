@@ -285,6 +285,8 @@ cd example/android-native
 
 Windows 使用 `gradlew.bat`。性能采集和交互验收脚本在 `scripts/performance/` 与 `scripts/qa/`；应显式指定目标设备与输出目录。Release 验证要核对实际安装 APK、真实滚动位移与呈现帧，不能用开发包 FPS 或单一回调次数代替。
 
+GitHub Actions 在 pull request 和推送到 `main` 时自动运行 TypeScript 检查、JS 测试和 Android Core 单测，单测报告保存为工作流产物。配置见 [CI 工作流](.github/workflows/ci.yml)。
+
 ## 发布到 npm
 
 打包检查、生成安装包、发布预演和正式发布步骤见 [npm 发布说明](docs/publishing.md)。

@@ -281,6 +281,8 @@ cd example/android-native
 
 Use `gradlew.bat` on Windows. Performance and interaction verification scripts live in `scripts/performance/` and `scripts/qa/`; pass an explicit device and output directory.
 
+[GitHub Actions](.github/workflows/ci.yml) runs TypeScript checks, JS tests and Android Core unit tests on pull requests and pushes to `main`. Core test reports are available as workflow artifacts.
+
 ## Repository layout
 
 - `src/`: controls, theme, motion and React Native APIs.
