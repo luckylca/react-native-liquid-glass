@@ -1,0 +1,81 @@
+name: Publish to npm
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Expected package version
+        required: true
+        type: string
+        default: '0.3.0'
+      dry_run:
+        description: Validate and pack without publishing
+        required: true
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: npm-publish
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Validate and publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Use npm with trusted publishing support
+        run: npm install --global npm@12.2.3 --registry=https://registry.npmjs.org/
+      - name: Check release identity
+        env:
+          EXPECTED_VERSION: ${{ inputs.version }}
+        run: |
+          node <<'NODE'
+          const assert = require('node:assert/strict');
+          const manifest = require('./package.json');
+          assert.equal(manifest.name, '@luckylca/react-native-liquid-glass');
+          assert.equal(manifest.version, process.env.EXPECTED_VERSION);
+          assert.equal(manifest.repository.url, 'https://github.com/luckylca/react-native-liquid-glass.git');
+          assert.equal(manifest.publishConfig.registry, 'https://registry.npmjs.org/');
+          console.log(`Preparing ${manifest.name}@${manifest.version} from ${process.env.GITHUB_SHA}`);
+          NODE
+      - run: npm ci --registry=https://registry.npmjs.org/
+      - run: npm run typecheck
+      - run: npm test
+      - name: Build and pack the release
+        id: pack
+        run: |
+          npm pack --json --pack-destination "$RUNNER_TEMP" > "$RUNNER_TEMP/npm-pack.json"
+          node <<'NODE'
+          const { readFileSync, appendFileSync } = require('node:fs');
+          const { join } = require('node:path');
+          const [archive] = JSON.parse(readFileSync(join(process.env.RUNNER_TEMP, 'npm-pack.json'), 'utf8'));
+          appendFileSync(process.env.GITHUB_OUTPUT, `archive=${join(process.env.RUNNER_TEMP, archive.filename)}\n`);
+          appendFileSync(process.env.GITHUB_STEP_SUMMARY, `Package: ${archive.name}@${archive.version}\n\nCommit: ${process.env.GITHUB_SHA}\n\nIntegrity: ${archive.integrity}\n`);
+          NODE
+      - name: Validate publication
+        if: ${{ inputs.dry_run }}
+        env:
+          ARCHIVE: ${{ steps.pack.outputs.archive }}
+        run: npm publish "$ARCHIVE" --dry-run --access public --registry=https://registry.npmjs.org/
+      - name: Publish through GitHub OIDC
+        if: ${{ !inputs.dry_run }}
+        env:
+          ARCHIVE: ${{ steps.pack.outputs.archive }}
+        run: npm publish "$ARCHIVE" --access public --registry=https://registry.npmjs.org/
+      - name: Retain the checked package
+        uses: actions/upload-artifact@v4
+        with:
+          name: npm-package-${{ inputs.version }}
+          path: ${{ steps.pack.outputs.archive }}
+          retention-days: 14

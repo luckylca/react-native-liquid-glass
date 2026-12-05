@@ -6,6 +6,26 @@ The npm package name is `@luckylca/react-native-liquid-glass`; the GitHub reposi
 
 The source version is `0.3.0`, the license is `MIT`, and `publishConfig` targets `https://registry.npmjs.org/` with public access. Check the registry for existing versions before each release.
 
+## GitHub Actions trusted publishing / GitHub 可信发布
+
+The `Publish to npm` workflow uses GitHub's OIDC identity to publish without a stored npm token or a local CLI login. Configure the package's **Settings → Trusted Publisher → GitHub Actions** connection on npm once:
+
+| Field | Value |
+| --- | --- |
+| Organization or user | `luckylca` |
+| Repository | `react-native-liquid-glass` |
+| Workflow filename | `publish.yml` |
+| Environment | Leave empty |
+| Direct publish permission | Allow `npm publish` |
+
+The account owner must save this connection and complete any verification npm requests. The workflow does not change account authentication settings.
+
+Then open **Actions → Publish to npm → Run workflow**, select the intended release ref, enter the version from its `package.json` and keep **dry_run** enabled for a validation run. After that succeeds, run the same ref/version with **dry_run** disabled to publish. The workflow checks package identity and version, runs TypeScript and JS tests, builds an archive and publishes that exact archive. It retains the archive and its integrity in the run results. It does not run on ordinary pushes or automatically publish future commits.
+
+首次由账号所有者在 npm 包设置中添加上表的 GitHub Actions 可信发布连接，并完成 npm 要求的验证。之后由 GitHub 工作流使用 OIDC 身份发布，无需本机 CLI 登录或保存 npm token。先在 **Actions → Publish to npm** 中选择发布版本对应的 ref，填写版本号并保留 **dry_run** 完成预演；预演通过后，对同一个 ref 和版本关闭 **dry_run** 执行发布。普通推送不会触发发布。
+
+See [npm's trusted publishing guide](https://docs.npmjs.com/trusted-publishers) for provider requirements and connection permissions.
+
 ## 1. Validate and create the archive
 
 Run these commands in this component repository, using its own dependencies:
