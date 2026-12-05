@@ -60,8 +60,8 @@ jobs:
           const { readFileSync, appendFileSync } = require('node:fs');
           const { join } = require('node:path');
           const packed = JSON.parse(readFileSync(join(process.env.RUNNER_TEMP, 'npm-pack.json'), 'utf8'));
-          const archive = Array.isArray(packed) ? packed[0] : packed;
-          if (!archive.filename || !archive.integrity) throw new Error('npm pack did not return an archive');
+          const archive = packed[require('./package.json').name];
+          if (!archive?.filename || !archive.integrity) throw new Error('npm pack did not return the expected package');
           appendFileSync(process.env.GITHUB_OUTPUT, `archive=${join(process.env.RUNNER_TEMP, archive.filename)}\n`);
           appendFileSync(process.env.GITHUB_STEP_SUMMARY, `Package: ${archive.name}@${archive.version}\n\nCommit: ${process.env.GITHUB_SHA}\n\nIntegrity: ${archive.integrity}\n`);
           NODE
