@@ -13,6 +13,14 @@ on:
         required: true
         type: boolean
         default: true
+      publication_mode:
+        description: Stage for owner approval or publish directly
+        required: true
+        type: choice
+        options:
+          - staged
+          - direct
+        default: staged
 
 permissions:
   contents: read
@@ -70,8 +78,13 @@ jobs:
         env:
           ARCHIVE: ${{ steps.pack.outputs.archive }}
         run: npm publish "$ARCHIVE" --dry-run --access public --registry=https://registry.npmjs.org/
+      - name: Stage through GitHub OIDC
+        if: ${{ !inputs.dry_run && inputs.publication_mode == 'staged' }}
+        env:
+          ARCHIVE: ${{ steps.pack.outputs.archive }}
+        run: npm stage publish "$ARCHIVE" --access public --registry=https://registry.npmjs.org/
       - name: Publish through GitHub OIDC
-        if: ${{ !inputs.dry_run }}
+        if: ${{ !inputs.dry_run && inputs.publication_mode == 'direct' }}
         env:
           ARCHIVE: ${{ steps.pack.outputs.archive }}
         run: npm publish "$ARCHIVE" --access public --registry=https://registry.npmjs.org/

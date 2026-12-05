@@ -16,13 +16,15 @@ The `Publish to npm` workflow uses GitHub's OIDC identity to publish without a s
 | Repository | `react-native-liquid-glass` |
 | Workflow filename | `publish.yml` |
 | Environment | Leave empty |
-| Direct publish permission | Allow `npm publish` |
+| Allowed actions | `npm stage publish`; optionally allow `npm publish` for direct releases |
 
 The account owner must save this connection and complete any verification npm requests. The workflow does not change account authentication settings.
 
-Then open **Actions → Publish to npm → Run workflow**, select the intended release ref, enter the version from its `package.json` and keep **dry_run** enabled for a validation run. After that succeeds, run the same ref/version with **dry_run** disabled to publish. The workflow checks package identity and version, runs TypeScript and JS tests, builds an archive and publishes that exact archive. It retains the archive and its integrity in the run results. It does not run on ordinary pushes or automatically publish future commits.
+Then open **Actions → Publish to npm → Run workflow**, select the intended release ref, enter the version from its `package.json` and keep **dry_run** enabled for a validation run. After that succeeds, run the same ref/version with **dry_run** disabled. The default **publication_mode: staged** uploads the checked archive for the owner to approve under npm **Settings → Staged Packages**, including npm's two-factor verification. The version becomes public only after approval. Choose **direct** only when the connection explicitly allows `npm publish`.
 
-首次由账号所有者在 npm 包设置中添加上表的 GitHub Actions 可信发布连接，并完成 npm 要求的验证。之后由 GitHub 工作流使用 OIDC 身份发布，无需本机 CLI 登录或保存 npm token。先在 **Actions → Publish to npm** 中选择发布版本对应的 ref，填写版本号并保留 **dry_run** 完成预演；预演通过后，对同一个 ref 和版本关闭 **dry_run** 执行发布。普通推送不会触发发布。
+The workflow checks package identity and version, runs TypeScript and JS tests, builds an archive and submits that exact archive. It retains the archive and its integrity in the run results. It does not run on ordinary pushes or automatically publish future commits. A staged version reserves its version number, so inspect the existing stage before retrying an upload.
+
+首次由账号所有者在 npm 包设置中添加上表的 GitHub Actions 可信发布连接，并完成 npm 要求的验证。之后由 GitHub 工作流使用 OIDC 身份上传，无需本机 CLI 登录或保存 npm token。先在 **Actions → Publish to npm** 中选择发布版本对应的 ref，填写版本号并保留 **dry_run** 完成预演；预演通过后，对同一个 ref 和版本关闭 **dry_run**。默认的 **staged** 模式先上传已检查的安装包，再由账号所有者在 npm **Settings → Staged Packages** 中完成两步验证并批准，批准后版本才会公开。只有连接已允许 `npm publish` 时，才选择 **direct** 直接发布。暂存也会占用版本号，重试前应先核对已有暂存记录。普通推送不会触发发布。
 
 See [npm's trusted publishing guide](https://docs.npmjs.com/trusted-publishers) for provider requirements and connection permissions.
 
